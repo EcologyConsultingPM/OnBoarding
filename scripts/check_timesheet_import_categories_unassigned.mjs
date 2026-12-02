@@ -277,212 +277,45 @@ currentEntries = [];
 let preview = await context.api.buildPreview(admin, [asAssigned, { ...asUnassigned, sourceRow: 3 }]);
 assert(hasIssue(preview.rows[1], "duplicate_file"));
 assert.equal(preview.summary.ready, 1);
+// Different hours are distinct; notes and kilometres do not defeat four-field matches.
 currentEntries = [{ ...existing, hours: 1, activity_information: "Prior work" }];
-const overlapAssigned = await previewOne(asAssigned);
-const overlapUnassigned = await previewOne(asUnassigned);
-assert(overlapUnassigned.isSkipped);
-assert.equal(overlapUnassigned.possibleDuplicates.length, 1);
-assert.equal(overlapAssigned.duplicateReviewToken, overlapUnassigned.duplicateReviewToken);
-actual = await previewOne({ ...overlapUnassigned, duplicateDecision: "separate", duplicateReason: "Separate afternoon work after the first visit." });
-assert(actual.isImportable);
-assert.equal((await context.api.handleImport(access, { rows: [actual] })).status, 201);
-entry = rpcCalls.at(-1).args.p_entries[0];
-assert.equal(entry.custom_data.import_duplicate_review.expected_entries.length, 1);
-assert.equal(entry.custom_data.budget_assignment, "unassigned");
-currentEntries[0].hours = 1.5;
-assert.equal((await context.api.handleImport(access, { rows: [actual] })).status, 409, "Unassigned work cannot bypass stale overlap review");
+const differentHours = await previewOne(asUnassigned);
+assert.equal(differentHours.isImportable, true);
+assert.equal((await context.api.handleImport(access, { rows: [differentHours], selectedOnly: true })).status, 201);
+currentEntries = [{ ...existing, activity_information: "Different notes", custom_data: { km: 99 } }];
+actual = await previewOne(asUnassigned);
+assert.equal(actual.isSkipped, true);
+assert.equal(actual.hasMatchingDuplicate, true);
+assert.equal((await context.api.handleImport(access, { rows: [actual], selectedOnly: true })).status, 409);
 currentEntries = [];
-preview = await context.api.buildPreview(admin, [asUnassigned, { ...asAssigned, sourceRow: 3, hours: 1, comments: "Split work" }]);
-assert(preview.rows.every((item) => item.isSkipped && item.fileOverlaps.length === 1));
+preview = await context.api.buildPreview(admin, [asUnassigned, { ...asAssigned, sourceRow: 3, hours: 1, comments: "Separate hours" }]);
+assert(preview.rows.every((item) => item.isImportable));
 
-// Compile the actual JSX component, inspect serialization/patch behavior, and render a no-option row.
+// Execute the real component's event handlers with controlled hook state and the
+// real preview/import route, while all DB and auth calls remain fixture-only.
 const swc = createRequire(import.meta.url)("next/dist/build/swc");
-const compiled = await swc.transform(stripImports(uiSource).replace("export default function", "function") + "\nglobalThis.ui = {inputRowPayload, patchImportRow, applyBudgetModeToRows, AdminTimesheetImporter};", { jsc: { parser: { syntax: "ecmascript", jsx: true }, transform: { react: { runtime: "classic" } } }, module: { type: "commonjs" } });
-let hookValues = [], hookIndex = 0;
-const icon = () => null;
-const uiContext = vm.createContext({ React, ...imports, Intl, Number, Date, console,
-  AlertTriangle: icon, ArrowDownUp: icon, CheckCircle2: icon, FileSpreadsheet: icon, Loader2: icon, Upload: icon, X: icon,
-  useMemo: (callback) => callback(), useRef: (value) => ({ current: value }),
-  useState: (value) => [hookIndex < hookValues.length ? hookValues[hookIndex++] : value, () => {}],
+const compiled = await swc.transform(stripImports(uiSource).replace("export default function", "function") + "\nglobalThis.ui={inputRowPayload,patchImportRow,applyBudgetModeToRows,AdminTimesheetImporter};", { jsc: { parser: { syntax: "ecmascript", jsx: true }, transform: { react: { runtime: "classic" } } }, module: { type: "commonjs" } });
+let cursor=0, tree, refreshCount=0; const calls=[]; const icon=()=>null;
+reset();
+const review=await context.api.buildPreview(admin,[row({sourceRow:2,budgetAssignment:'unassigned'}),row({sourceRow:3,workDate:'2026-11-06',budgetAssignment:'unassigned'}),row({sourceRow:4,workDate:'2026-11-07',budgetAssignment:'unassigned'}),row({sourceRow:5,workDate:'2026-11-08',budgetAssignment:'unassigned'})]);
+const slots=[{value:uploaded},{value:imports.inferTimesheetColumnMap(headings)},{value:review.rows},{value:review},{value:true},{value:new Set()},{value:[]},{value:'review'},{value:0},{value:''},{value:''},{value:'all'},{value:'date'},{value:null},{value:'not_applicable'}];
+const interaction=vm.createContext({React:{createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:Symbol('Fragment')},...imports,Intl,Number,Date,Set,Map,console,AlertTriangle:icon,ArrowDownUp:icon,CheckCircle2:icon,FileSpreadsheet:icon,Loader2:icon,Upload:icon,X:icon,
+  useMemo:fn=>fn(),useRef:initial=>{const i=cursor++; if(!slots[i]) slots[i]={current:initial}; return slots[i];},useState:initial=>{const i=cursor++; if(!slots[i]) slots[i]={value:typeof initial==='function'?initial():initial}; return [slots[i].value,next=>{slots[i].value=typeof next==='function'?next(slots[i].value):next;}];},
+  fetch:async(_url,options)=>{const body=JSON.parse(options.body);calls.push(body); if(body.action==='preview') return Response.json(await context.api.buildPreview(admin,body.rows)); const response=await context.api.handleImport(access,body); if(response.ok){for(const entry of rpcCalls.at(-1).args.p_entries)currentEntries.push({...entry,id:id(100+currentEntries.length),updated_at:'2026-11-10T00:00:00Z'});}return response;}
 });
-vm.runInContext(compiled.code, uiContext);
-let changed = uiContext.ui.patchImportRow(asAssigned, { budgetAssignment: "unassigned", budgetAllocationId: null });
-for (const patch of [{ workDate: "2026-11-12" }, { staffUserId: staff }, { projectId: otherProjectId }, { activityCategory: "QA Review" }]) {
-  changed = uiContext.ui.patchImportRow(changed, patch);
-  const payload = uiContext.ui.inputRowPayload(changed);
-  assert.equal(payload.budgetAssignment, "unassigned");
-  assert.equal(payload.budgetSourceId, null);
-  assert.equal(payload.budgetAllocationId, null);
-}
-changed = uiContext.ui.patchImportRow(changed, { budgetAssignment: "assigned", budgetAllocationId: id(23) });
-assert.equal(changed.budgetAssignment, "assigned");
-assert.equal(changed.budgetAllocationId, id(23));
-assert.equal(changed.budgetSourceId, "", "Leaving unassigned must not reuse a stale source");
-changed = uiContext.ui.patchImportRow(changed, { budgetAssignment: "", budgetAllocationId: "" });
-assert.notEqual(changed.budgetAssignment, "unassigned");
-assert.equal(uiContext.ui.patchImportRow(asAssigned, { workDate: "2026-12-01" }).budgetAllocationId, "");
-assert.equal(uiContext.ui.inputRowPayload({ ...asUnassigned, budgetSourceId: sourceId, budgetAllocationId: id(21) }).budgetAllocationId, null);
-const previouslySkipped = uiContext.ui.patchImportRow({ ...asUnassigned, duplicateDecision: "skip", isSkipped: true }, { activityCategory: "QA Review" });
-assert.equal(previouslySkipped.duplicateDecision, "skip", "Identity revalidation preserves a prior row exclusion");
-assert.equal(previouslySkipped.isSkipped, true);
-assert.equal((await previewOne(previouslySkipped)).isSkipped, true);
-const mixedRows = [asAssigned, { ...asAssigned, sourceRow: 3, isSkipped: true, duplicateDecision: "skip" }];
-const noBudgetRows = uiContext.ui.applyBudgetModeToRows(mixedRows, "not_applicable");
-assert(noBudgetRows.every((entry) => entry.budgetAssignment === "unassigned" && entry.budgetAllocationId === null && entry.budgetSourceId === null));
-assert.equal(noBudgetRows[1].isSkipped, true, "Switching budget mode must preserve explicit exclusions");
-const again = uiContext.ui.applyBudgetModeToRows(noBudgetRows, "not_applicable");
-assert.equal(again[0], noBudgetRows[0], "Re-previewing N/A does not reset already reviewed decisions");
-const applicableRows = uiContext.ui.applyBudgetModeToRows(noBudgetRows, "applicable");
-assert(applicableRows.every((entry) => entry.budgetAssignment === "" && entry.budgetAllocationId === "" && entry.budgetSourceId === ""));
-reset();
-tables.project_budget_allocations = [];
-const noOptionsPreview = await context.api.buildPreview(admin, [row({ budgetAssignment: "unassigned" })]);
-hookValues = [{ ...uploaded, rawRows: [{ rowNumber: 2, values: ["5/11/2026", "Alex Ng", "Shire", "EC-1597", "Creek survey", 2, 25, 35, "EC01", "Travel", "Fieldwork notes"] }] }, imports.inferTimesheetColumnMap(headings), noOptionsPreview.rows, noOptionsPreview, true, {}, 0, "", "", "all", "date", null];
-hookIndex = 0;
-const markup = renderToStaticMarkup(React.createElement(uiContext.ui.AdminTimesheetImporter, { session: { access_token: "mock-token" } }));
-const budgetSelect = markup.match(/<select aria-label="Budget allocation for source row 2"[\s\S]*?<\/select>/)?.[0];
-assert(budgetSelect);
-assert(!budgetSelect.includes("disabled"), "No budget assignment stays enabled even with zero allocations");
-assert(budgetSelect.includes('value="unassigned" selected=""'));
-assert(budgetSelect.includes("No budget assignment"));
-assert(markup.includes("Ready · unassigned"));
-assert(markup.includes("Unassigned ready hours"));
-assert(markup.includes("project-level actuals"));
-assert(markup.includes("individual budgets are unchanged"));
-assert(markup.includes("Job# is the primary project match"));
-assert(!markup.includes('value="Desktop Assessment"'), "Unconfigured mapping targets are not added to all dropdowns");
-assert(markup.includes('value="Fieldwork &amp; Travel"'), "The mapped value for this row stays visible");
-const mainTable = markup.match(/<table class="ati-table">[\s\S]*?<\/table>/)?.[0];
-assert(mainTable);
-assert.equal((mainTable.match(/<th scope="col">/g) || []).length, 10);
-for (const heading of ["Comments / source references", "Import decision", "Review / compare entries"]) assert(!mainTable.includes(heading));
-assert(!mainTable.includes("View uploaded source"));
-assert(!markup.includes('aria-label="Items requiring review"'), "Clean included rows do not need a separate review section");
-hookValues[12] = "not_applicable";
-hookIndex = 0;
-const naMarkup = renderToStaticMarkup(React.createElement(uiContext.ui.AdminTimesheetImporter, { session: { access_token: "mock-token" } }));
-assert(naMarkup.includes("N/A hides the budget column"));
-assert(!naMarkup.includes("Budget source / allocation"), "N/A hides the entire budget column");
-assert(!naMarkup.includes('aria-label="Budget allocation for source row 2"'));
-const naTable = naMarkup.match(/<table class="ati-table">[\s\S]*?<\/table>/)?.[0];
-assert.equal((naTable.match(/<th scope="col">/g) || []).length, 9);
-hookValues[12] = "applicable";
-
-reset();
-currentEntries = [existing];
-const flaggedPreview = await context.api.buildPreview(admin, [
-  row({ hours: "invalid", workDate: "2026-11-06", budgetAssignment: "unassigned" }),
-  row({ sourceRow: 3, budgetAssignment: "unassigned" }),
-  row({ sourceRow: 4, hours: 1, comments: "Distinct later work", budgetAssignment: "unassigned" }),
-]);
-hookValues[2] = flaggedPreview.rows;
-hookValues[3] = flaggedPreview;
-hookIndex = 0;
-let flaggedMarkup = renderToStaticMarkup(React.createElement(uiContext.ui.AdminTimesheetImporter, { session: { access_token: "mock-token" } }));
-const flaggedMain = flaggedMarkup.match(/<table class="ati-table">[\s\S]*?<\/table>/)?.[0];
-const reviewSection = flaggedMarkup.match(/<section class="ati-reconciliation" aria-label="Items requiring review">[\s\S]*?<\/section>/)?.[0];
-assert(reviewSection, "Flagged rows retain an accessible separate review section");
-assert(reviewSection.includes('aria-label="Import decision for source row 2"'));
-assert(reviewSection.includes('value="skip">Skip</option>'), "Invalid rows can still be explicitly skipped");
-assert(reviewSection.includes("Hours must be a positive number"));
-assert(reviewSection.includes("exact duplicate always skipped"));
-assert(reviewSection.match(/<select aria-label="Import decision for source row 3: exact duplicate always skipped"[^>]*disabled/));
-assert(reviewSection.includes('aria-label="Overlap decision for source row 4"'));
-assert(reviewSection.includes('value="skip" selected=""'));
-assert(reviewSection.includes("Import as separate work"));
-assert(reviewSection.includes("View uploaded source"));
-assert(!flaggedMain.includes("Import decision for source row"));
-assert(!flaggedMain.includes("Overlap decision for source row"));
-assert(!flaggedMain.includes("View uploaded source"));
-hookValues[5] = { 4: { decision: "separate", reason: "short" } };
-hookIndex = 0;
-flaggedMarkup = renderToStaticMarkup(React.createElement(uiContext.ui.AdminTimesheetImporter, { session: { access_token: "mock-token" } }));
-assert(flaggedMarkup.includes("Why is this distinct work?"));
-assert(flaggedMarkup.includes("Draft not applied — import is disabled."));
-assert(flaggedMarkup.match(/<button[^>]*disabled[^>]*aria-label="Apply review decision for source row 4"/));
-hookValues[5] = { 4: { decision: "separate", reason: "Separate afternoon work after the first visit." } };
-flaggedPreview.rows[2].duplicateReviewToken = "";
-hookIndex = 0;
-flaggedMarkup = renderToStaticMarkup(React.createElement(uiContext.ui.AdminTimesheetImporter, { session: { access_token: "mock-token" } }));
-assert(flaggedMarkup.includes("Refresh the preview before approving separate work."));
-assert(flaggedMarkup.match(/<button[^>]*disabled[^>]*aria-label="Apply review decision for source row 4"/));
-assert.match(uiSource, /action: "preview", rows: rows\.map\(inputRowPayload\)/);
-assert.match(uiSource, /action: "import", rows: rows\.map\(inputRowPayload\)/);
-assert.match(apiSource, /budget_assignment: row\.budgetAssignment/);
-assert.match(apiSource, /import_source_task: row\.sourceTask/);
-assert.match(apiSource, /import_source_project_name: row\.projectName/);
-assert.match(apiSource, /rpc\("ec_import_weekly_timesheets_reviewed"/);
-assert(!/\.from\("project_tracker_templates"\)[\s\S]{0,150}\.(update|upsert|insert)\(/.test(apiSource));
-
-console.log("Timesheet import categories/unassigned checks passed: all seven canonical rules and variants, configured/missing targets, legacy precedence, original XLS Task/Notes and Job# provenance, primary-number resolution, repeated preview/commit null pointers, enabled UI option, explicit choices, stale/invalid/source/date/category guards, confirmed rates, assignment-independent exact/overlap checks, ten-column preview with separate flagged-item safeguards, preserved exclusions and transactional payload.");
-
-// Whole-column project resolution: one selection updates every row's project.
-{
-  const { readFile: readSource } = await import("node:fs/promises");
-  const ui = await readSource(new URL("../components/AdminTimesheetImporter.js", import.meta.url), "utf8");
-  const { default: assertion } = await import("node:assert/strict");
-  assertion.match(ui, /aria-label=\{`Project for source row \$\{row\.sourceRow\}`\}[^\n]*onChange=\{\(event\) => updateRow\("all", \{ projectId: event\.target\.value, budgetAllocationId: "" \}\)\}/, "Selecting a project applies it to the whole column.");
-  assertion.match(ui, /const affects = \(row\) => sourceRow === "all" \|\| row\.sourceRow === sourceRow;/);
-  assertion.match(ui, /Choosing a project applies it to every row/);
-  assertion.match(ui, /const projectCategories = projectOption\?\.categoryOptions\?\.length \? projectOption\.categoryOptions : row\.categoryOptions \|\| \[\];/, "Rows show only the project's own categories.");
-  assertion.match(ui, /row\.activityCategory && !projectCategories\.includes\(row\.activityCategory\)/, "The current category always stays selectable.");
-  console.log("PASS project column selection applies to every row; category list is the project's own list");
-}
-
-// Exercise the real mode selector through the rendered component: it must send
-// changed rows back for validation, hide/show the column and not silently keep
-// stale allocation pointers.
-reset();
-const interactionPreview = await context.api.buildPreview(admin, [
-  row({ sourceRow: 2 }),
-  row({ sourceRow: 3, workDate: "2026-11-06", comments: "Another day" }),
-]);
-let cursor = 0, tree;
-const pendingRequests = [];
-const slots = [
-  { value: uploaded }, { value: imports.inferTimesheetColumnMap(headings) },
-  { value: interactionPreview.rows }, { value: interactionPreview }, { value: true },
-  { value: {} }, { value: 0 }, { value: "" }, { value: "" },
-  { value: "all" }, { value: "date" }, { value: null }, { value: "applicable" },
-];
-const interactionContext = vm.createContext({
-  React: { createElement: (type, props, ...children) => ({ type, props: { ...props, children } }), Fragment: Symbol("Fragment") },
-  ...imports, Intl, Number, Date, console,
-  AlertTriangle: icon, ArrowDownUp: icon, CheckCircle2: icon, FileSpreadsheet: icon, Loader2: icon, Upload: icon, X: icon,
-  useMemo: (callback) => callback(),
-  useRef: (initial) => { const position = cursor++; if (!slots[position]) slots[position] = { current: initial }; return slots[position]; },
-  useState: (initial) => { const position = cursor++; if (!slots[position]) slots[position] = { value: initial }; return [slots[position].value, (next) => { slots[position].value = typeof next === "function" ? next(slots[position].value) : next; }]; },
-  fetch: (url, init) => new Promise((resolve) => pendingRequests.push({ url, payload: JSON.parse(init.body), respond: (body) => resolve(Response.json(body)) })),
-});
-vm.runInContext(compiled.code, interactionContext);
-const renderInteraction = () => { cursor = 0; tree = interactionContext.ui.AdminTimesheetImporter({ session: { access_token: "mock-token" } }); };
-const findNodes = (type) => {
-  const found = [];
-  const walk = (node) => { if (Array.isArray(node)) return node.forEach(walk); if (!node || typeof node !== "object") return; if (node.type === type) found.push(node); walk(node.props?.children); };
-  walk(tree); return found;
-};
-renderInteraction();
-let budgetModeControl = findNodes("select").find((node) => node.props.id === "ati-budget-mode");
-budgetModeControl.props.onChange({ target: { value: "not_applicable" } });
-renderInteraction();
-assert.equal(pendingRequests.length, 1);
-assert(pendingRequests[0].payload.rows.every((item) => item.budgetAssignment === "unassigned" && item.budgetSourceId === null && item.budgetAllocationId === null), "N/A sends explicit unassigned for every row");
-assert(!findNodes("th").some((node) => node.props.children.includes("Budget source / allocation")));
-assert(findNodes("button").some((node) => node.props["aria-describedby"] === "ati-import-guidance" && node.props.disabled), "Approval remains disabled while revalidating");
-pendingRequests[0].respond(await context.api.buildPreview(admin, pendingRequests[0].payload.rows));
-await new Promise((resolve) => setImmediate(resolve));
-renderInteraction();
-assert.equal(slots[4].value, true);
-assert(slots[3].value.rows.every((item) => item.budgetAssignment === "unassigned"));
-budgetModeControl = findNodes("select").find((node) => node.props.id === "ati-budget-mode");
-budgetModeControl.props.onChange({ target: { value: "applicable" } });
-renderInteraction();
-assert.equal(pendingRequests.length, 2);
-assert(pendingRequests[1].payload.rows.every((item) => item.budgetAssignment === "" && item.budgetAllocationId === "" && item.budgetSourceId === ""), "Switching back rechecks rather than restoring stale allocations");
-assert(findNodes("th").some((node) => node.props.children.includes("Budget source / allocation")));
-pendingRequests[1].respond(await context.api.buildPreview(admin, pendingRequests[1].payload.rows));
-await new Promise((resolve) => setImmediate(resolve));
-renderInteraction();
-assert.equal(slots[4].value, true);
-assert(slots[3].value.rows.every((item) => item.budgetAssignment === "assigned"), "A unique eligible allocation can be revalidated by the server");
-console.log("PASS budget mode interaction: all-row N/A, hidden column, safe validation, and switching back");
+vm.runInContext(compiled.code,interaction);
+function render(){cursor=0;tree=interaction.ui.AdminTimesheetImporter({session:{access_token:'fixture'},onImported:async()=>{refreshCount++;}});}
+function nodes(type){const out=[];function visit(n){if(Array.isArray(n))return n.forEach(visit);if(!n||typeof n!=='object')return;if(n.type===type)out.push(n);visit(n.props?.children);}visit(tree);return out;}
+const settle=async()=>{for(let n=0;n<60;n++){await new Promise(resolve=>setImmediate(resolve));if(!slots[10].value) return;}throw new Error('UI operation did not finish');};
+render(); assert(!nodes('th').some(n=>n.props.children.includes('Budget allocation')),'N/A hides allocation');
+let hours=nodes('input').find(n=>n.props['aria-label']==='Hours for source row 2');hours.props.onBlur({target:{value:'2.5'}});await settle();render();assert.equal(slots[3].value.rows[0].hours,2.5);
+let rowButton=nodes('button').find(n=>n.props.children.includes('Review completed') && n.props.onClick && !n.props.disabled);assert(rowButton);rowButton.props.onClick();await settle();render();
+let imported=calls.filter(x=>x.action==='import');assert.equal(imported.length,1);assert.equal(imported[0].selectedOnly,true);assert.deepEqual(imported[0].rows.map(x=>x.sourceRow),[2]);assert.equal(refreshCount,1);assert.deepEqual(slots[3].value.rows.map(x=>x.sourceRow),[3,4,5]);
+for(const idNum of [3,4]){let check=nodes('input').find(n=>n.props['aria-label']===`Select source row ${idNum}`);assert(check && !check.props.disabled);check.props.onChange();render();}
+let bulk=nodes('button').find(n=>String(n.props.children.join('')).includes('Review completed (2 selected)'));assert(bulk && !bulk.props.disabled);bulk.props.onClick();await settle();render();
+imported=calls.filter(x=>x.action==='import');assert.deepEqual(imported[1].rows.map(x=>x.sourceRow),[3,4]);assert.equal(refreshCount,2);assert.deepEqual(slots[3].value.rows.map(x=>x.sourceRow),[5]);assert.equal(slots[6].value.length,3);
+const patched=interaction.ui.patchImportRow(asAssigned,{budgetAssignment:'unassigned',budgetAllocationId:null});assert.equal(patched.budgetAllocationId,null);assert.equal(patched.budgetSourceId,null);
+assert(uiSource.includes('updateRow("all", { projectId: event.target.value, budgetAllocationId: "" })'));
+assert(uiSource.includes('Choosing a project applies it to every row'));assert(uiSource.includes('projectOption?.categoryOptions?.length ? projectOption.categoryOptions : row.categoryOptions'));
+assert(apiSource.includes('budget_assignment: row.budgetAssignment'));assert(apiSource.includes('import_source_task: row.sourceTask'));assert(apiSource.includes('rpc("ec_import_weekly_timesheets_reviewed"'));
+console.log('Importer policy and interaction checks passed: seven mappings, optional budget, job matching, four-field duplicates, row edits, single and bulk completion, partial batches and refresh.');

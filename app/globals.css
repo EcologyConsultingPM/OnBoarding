@@ -20707,3 +20707,16 @@ main {
 }
 
 .ati-column-note { display: block; margin-top: 2px; font-size: 0.72rem; font-weight: 500; color: #9fb39a; text-transform: none; letter-spacing: 0; }
+
+/* Weekly import: editable review fields and pinned row actions. */
+.ati-table input:not([type="checkbox"]), .ati-table textarea {
+  width: 100%; min-width: 90px; padding: 7px 8px; border: 1px solid rgba(191,229,173,.28);
+  border-radius: 5px; color: #edf5e9; background: #173923; font: inherit;
+}
+.ati-table textarea { min-width: 190px; resize: vertical; }
+.ati-table input[type="date"] { min-width: 140px; }
+.ati-table input[type="checkbox"] { width: 16px; height: 16px; accent-color: #8cbe7e; }
+.ati-table th:last-child, .ati-table td:last-child { position: sticky; right: 0; z-index: 1; min-width: 160px; background: #173923; }
+.ati-table td:last-child button { display: block; margin-bottom: 6px; white-space: nowrap; }
+.ati-table .ati-issue { color: #f2b9aa; white-space: normal; }
+.ati-mapping > details > summary, .ati-reconciliation > summary { cursor: pointer; color: #e4efde; font-weight: 600; padding: 8px 0; }

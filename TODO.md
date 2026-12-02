@@ -48,3 +48,13 @@ The merged full `npm test` suite and production build passed. Added tests exerci
 - [x] Add an administrator-only Mini project overview: active project names, current work (including paused/QA), the next two not-commenced work-plan activities, and current charge-out spend consistent with Project Tracker. Missing data is labelled unavailable.
 - [x] Automated checks: full npm test, targeted importer/overview tests, Chromium responsive and keyboard checks, and production build passed.
 - [ ] Push these changes and confirm production deployment and safe HTTP checks.
+
+## 3 December 2026 — simplified timesheet review
+
+- [x] Match duplicates within a project on date, employee, mapped task and hours; compare historical task aliases without rewriting history. Notes, kilometres and budget allocation do not defeat a match.
+- [x] Exclude matching tracker entries and later repeated file rows; support correction, explicit exclusion, individual completion and selected bulk completion. Unselected rows remain in the review.
+- [x] Revalidate selected rows server-side and commit each selected batch atomically; retain pricing snapshots, access checks, notification/audit and allocated/unassigned project accounting.
+- [x] Refresh tracker totals without unmounting an unfinished importer after a partial batch. Preserve the file-wide project change and Applicable/N/A budget mode.
+- [x] Local evidence: full `npm test`, production build, PGlite migration tests, Chromium importer interactions and tracker responsive/keyboard checks passed. No live test timesheets were created.
+- [x] Applied and verified the additive duplicate-guard migration on Ecology Supabase (version 20261202235538); no live timesheets or budgets were written.
+- [ ] Deploy the matching application and verify production.

@@ -347,12 +347,16 @@ async function buildPreview(admin, inputRows, { forImport = false } = {}) {
     if (staffPerson) row.staffUserId = staffPerson.id;
 
     let resolvedCategory = row.activityCategory;
+    let categoryResolved = false;
     let allocationChoice = null;
     row.allocationOptions = [];
     if (project && row.activityCategory) {
       const categories = projectCategories(project);
       const exactCategory = resolveTimesheetImportCategory(row.activityCategory, categories);
-      if (exactCategory) resolvedCategory = exactCategory;
+      if (exactCategory) {
+        resolvedCategory = exactCategory;
+        categoryResolved = true;
+      }
       else issues.push(issue("unmatched_category", "This category is not configured for the selected project; map it to a project category."));
       if (exactCategory && row.workDate && validBudgetDate(row.workDate)) {
         const choices = findBudgetAllocations(project, row.workDate, resolvedCategory);
@@ -373,6 +377,8 @@ async function buildPreview(admin, inputRows, { forImport = false } = {}) {
       row.budgetAllocationId = allocationChoice.allocation.id;
     }
     row.activityCategory = resolvedCategory;
+    row.duplicateIdentityResolved = Boolean(project && staffPerson && categoryResolved && row.workDate && validBudgetDate(row.workDate)
+      && !row.invalidHours && row.hours !== null && row.hours > 0);
     row.projectLabel = project?.name || row.projectName || row.projectNumber || "Unmatched project";
     row.staffLabel = staffPerson?.name || row.staffName || "Unmatched staff";
     row.categoryOptions = project ? projectConfiguredCategories(project) : [];
@@ -406,6 +412,7 @@ async function buildPreview(admin, inputRows, { forImport = false } = {}) {
     duplicates: rows.filter((row) => row.issues.some((item) => item.code.startsWith("duplicate_"))).length,
     needsReview: rows.filter((row) => !row.isImportable && !row.issues.some((item) => item.code.startsWith("duplicate_"))).length,
     possibleDuplicates: rows.filter((row) => row.possibleDuplicates.length || row.fileOverlaps.length).length,
+    matchingDuplicates: rows.filter((row) => row.hasMatchingDuplicate).length,
     excluded: rows.filter((row) => row.isSkipped).length,
     unresolved: rows.filter((row) => !row.isImportable && !row.isSkipped).length,
     unassigned: rows.filter((row) => row.budgetAssignment === "unassigned").length,
@@ -480,6 +487,11 @@ async function handleImport(access, body) {
   const preview = await buildPreview(access.admin, body.rows, { forImport: true });
   const blocked = preview.rows.filter((row) => !row.isImportable && !row.isSkipped);
   const included = preview.rows.filter((row) => row.isImportable);
+  // The caller submitted only selected rows. Never silently drop one that
+  // became invalid or was default-skipped after fresh server validation.
+  if (body.selectedOnly === true && included.length !== preview.rows.length) {
+    return jsonError("One or more selected rows changed or need duplicate review. No rows were imported; review the refreshed preview.", 409, { preview });
+  }
   if (blocked.length || !included.length) {
     return jsonError("One or more selected rows need review or are duplicates. Refresh the preview before importing.", 409, { preview });
   }

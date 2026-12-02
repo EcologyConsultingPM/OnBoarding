@@ -74,6 +74,24 @@ assert.equal(editedEntry?.activityInformation, longNote, "Opening the editor mus
 assert.equal(entries[0].activity_information, longNote, "Rendering and editing must not mutate the stored note");
 assert.equal(findElements(tree, (element) => element.type === "button" && element.props["aria-label"]?.startsWith("Delete ")).length, entries.length, "Every row retains its delete action");
 assert.equal(findElements(tree, (element) => element.type === "details").length, 2, "Empty descriptions show a placeholder rather than an empty disclosure");
+// A partial import must refresh totals without showing the full loading screen,
+// which would unmount the importer and discard all remaining review rows.
+overrides.set(17, true);
+stateIndex = 0;
+const importTree = moduleUnderTest.exports.default({});
+const importer = findElements(importTree, (element) => typeof element.props?.onImported === "function")[0];
+assert(importer, "The importer is mounted within the timesheet tab");
+const originalFetch = globalThis.fetch;
+updates.clear();
+try {
+  globalThis.fetch = async () => Response.json({ projects: [project], financialReady: true });
+  await importer.props.onImported({ importedCount: 1 });
+  assert(!updates.has(5), "Refreshing after a partial completion must not toggle the parent loading screen");
+  assert.equal(updates.get(2)[0].id, project.id, "The tracker data is refreshed");
+  globalThis.fetch = async () => Response.json({ error: "Refresh failed" }, { status: 500 });
+  await assert.rejects(() => importer.props.onImported({ importedCount: 1 }), /Refresh failed/, "Refresh failures must be reported after a saved batch");
+} finally { globalThis.fetch = originalFetch; }
+overrides.set(17, false);
 // The portfolio tab must also be reachable when there is no selected project.
 overrides.set(0, "mini-overview");
 overrides.set(2, []);

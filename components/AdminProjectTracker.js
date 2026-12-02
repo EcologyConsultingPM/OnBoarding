@@ -320,9 +320,11 @@ export default function AdminProjectTracker({
     }
   };
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ silent = false } = {}) => {
     if (!session?.access_token) return;
-    setLoading(true);
+    // Import review can commit a subset: refresh the numbers without unmounting
+    // the importer and losing the administrator's remaining unsaved rows.
+    if (!silent) setLoading(true);
     setError("");
     try {
       const response = await fetch("/api/admin/project-tracker", {
@@ -339,8 +341,9 @@ export default function AdminProjectTracker({
       setSelectedId((current) => (current && nextProjects.some((project) => project.id === current) ? current : nextProjects[0]?.id || ""));
     } catch (loadError) {
       setError(loadError.message || "Could not load the Project Tracker.");
+      if (silent) throw loadError;
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [headers, session?.access_token]);
 
@@ -1136,7 +1139,7 @@ export default function AdminProjectTracker({
                             )}
                           </div>
                         ) : null}
-                        {timesheetImportOpen ? <AdminTimesheetImporter session={session} onClose={() => setTimesheetImportOpen(false)} onImported={async () => { setSelectedEntryIds(new Set()); await load(); }} /> : null}
+                        {timesheetImportOpen ? <AdminTimesheetImporter session={session} onClose={() => setTimesheetImportOpen(false)} onImported={async () => { setSelectedEntryIds(new Set()); await load({ silent: true }); }} /> : null}
                         {entryEditor ? (
                           <div className="apt-entry-editor" role="region" aria-label="Edit tracker entry">
                             <div className="apt-entry-editor__head">

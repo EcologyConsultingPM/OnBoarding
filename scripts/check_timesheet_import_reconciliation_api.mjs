@@ -62,13 +62,15 @@ const firstImport=await context.api.handleImport(access,{rows:preview.rows,fileN
 assert.equal(firstImport.status,201);assert.equal(lastRPC.name,'ec_import_weekly_timesheets_reviewed');assert.equal(lastRPC.args.p_entries.length,2);assert.equal(lastRPC.args.p_entries[1].custom_data.expenses,25);assert.equal(lastRPC.args.p_entries[1].custom_data.import_source_task,'Quotes and tenders');
 const existing={id:'00000000-0000-4000-8000-000000000009',project_id:project,staff_user_id:staff,entered_by_admin_id:null,work_date:'2026-11-05',activity_category:'General Project Management',activity_information:'Previously entered staff consultation',hours:1,custom_data:{},updated_at:'2026-11-06T00:00:00Z'};
 currentEntries=[existing];
-preview=await context.api.buildPreview(admin,mapped);assert.equal(preview.summary.ready,1);assert.equal(preview.summary.possibleDuplicates,1);assert.equal(preview.rows[0].isSkipped,true);assert.equal(preview.rows[0].possibleDuplicates[0].enteredByAdmin,false);
-const safeImport=await context.api.handleImport(access,{rows:preview.rows,fileName:'weekly.xls'});assert.equal(safeImport.status,201);assert.equal(lastRPC.args.p_entries.length,1,'Possible overlaps default to skip rather than add prior staff time twice.');
-const approved=preview.rows.map(r=>({...r,duplicateDecision:r.sourceRow===2?'separate':r.duplicateDecision,duplicateReason:r.sourceRow===2?'Different consultation after the first staff visit.':r.duplicateReason}));
-preview=await context.api.buildPreview(admin,approved);assert.equal(preview.summary.ready,2);
-const separateImport=await context.api.handleImport(access,{rows:preview.rows,fileName:'weekly.xls'});assert.equal(separateImport.status,201);assert.equal(lastRPC.args.p_entries[0].custom_data.import_duplicate_review.expected_entries.length,1);assert.equal(lastRPC.args.p_entries[0].custom_data.import_duplicate_review.decision,'separate');
-currentEntries=[{...existing,hours:2}];
-assert.equal((await context.api.handleImport(access,{rows:preview.rows,fileName:'weekly.xls'})).status,409,'Stale separate-work review must reject the entire batch.');
+preview=await context.api.buildPreview(admin,mapped);assert.equal(preview.summary.ready,2,'Different hours are not duplicates.');
+currentEntries=[{...existing,hours:0.25,activity_information:'Different notes',custom_data:{km:30}}];
+preview=await context.api.buildPreview(admin,mapped);assert.equal(preview.summary.ready,1);assert.equal(preview.rows[0].isSkipped,true);assert.equal(preview.rows[0].matchingDuplicates[0].enteredByAdmin,false);
+const safeImport=await context.api.handleImport(access,{rows:preview.rows,fileName:'weekly.xls'});assert.equal(safeImport.status,201);assert.equal(lastRPC.args.p_entries.length,1,'Existing matching work must not be inserted again.');
+assert.equal((await context.api.handleImport(access,{rows:preview.rows,fileName:'weekly.xls',selectedOnly:true})).status,409,'A selected batch must not silently drop rows.');
+currentEntries=[];
+preview=await context.api.buildPreview(admin,mapped);
+currentEntries=[{...existing,hours:0.25}];
+assert.equal((await context.api.handleImport(access,{rows:preview.rows,fileName:'weekly.xls',selectedOnly:true})).status,409,'A newly matching entry must reject the entire selected batch.');
 confirmed=false;
 preview=await context.api.buildPreview(admin,mapped);assert.equal(preview.summary.ready,0);assert(preview.rows.every(r=>r.issues.some(i=>i.code==='missing_project_rates')));
 confirmed=true;currentEntries=[];
@@ -98,4 +100,4 @@ privateHeaders(await context.api.POST(request({action:'preview',rows:mapped})),2
 confirmed=false;privateHeaders(await context.api.POST(request({action:'import',rows:mapped})),409);confirmed=true;
 context.requirePortalResource=async()=>Response.json({error:'Denied'},{status:403});privateHeaders(await context.api.POST(request({})),403);context.requirePortalResource=async()=>null;
 privateHeaders(await context.api.POST(request({action:'import',rows:renderPreview.rows})),201);
-console.log('Actual XLS importer API passed: supplied workbook, exact Job#/Client job mapping, per-job role charges, reference values, prior staff overlap default skip, deliberate separate work, stale review/rate rejection and missing-card protection.');
+console.log('Actual XLS importer API passed: supplied workbook, Job# mapping, role rates, reference values, four-field duplicate checks, partial-selection stale guard and missing-card protection.');

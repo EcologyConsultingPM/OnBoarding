@@ -90,3 +90,11 @@ Importer steps are now "1. Import file / 2. Review & adjust / 3. Approve & uploa
 Return dropdowns to each project's own configured categories rather than pooling categories across projects. Keep the seven approved Task mappings and retain the current mapped value so it is visible. A file-wide Applicable / N/A control sets explicit unassigned classification and hides the budget column in N/A mode; changing it revalidates the review.
 
 The Timesheets table uses a two-line expandable note and a pinned action column in a keyboard-accessible horizontal scroll container. Mini project overview is a portfolio-level admin view of active projects, their current active/paused/QA work and the first two not-commenced activities in work-plan order, and current funded charge-out spend. It shares the existing charge and unassigned accounting rules, excludes closed historic allocations, and says unavailable when inputs cannot be read.
+
+## 3 December 2026 — simplified duplicate check and partial completion
+
+Supersede the earlier overlap-reason flow. Within the same project, matching date, resolved employee, mapped task and rounded hours is a duplicate, regardless of notes, kilometres or budget allocation. Historical task aliases are compared using the same mapping without changing historical rows. A matching tracker entry or later matching file row is excluded, and existing entries are never overwritten.
+
+After checking duplicates, administrators can correct individual entries, exclude other rows, complete a single ready row or select multiple ready rows and choose Review completed. Each selection is independently revalidated and saved atomically; other rows remain in the review. A silent tracker refresh preserves unsaved rows after each commit. Unassigned actuals, job rates, mileage snapshots, notification/audit and budget calculations remain unchanged.
+
+The additive `2026-12-03-timesheet-four-field-duplicates.sql` migration updates the protected transaction before the application deployment; it performs no historical data rewrite. Its entry-table lock serializes duplicate checks against concurrent tracker writes. Local PGlite, API, real-component interaction, Chromium, full-suite and build checks are required before release; verify the live project and deployment rather than assuming connection or deployment success.
