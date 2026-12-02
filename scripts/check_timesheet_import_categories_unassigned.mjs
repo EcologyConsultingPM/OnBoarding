@@ -199,7 +199,8 @@ assert(hasIssue(actual, "no_budget_allocation"));
 assert.notEqual(actual.budgetAssignment, "unassigned", "Blank selection is not an opt-out");
 actual = await previewOne({ ...actual, budgetAssignment: "unassigned" });
 assert(actual.isImportable);
-assert(actual.categoryOptions.includes("Fieldwork & Travel"));
+assert(!actual.categoryOptions.includes("Fieldwork & Travel"), "The dropdown contains project-configured options, not every mapping target");
+assert(actual.categoryOptions.includes("Travel"), "The original project category remains available");
 assert.equal(JSON.stringify(tables), untouched, "Importer must not modify project templates or source data");
 assert(hasIssue(await previewOne(row({ activityCategory: "Not approved", budgetAssignment: "unassigned" })), "unmatched_category"));
 
@@ -296,7 +297,7 @@ assert(preview.rows.every((item) => item.isSkipped && item.fileOverlaps.length =
 
 // Compile the actual JSX component, inspect serialization/patch behavior, and render a no-option row.
 const swc = createRequire(import.meta.url)("next/dist/build/swc");
-const compiled = await swc.transform(stripImports(uiSource).replace("export default function", "function") + "\nglobalThis.ui = {inputRowPayload, patchImportRow, AdminTimesheetImporter};", { jsc: { parser: { syntax: "ecmascript", jsx: true }, transform: { react: { runtime: "classic" } } }, module: { type: "commonjs" } });
+const compiled = await swc.transform(stripImports(uiSource).replace("export default function", "function") + "\nglobalThis.ui = {inputRowPayload, patchImportRow, applyBudgetModeToRows, AdminTimesheetImporter};", { jsc: { parser: { syntax: "ecmascript", jsx: true }, transform: { react: { runtime: "classic" } } }, module: { type: "commonjs" } });
 let hookValues = [], hookIndex = 0;
 const icon = () => null;
 const uiContext = vm.createContext({ React, ...imports, Intl, Number, Date, console,
@@ -325,6 +326,14 @@ const previouslySkipped = uiContext.ui.patchImportRow({ ...asUnassigned, duplica
 assert.equal(previouslySkipped.duplicateDecision, "skip", "Identity revalidation preserves a prior row exclusion");
 assert.equal(previouslySkipped.isSkipped, true);
 assert.equal((await previewOne(previouslySkipped)).isSkipped, true);
+const mixedRows = [asAssigned, { ...asAssigned, sourceRow: 3, isSkipped: true, duplicateDecision: "skip" }];
+const noBudgetRows = uiContext.ui.applyBudgetModeToRows(mixedRows, "not_applicable");
+assert(noBudgetRows.every((entry) => entry.budgetAssignment === "unassigned" && entry.budgetAllocationId === null && entry.budgetSourceId === null));
+assert.equal(noBudgetRows[1].isSkipped, true, "Switching budget mode must preserve explicit exclusions");
+const again = uiContext.ui.applyBudgetModeToRows(noBudgetRows, "not_applicable");
+assert.equal(again[0], noBudgetRows[0], "Re-previewing N/A does not reset already reviewed decisions");
+const applicableRows = uiContext.ui.applyBudgetModeToRows(noBudgetRows, "applicable");
+assert(applicableRows.every((entry) => entry.budgetAssignment === "" && entry.budgetAllocationId === "" && entry.budgetSourceId === ""));
 reset();
 tables.project_budget_allocations = [];
 const noOptionsPreview = await context.api.buildPreview(admin, [row({ budgetAssignment: "unassigned" })]);
@@ -341,13 +350,23 @@ assert(markup.includes("Unassigned ready hours"));
 assert(markup.includes("project-level actuals"));
 assert(markup.includes("individual budgets are unchanged"));
 assert(markup.includes("Job# is the primary project match"));
-assert(markup.includes('value="Desktop Assessment"'));
+assert(!markup.includes('value="Desktop Assessment"'), "Unconfigured mapping targets are not added to all dropdowns");
+assert(markup.includes('value="Fieldwork &amp; Travel"'), "The mapped value for this row stays visible");
 const mainTable = markup.match(/<table class="ati-table">[\s\S]*?<\/table>/)?.[0];
 assert(mainTable);
 assert.equal((mainTable.match(/<th scope="col">/g) || []).length, 10);
 for (const heading of ["Comments / source references", "Import decision", "Review / compare entries"]) assert(!mainTable.includes(heading));
 assert(!mainTable.includes("View uploaded source"));
 assert(!markup.includes('aria-label="Items requiring review"'), "Clean included rows do not need a separate review section");
+hookValues[12] = "not_applicable";
+hookIndex = 0;
+const naMarkup = renderToStaticMarkup(React.createElement(uiContext.ui.AdminTimesheetImporter, { session: { access_token: "mock-token" } }));
+assert(naMarkup.includes("N/A hides the budget column"));
+assert(!naMarkup.includes("Budget source / allocation"), "N/A hides the entire budget column");
+assert(!naMarkup.includes('aria-label="Budget allocation for source row 2"'));
+const naTable = naMarkup.match(/<table class="ati-table">[\s\S]*?<\/table>/)?.[0];
+assert.equal((naTable.match(/<th scope="col">/g) || []).length, 9);
+hookValues[12] = "applicable";
 
 reset();
 currentEntries = [existing];
@@ -405,7 +424,65 @@ console.log("Timesheet import categories/unassigned checks passed: all seven can
   assertion.match(ui, /aria-label=\{`Project for source row \$\{row\.sourceRow\}`\}[^\n]*onChange=\{\(event\) => updateRow\("all", \{ projectId: event\.target\.value, budgetAllocationId: "" \}\)\}/, "Selecting a project applies it to the whole column.");
   assertion.match(ui, /const affects = \(row\) => sourceRow === "all" \|\| row\.sourceRow === sourceRow;/);
   assertion.match(ui, /Choosing a project applies it to every row/);
-  assertion.match(ui, /projectOption \? projectOption\.categoryOptions \|\| \[\] : allProjectCategories/, "Unresolved rows keep the full category list.");
-  assertion.match(ui, /row\.activityCategory \? \[row\.activityCategory\] : \[\]/, "The current category always stays selectable.");
-  console.log("PASS project column selection applies to every row; category list is consistent on every row");
+  assertion.match(ui, /const projectCategories = projectOption\?\.categoryOptions\?\.length \? projectOption\.categoryOptions : row\.categoryOptions \|\| \[\];/, "Rows show only the project's own categories.");
+  assertion.match(ui, /row\.activityCategory && !projectCategories\.includes\(row\.activityCategory\)/, "The current category always stays selectable.");
+  console.log("PASS project column selection applies to every row; category list is the project's own list");
 }
+
+// Exercise the real mode selector through the rendered component: it must send
+// changed rows back for validation, hide/show the column and not silently keep
+// stale allocation pointers.
+reset();
+const interactionPreview = await context.api.buildPreview(admin, [
+  row({ sourceRow: 2 }),
+  row({ sourceRow: 3, workDate: "2026-11-06", comments: "Another day" }),
+]);
+let cursor = 0, tree;
+const pendingRequests = [];
+const slots = [
+  { value: uploaded }, { value: imports.inferTimesheetColumnMap(headings) },
+  { value: interactionPreview.rows }, { value: interactionPreview }, { value: true },
+  { value: {} }, { value: 0 }, { value: "" }, { value: "" },
+  { value: "all" }, { value: "date" }, { value: null }, { value: "applicable" },
+];
+const interactionContext = vm.createContext({
+  React: { createElement: (type, props, ...children) => ({ type, props: { ...props, children } }), Fragment: Symbol("Fragment") },
+  ...imports, Intl, Number, Date, console,
+  AlertTriangle: icon, ArrowDownUp: icon, CheckCircle2: icon, FileSpreadsheet: icon, Loader2: icon, Upload: icon, X: icon,
+  useMemo: (callback) => callback(),
+  useRef: (initial) => { const position = cursor++; if (!slots[position]) slots[position] = { current: initial }; return slots[position]; },
+  useState: (initial) => { const position = cursor++; if (!slots[position]) slots[position] = { value: initial }; return [slots[position].value, (next) => { slots[position].value = typeof next === "function" ? next(slots[position].value) : next; }]; },
+  fetch: (url, init) => new Promise((resolve) => pendingRequests.push({ url, payload: JSON.parse(init.body), respond: (body) => resolve(Response.json(body)) })),
+});
+vm.runInContext(compiled.code, interactionContext);
+const renderInteraction = () => { cursor = 0; tree = interactionContext.ui.AdminTimesheetImporter({ session: { access_token: "mock-token" } }); };
+const findNodes = (type) => {
+  const found = [];
+  const walk = (node) => { if (Array.isArray(node)) return node.forEach(walk); if (!node || typeof node !== "object") return; if (node.type === type) found.push(node); walk(node.props?.children); };
+  walk(tree); return found;
+};
+renderInteraction();
+let budgetModeControl = findNodes("select").find((node) => node.props.id === "ati-budget-mode");
+budgetModeControl.props.onChange({ target: { value: "not_applicable" } });
+renderInteraction();
+assert.equal(pendingRequests.length, 1);
+assert(pendingRequests[0].payload.rows.every((item) => item.budgetAssignment === "unassigned" && item.budgetSourceId === null && item.budgetAllocationId === null), "N/A sends explicit unassigned for every row");
+assert(!findNodes("th").some((node) => node.props.children.includes("Budget source / allocation")));
+assert(findNodes("button").some((node) => node.props["aria-describedby"] === "ati-import-guidance" && node.props.disabled), "Approval remains disabled while revalidating");
+pendingRequests[0].respond(await context.api.buildPreview(admin, pendingRequests[0].payload.rows));
+await new Promise((resolve) => setImmediate(resolve));
+renderInteraction();
+assert.equal(slots[4].value, true);
+assert(slots[3].value.rows.every((item) => item.budgetAssignment === "unassigned"));
+budgetModeControl = findNodes("select").find((node) => node.props.id === "ati-budget-mode");
+budgetModeControl.props.onChange({ target: { value: "applicable" } });
+renderInteraction();
+assert.equal(pendingRequests.length, 2);
+assert(pendingRequests[1].payload.rows.every((item) => item.budgetAssignment === "" && item.budgetAllocationId === "" && item.budgetSourceId === ""), "Switching back rechecks rather than restoring stale allocations");
+assert(findNodes("th").some((node) => node.props.children.includes("Budget source / allocation")));
+pendingRequests[1].respond(await context.api.buildPreview(admin, pendingRequests[1].payload.rows));
+await new Promise((resolve) => setImmediate(resolve));
+renderInteraction();
+assert.equal(slots[4].value, true);
+assert(slots[3].value.rows.every((item) => item.budgetAssignment === "assigned"), "A unique eligible allocation can be revalidated by the server");
+console.log("PASS budget mode interaction: all-row N/A, hidden column, safe validation, and switching back");

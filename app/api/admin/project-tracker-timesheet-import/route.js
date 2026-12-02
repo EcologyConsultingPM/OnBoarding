@@ -154,7 +154,7 @@ async function loadImportContext(admin) {
       name: project.name,
       clientName: project.client_name || "",
       projectNumbers: project.projectNumbers,
-      categoryOptions: projectCategories(project),
+      categoryOptions: projectConfiguredCategories(project),
     })),
     staffOptions: staff,
   };
@@ -213,11 +213,17 @@ function staffMatches(row, context) {
   return context.staff.filter((person) => normaliseImportText(person.name) === query || normaliseImportText(person.email) === query);
 }
 
-function projectCategories(project) {
-  return timesheetImportCategoryOptions([
+// The project's own categories (template + active visible allocations): the list shown to the admin.
+function projectConfiguredCategories(project) {
+  return [...new Set([
     ...(Array.isArray(project?.template?.category_options) ? project.template.category_options : []),
     ...(project?.allocations || []).filter((allocation) => allocation.status === "active" && allocation.staff_visible).map((allocation) => allocation.allocation_name),
-  ]);
+  ].filter(Boolean))];
+}
+
+// Matching also accepts the approved Task-mapping targets.
+function projectCategories(project) {
+  return timesheetImportCategoryOptions(projectConfiguredCategories(project));
 }
 
 function findBudgetAllocations(project, workDate, category) {
@@ -369,7 +375,7 @@ async function buildPreview(admin, inputRows, { forImport = false } = {}) {
     row.activityCategory = resolvedCategory;
     row.projectLabel = project?.name || row.projectName || row.projectNumber || "Unmatched project";
     row.staffLabel = staffPerson?.name || row.staffName || "Unmatched staff";
-    row.categoryOptions = project ? projectCategories(project) : [];
+    row.categoryOptions = project ? projectConfiguredCategories(project) : [];
     row.chargeRole = staffPerson ? trackerChargeRole(staffPerson.id) : "";
     const projectRates = project ? context.rateByProject.get(project.id) : null;
     row.chargeRate = projectRates?.get(row.chargeRole) ?? null;

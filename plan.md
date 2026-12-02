@@ -84,3 +84,9 @@ The user confirmed Mileage internal cost at AUD0.90/km. Add a separate optional 
 ## 26 Nov 2026 — approval flow and release
 
 Importer steps are now "1. Import file / 2. Review & adjust / 3. Approve & upload". The single "Approve & upload timesheets" action saves the reviewed entries and refreshes project budget and hours remaining in one transaction. Legacy test harnesses were updated for paginated entry loading, approved-source allocation totals, the all-in charge helper and the optional mileage rate. The full suite and the build pass.
+
+## 3 December 2026 — tracker and import refinements
+
+Return dropdowns to each project's own configured categories rather than pooling categories across projects. Keep the seven approved Task mappings and retain the current mapped value so it is visible. A file-wide Applicable / N/A control sets explicit unassigned classification and hides the budget column in N/A mode; changing it revalidates the review.
+
+The Timesheets table uses a two-line expandable note and a pinned action column in a keyboard-accessible horizontal scroll container. Mini project overview is a portfolio-level admin view of active projects, their current active/paused/QA work and the first two not-commenced activities in work-plan order, and current funded charge-out spend. It shares the existing charge and unassigned accounting rules, excludes closed historic allocations, and says unavailable when inputs cannot be read.

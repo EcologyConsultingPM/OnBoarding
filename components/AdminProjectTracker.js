@@ -21,6 +21,7 @@ import { useAuth } from "../lib/AuthProvider";
 import ProjectTrackerExport from "./ProjectTrackerExport";
 import AdminTimesheetImporter from "./AdminTimesheetImporter";
 import ProjectRoleCostOverview from "./ProjectRoleCostOverview";
+import ProjectTrackerMiniOverview from "./ProjectTrackerMiniOverview";
 import { budgetPeriodLabel, monthBudgetPeriod, serviceMonthForSource } from "../lib/projectBudgetPeriods";
 import { PROJECT_SOURCES_CHANGED } from "../lib/projectSourceSignals";
 
@@ -472,6 +473,12 @@ export default function AdminProjectTracker({
           {error}
         </div>
       ) : null}
+      {isAdmin ? (
+        <nav className="apt-tabs" aria-label="Project Tracker views">
+          <button type="button" className={detailView === "mini-overview" ? "selected" : ""} onClick={() => setDetailView("mini-overview")} aria-current={detailView === "mini-overview" ? "page" : undefined}><BarChart3 size={14} /> Mini project overview</button>
+          <button type="button" className={detailView !== "mini-overview" ? "selected" : ""} onClick={() => setDetailView("overview")} aria-current={detailView !== "mini-overview" ? "page" : undefined}><ClipboardList size={14} /> Project details</button>
+        </nav>
+      ) : null}
       {!financialReady ? (
         <div className="apt-notice">
           <FolderCog size={17} />
@@ -483,7 +490,9 @@ export default function AdminProjectTracker({
         </div>
       ) : null}
 
-      {!selected ? (
+      {isAdmin && detailView === "mini-overview" ? (
+        <ProjectTrackerMiniOverview session={session} isAdmin={isAdmin} refreshKey={roleCostRefreshVersion} onOpenProject={(id) => { setSelectedId(id); setDetailView("overview"); }} />
+      ) : !selected ? (
         <div className="apt-empty">
           <ClipboardList size={22} />
           <strong>No active projects are available</strong>
@@ -519,7 +528,7 @@ export default function AdminProjectTracker({
             <ProjectTrackerExport scope="portfolio" />
           </header>
 
-          <div className="apt-layout">
+          <div className={`apt-layout${detailView === "timesheets" ? " apt-layout--timesheets" : ""}`}>
             <aside className="apt-project-list" aria-label="Active projects">
               <div className="apt-list-head">
                 <span>Active projects</span>
@@ -1194,8 +1203,20 @@ export default function AdminProjectTracker({
                           ) : null}
                         </div>
                         {filteredEntries.length ? (
-                          <div className="apt-timesheet-table-wrap">
+                          <div className="apt-timesheet-table-wrap" role="region" aria-label="Timesheet entries table" tabIndex={0}>
                             <table className="apt-timesheet-table">
+                              <colgroup>
+                                <col className="apt-timesheet-col--select" />
+                                <col className="apt-timesheet-col--date" />
+                                <col className="apt-timesheet-col--staff" />
+                                <col className="apt-timesheet-col--budget" />
+                                <col className="apt-timesheet-col--activity" />
+                                <col className="apt-timesheet-col--description" />
+                                <col className="apt-timesheet-col--hours" />
+                                <col className="apt-timesheet-col--km" />
+                                <col className="apt-timesheet-col--status" />
+                                <col className="apt-timesheet-col--actions" />
+                              </colgroup>
                               <thead>
                                 <tr style={{ textAlign: "left", borderBottom: "1px solid #3a4a3a" }}>
                                   <th className="apt-entry-select-col" aria-label="Select entries"><input type="checkbox" aria-label="Select all visible timesheet entries" checked={Boolean(filteredEntries.length) && filteredEntries.every((entry) => selectedEntryIds.has(entry.id))} onChange={() => setSelectedEntryIds((current) => { const next = new Set(current); if (filteredEntries.every((entry) => next.has(entry.id))) filteredEntries.forEach((entry) => next.delete(entry.id)); else filteredEntries.forEach((entry) => next.add(entry.id)); return next; })} disabled={!filteredEntries.length || Boolean(entryMutationBusy)} /></th>
@@ -1221,7 +1242,18 @@ export default function AdminProjectTracker({
                                     </td>
                                     <td style={{ padding: "6px 8px" }}>{entry.budget_source_id === null && entry.budget_allocation_id === null && entry.custom_data?.budget_assignment === "unassigned" ? "No budget assignment" : selected.sources.flatMap((source) => source.allocations || []).find((allocation) => allocation.id === entry.budget_allocation_id)?.allocation_name || "Allocated history"}</td>
                                     <td style={{ padding: "6px 8px" }}>{entry.activity_category}</td>
-                                    <td style={{ padding: "6px 8px" }}>{entry.activity_information || "—"}</td>
+                                    <td style={{ padding: "6px 8px" }}>
+                                      {entry.activity_information ? (
+                                        <details className="apt-entry-description">
+                                          <summary>
+                                            <span className="apt-entry-description__preview">{entry.activity_information}</span>
+                                            <span className="apt-entry-description__more">Show more</span>
+                                            <span className="apt-entry-description__less">Show less</span>
+                                          </summary>
+                                          <div className="apt-entry-description__full">{entry.activity_information}</div>
+                                        </details>
+                                      ) : "—"}
+                                    </td>
                                     <td style={{ padding: "6px 8px" }}>{number(entry.hours)}</td>
                                     <td style={{ padding: "6px 8px" }}>{entry.custom_data?.km ?? entry.custom_data?.kilometres ?? "—"}</td>
                                     <td style={{ padding: "6px 8px" }}>
@@ -1229,8 +1261,8 @@ export default function AdminProjectTracker({
                                     </td>
                                     <td style={{ padding: "6px 8px" }}>
                                       <div className="apt-entry-actions">
-                                        <button type="button" onClick={() => editEntry(entry)} disabled={Boolean(entryMutationBusy)} title="Edit tracker entry"><Pencil size={13} /> Edit</button>
-                                        <button type="button" className="danger" onClick={() => deleteEntry(entry)} disabled={Boolean(entryMutationBusy)} title="Delete tracker entry"><Trash2 size={13} /> Delete</button>
+                                        <button type="button" onClick={() => editEntry(entry)} disabled={Boolean(entryMutationBusy)} title="Edit tracker entry" aria-label={`Edit ${entry.staff_name}'s ${entry.work_date} timesheet entry`}><Pencil size={13} /> Edit</button>
+                                        <button type="button" className="danger" onClick={() => deleteEntry(entry)} disabled={Boolean(entryMutationBusy)} title="Delete tracker entry" aria-label={`Delete ${entry.staff_name}'s ${entry.work_date} timesheet entry`}><Trash2 size={13} /> Delete</button>
                                       </div>
                                     </td>
                                   </tr>

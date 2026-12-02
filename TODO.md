@@ -32,10 +32,19 @@ The merged full `npm test` suite and production build passed. Added tests exerci
 - [x] Keep staff financial metadata private, the eleven upload columns unchanged, existing historical pricing untouched, and daily backups/system logs/external payroll unaffected; update the upload-format guidance after verification.
 - [x] Use Job# as the primary match to the correct active project. Unique number matches take priority; unknown/duplicate supplied numbers require review, without silent name fallback; retain safe legacy no-number matching and original source identifiers.
 - [x] Remove Comments / source references, Import decision, and Review / compare entries from the main import table; retain source data and accessible flagged-row review/skip/overlap safeguards outside that table.
-- [x] Flow: 1. Import file / 2. Review & adjust / 3. Approve & upload. A single "Approve & upload timesheets" action, after review,, updating project actuals and hours/money remaining only on commit, with double-ups highlighted before upload.
+- [x] Flow: 1. Import file / 2. Review & adjust / 3. Approve & upload. A single "Approve & upload timesheets" action, after review, updating project actuals and hours/money remaining only on commit, with double-ups highlighted before upload.
 - [x] Add an administrator Role Cost Overview heading/tab with actual hours/spend for Senior Ecologist, Ecologist, Project Manager and Mileage, project-specific charge-out rates, internal spend, per-role profit and weighted project margin percentage.
 - [x] Use labour internal costing rates AUD81/hour Senior Ecologist, AUD75/hour Ecologist and AUD70/hour Project Manager, and keep project internal-cost/profit summaries consistent without repricing stored charge-out history or exposing staff financial metadata.
 - [x] Configure Mileage charge-out/internal cost per kilometre only after the user's values are known; show unknown mileage pricing rather than inventing costs or a misleading total margin. Superseded by the next item: mileage charge-out is a per-project admin setting (blank = missing, 0 = non-billable); no rate invented.
 - [x] Use Mileage internal cost AUD0.90/km, a project-specific configured mileage charge-out rate, correct km units, and trusted new-entry snapshots; keep historical reference-only mileage uncharged and expenses/vehicle references unchanged.
 - [x] Evidence 26 Nov 2026: `npm test` exit 0 (231 PASS lines incl. test:timesheet-policy), `npm run test:timesheet-reconciliation` exit 0, `npm run build` exit 0. Staff routes expose no rates, internal costs or mileage metadata.
-- [ ] Apply live migrations (unassigned import, then role/mileage costs), push to main, verify Vercel READY, publish upload-format guide v1.1.
+- [x] Applied both live migrations on 26 Nov 2026; commit af916d5 deployed successfully, and v1.1 upload-format guide was delivered. No live timesheets were created during verification.
+
+## 3 December 2026 — Project Tracker and import review
+
+- [x] Restore each project's originally configured category list in the importer; retain the approved source Task mappings and the row's current mapped value without adding every other project's categories.
+- [x] Provide a file-wide budget allocation Applicable / N/A selector. N/A hides the allocation column and explicitly classifies every row as unassigned; both changes and switching back are revalidated before approval.
+- [x] Keep Timesheets action buttons pinned and visible; show a two-line note preview with keyboard-accessible expansion and preserve the complete text for editing. Tested at 1600, 1024 and 375 pixels.
+- [x] Add an administrator-only Mini project overview: active project names, current work (including paused/QA), the next two not-commenced work-plan activities, and current charge-out spend consistent with Project Tracker. Missing data is labelled unavailable.
+- [x] Automated checks: full npm test, targeted importer/overview tests, Chromium responsive and keyboard checks, and production build passed.
+- [ ] Push these changes and confirm production deployment and safe HTTP checks.

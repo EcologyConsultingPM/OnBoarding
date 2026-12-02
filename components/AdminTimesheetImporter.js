@@ -6,7 +6,6 @@ import {
   inferTimesheetColumnMap,
   mapRawTimesheetRows,
   TIMESHEET_IMPORT_FIELDS,
-  timesheetImportCategoryOptions,
 } from "../lib/projectTimesheetImport";
 
 const fieldByKey = new Map(TIMESHEET_IMPORT_FIELDS.map((field) => [field.key, field]));
@@ -99,6 +98,18 @@ function patchImportRow(row, patch) {
   return next;
 }
 
+// Switching to N/A explicitly unassigns all rows; switching back removes that
+// classification so the server can revalidate and resolve eligible allocations.
+function applyBudgetModeToRows(rows, mode) {
+  return rows.map((row) => {
+    if (mode === "not_applicable") {
+      if (row.budgetAssignment === "unassigned" && row.budgetSourceId == null && row.budgetAllocationId == null) return row;
+      return patchImportRow(row, { budgetAssignment: "unassigned", budgetSourceId: null, budgetAllocationId: null });
+    }
+    return patchImportRow(row, { budgetAssignment: "", budgetSourceId: "", budgetAllocationId: "" });
+  });
+}
+
 export default function AdminTimesheetImporter({ session, onClose, onImported }) {
   const [fileInfo, setFileInfo] = useState(null);
   const [mapping, setMapping] = useState({});
@@ -112,6 +123,7 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
   const [filter, setFilter] = useState("all");
   const [sortBy, setSortBy] = useState("date");
   const [done, setDone] = useState(null);
+  const [budgetMode, setBudgetMode] = useState("applicable");
   const operationInFlight = useRef(false);
 
   const headers = useMemo(() => ({ Authorization: `Bearer ${session?.access_token || ""}` }), [session?.access_token]);
@@ -134,6 +146,7 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
     setPreviewValidated(false);
     setReviewDrafts({});
     setDone(null);
+    setBudgetMode("applicable");
     try {
       const form = new FormData();
       form.append("file", file);
@@ -185,7 +198,8 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
       return;
     }
     // Rechecking the same mapping must not discard row resolutions or review reasons.
-    const rows = inputRows.length ? inputRows : sourceRows;
+    const originalRows = inputRows.length ? inputRows : sourceRows;
+    const rows = budgetMode === "not_applicable" ? applyBudgetModeToRows(originalRows, budgetMode) : originalRows;
     setInputRows(rows);
     requestPreview(rows);
   };
@@ -204,6 +218,17 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
         return nextDrafts;
       });
     }
+    setInputRows(next);
+    setPreview((currentPreview) => currentPreview ? { ...currentPreview, rows: next } : currentPreview);
+    requestPreview(next);
+  };
+
+  const changeBudgetMode = (mode) => {
+    if (operationInFlight.current || mode === budgetMode) return;
+    setBudgetMode(mode);
+    if (!preview) return;
+    const next = applyBudgetModeToRows(preview.rows || [], mode);
+    setReviewDrafts({});
     setInputRows(next);
     setPreview((currentPreview) => currentPreview ? { ...currentPreview, rows: next } : currentPreview);
     requestPreview(next);
@@ -279,7 +304,6 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
 
   const projectOptions = preview?.projectOptions || [];
   const staffOptions = preview?.staffOptions || [];
-  const allProjectCategories = projectOptions.flatMap((project) => project.categoryOptions || []);
   const reviewRows = (preview?.rows || []).filter((row) => row.issues?.length || row.warnings?.length || isExcluded(row) || reviewIsPending(row, reviewDrafts));
 
   return (
@@ -300,13 +324,21 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
       <div className="ati-upload-row">
         <label className="ati-file-button"><Upload size={15} /> {busy === "upload" ? "Reading file…" : fileInfo ? "Choose another file" : "Choose CSV or Excel file"}<input key={fileInputKey} type="file" aria-label="Upload CSV or Excel timesheet" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" disabled={Boolean(busy)} onChange={(event) => uploadFile(event.target.files?.[0])} /></label>
         {fileInfo ? <span className="ati-file-name">{fileInfo.fileName} · {fileInfo.sheetName} · {fileInfo.rawRows?.length || 0} rows</span> : <span className="ati-help">CSV, XLSX or XLS · up to 10 MB and 1,000 data rows</span>}
-        {fileInfo ? <button type="button" className="ati-reset" disabled={Boolean(busy)} onClick={() => { setFileInfo(null); setPreview(null); setPreviewValidated(false); setReviewDrafts({}); setInputRows([]); setDone(null); setError(""); setFileInputKey((current) => current + 1); }}>Start over</button> : null}
+        {fileInfo ? <button type="button" className="ati-reset" disabled={Boolean(busy)} onClick={() => { setFileInfo(null); setPreview(null); setPreviewValidated(false); setReviewDrafts({}); setInputRows([]); setDone(null); setError(""); setBudgetMode("applicable"); setFileInputKey((current) => current + 1); }}>Start over</button> : null}
       </div>
 
       {fileInfo && !done ? (
         <>
           <div className="ati-mapping" aria-label="Map uploaded columns">
             <div className="ati-section-title"><div><strong>Map the source columns</strong><small>Detected headers are preselected when possible. Job# is the primary project match; Client job and Client are verification references. Unknown or duplicate numbers require an explicit project choice. Files without Job# may match a unique project name. Expenses and vehicle are optional references only.</small></div><button type="button" className="ati-primary" onClick={makePreview} disabled={Boolean(busy) || !mappingReady}><ArrowDownUp size={14} /> {busy === "preview" ? "Checking rows…" : "Preview changes"}</button></div>
+            <div className="ati-budget-mode">
+              <label htmlFor="ati-budget-mode">Budget allocation for this file</label>
+              <select id="ati-budget-mode" value={budgetMode} disabled={Boolean(busy)} onChange={(event) => changeBudgetMode(event.target.value)}>
+                <option value="applicable">Applicable</option>
+                <option value="not_applicable">N/A</option>
+              </select>
+              <small>{budgetMode === "not_applicable" ? "N/A hides the budget column and records all rows without an allocation. Hours and costs still count against the project total." : "Applicable shows the budget column for reviewing allocation choices. Switching from N/A rechecks every allocation."}</small>
+            </div>
             <div className="ati-map-grid">
               {TIMESHEET_IMPORT_FIELDS.map((field) => (
                 <label key={field.key} className="ati-map-field">{field.label}{field.required ? <b aria-label="required"> *</b> : null}
@@ -349,23 +381,20 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
                 <span>{visibleRows.length} shown of {summary?.total ?? preview.rows?.length ?? 0}</span>
                 <button type="button" className="ati-primary" onClick={importRows} disabled={!canImport} aria-describedby="ati-import-guidance">{busy === "import" ? <><Loader2 size={14} className="spin" /> Uploading…</> : <><CheckCircle2 size={14} /> Approve &amp; upload timesheets</>}</button>
               </div>
-              <div className="ati-table-wrap" role="region" aria-label="Scrollable timesheet row review" tabIndex={0}>
+              <div className="ati-table-wrap" data-budget-mode={budgetMode} role="region" aria-label="Scrollable timesheet row review" tabIndex={0}>
                 <table className="ati-table">
                   <caption className="ati-visually-hidden">Uploaded timesheet rows and labour plus configured mileage charges. Flagged items and decisions are below the table.</caption>
-                  <thead><tr><th scope="col">Row</th><th scope="col">Date</th><th scope="col">Staff — resolve if needed</th><th scope="col">Project — resolve if needed<small className="ati-column-note">Choosing a project applies it to every row</small></th><th scope="col">Category</th><th scope="col">Budget source / allocation</th><th scope="col">Hours</th><th scope="col">Km</th><th scope="col">Role / charge-out rates</th><th scope="col">Line charge</th></tr></thead>
+                  <thead><tr><th scope="col">Row</th><th scope="col">Date</th><th scope="col">Staff — resolve if needed</th><th scope="col">Project — resolve if needed<small className="ati-column-note">Choosing a project applies it to every row</small></th><th scope="col">Category</th>{budgetMode === "applicable" ? <th scope="col">Budget source / allocation</th> : null}<th scope="col">Hours</th><th scope="col">Km</th><th scope="col">Role / charge-out rates</th><th scope="col">Line charge</th></tr></thead>
                   <tbody>
                     {visibleRows.map((row) => {
                       const state = rowState(row);
                       const source = sourceByRow.get(row.sourceRow) || row;
                       const projectValue = row.projectId || "";
                       const projectOption = projectOptions.find((project) => project.id === projectValue);
-                      // Same full list on every row: the chosen project's categories, otherwise every
-                      // active project's categories, plus the mapped targets and the row's current value.
-                      const categories = timesheetImportCategoryOptions([
-                        ...(projectOption ? projectOption.categoryOptions || [] : allProjectCategories),
-                        ...(row.categoryOptions || []),
-                        ...(row.activityCategory ? [row.activityCategory] : []),
-                      ]);
+                      // The project's own category list (as originally). The row's current value is kept
+                      // selectable so a mapped category never shows as blank.
+                      const projectCategories = projectOption?.categoryOptions?.length ? projectOption.categoryOptions : row.categoryOptions || [];
+                      const categories = row.activityCategory && !projectCategories.includes(row.activityCategory) ? [...projectCategories, row.activityCategory] : projectCategories;
                       const originalTask = row.sourceTask || source.sourceTask || source.activityCategory;
                       return (
                         <tr key={row.sourceRow} className={`ati-row ati-row--${state}`}>
@@ -374,7 +403,7 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
                           <td><select aria-label={`Staff for source row ${row.sourceRow}`} value={row.staffUserId || ""} disabled={Boolean(busy)} onChange={(event) => updateRow(row.sourceRow, { staffUserId: event.target.value, budgetAllocationId: "" })}><option value="">Choose staff…</option>{staffOptions.map((person) => <option value={person.id} key={person.id}>{person.name}{person.email ? ` · ${person.email}` : ""}</option>)}</select><small>Source: {sourceValue(source.staffName)}</small></td>
                           <td><select aria-label={`Project for source row ${row.sourceRow}`} value={projectValue} disabled={Boolean(busy)} onChange={(event) => updateRow("all", { projectId: event.target.value, budgetAllocationId: "" })}><option value="">Choose active project…</option>{projectOptions.map((project) => <option value={project.id} key={project.id}>{project.name}{project.projectNumbers?.length ? ` · ${project.projectNumbers.join(", ")}` : ""}{project.clientName ? ` · ${project.clientName}` : ""}</option>)}</select><small>Source: {sourceValue(source.projectName || source.projectNumber || source.clientName)}</small></td>
                           <td><select aria-label={`Activity category for source row ${row.sourceRow}`} value={categories.find((category) => category === row.activityCategory) || ""} disabled={Boolean(busy) || !categories.length} onChange={(event) => updateRow(row.sourceRow, { activityCategory: event.target.value, budgetAllocationId: "" })}><option value="">Choose category…</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select>{originalTask && originalTask !== row.activityCategory ? <small className="ati-original-task">Original Task: {originalTask}</small> : row.activityCategory && !categories.includes(row.activityCategory) ? <small>Source: {row.activityCategory}</small> : null}</td>
-                          <td><select aria-label={`Budget allocation for source row ${row.sourceRow}`} value={row.budgetAssignment === "unassigned" ? "unassigned" : (row.allocationOptions || []).some((option) => option.id === row.budgetAllocationId) ? row.budgetAllocationId : ""} disabled={Boolean(busy)} onChange={(event) => updateRow(row.sourceRow, { budgetAssignment: event.target.value === "unassigned" ? "unassigned" : event.target.value ? "assigned" : "", budgetAllocationId: event.target.value === "unassigned" ? null : event.target.value })}><option value="">Choose budget allocation…</option><option value="unassigned">No budget assignment</option>{(row.allocationOptions || []).map((option) => <option value={option.id} key={option.id}>{option.label}</option>)}</select><small>{row.budgetAssignment === "unassigned" ? "Unassigned · project-level actuals only" : row.allocationOptions?.length === 1 ? "Approved work-date budget" : "Choose an eligible allocation or No budget assignment"}</small></td>
+                          {budgetMode === "applicable" ? <td><select aria-label={`Budget allocation for source row ${row.sourceRow}`} value={row.budgetAssignment === "unassigned" ? "unassigned" : (row.allocationOptions || []).some((option) => option.id === row.budgetAllocationId) ? row.budgetAllocationId : ""} disabled={Boolean(busy)} onChange={(event) => updateRow(row.sourceRow, { budgetAssignment: event.target.value === "unassigned" ? "unassigned" : event.target.value ? "assigned" : "", budgetAllocationId: event.target.value === "unassigned" ? null : event.target.value })}><option value="">Choose budget allocation…</option><option value="unassigned">No budget assignment</option>{(row.allocationOptions || []).map((option) => <option value={option.id} key={option.id}>{option.label}</option>)}</select><small>{row.budgetAssignment === "unassigned" ? "Unassigned · project-level actuals only" : row.allocationOptions?.length === 1 ? "Approved work-date budget" : "Choose an eligible allocation or No budget assignment"}</small></td> : null}
                           <td className="ati-numeric">{formatNumber(row.hours)}</td>
                           <td className="ati-numeric">{formatNumber(row.km)}</td>
                           <td className="ati-charge-cell"><strong>{row.chargeRole || "Role unresolved"}</strong><span>{formatCharge(row.chargeRate)} / hour</span>{Number(row.km) > 0 ? <small>Mileage: {formatCharge(row.mileageChargeRate)} / km</small> : null}<small>Administrator-only · confirmed job rate card</small>{row.issues?.some((item) => ["missing_project_rates", "missing_mileage_rate"].includes(item.code)) ? <small className="ati-issue">Configure this job in Project Operations → Charge-out Rates, then recheck or skip.</small> : null}</td>
@@ -382,7 +411,7 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
                         </tr>
                       );
                     })}
-                    {!visibleRows.length ? <tr><td colSpan="10" className="ati-empty">No rows match this filter.</td></tr> : null}
+                    {!visibleRows.length ? <tr><td colSpan={budgetMode === "applicable" ? 10 : 9} className="ati-empty">No rows match this filter.</td></tr> : null}
                   </tbody>
                 </table>
               </div>

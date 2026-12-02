@@ -19018,25 +19018,44 @@ main {
 .apt-entry-editor__wide { grid-column: 1 / -1; }
 .apt-entry-editor__requirement { color: #e7c979; font-size: 10px; font-weight: 700; letter-spacing: normal; text-transform: none; }
 .apt-entry-editor__help { margin: -2px 0 10px; color: #b9cdb4; font-size: 11px; line-height: 1.45; }
-.apt-entry-actions { display: flex; gap: 6px; }
-.apt-entry-actions button { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #66806b; border-radius: 6px; padding: 5px 7px; background: transparent; color: #dce9d8; font: inherit; font-size: 10.5px; font-weight: 750; cursor: pointer; }
+.apt-entry-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.apt-entry-actions button { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; border: 1px solid #66806b; border-radius: 6px; padding: 5px 7px; background: transparent; color: #dce9d8; font: inherit; font-size: 10.5px; font-weight: 750; white-space: nowrap; cursor: pointer; }
 .apt-entry-actions button:hover { border-color: #e7c979; color: #fff; }
 .apt-entry-actions button.danger { border-color: rgba(218, 111, 101, .52); color: #ffb7ae; }
 .apt-entry-actions button:disabled { cursor: wait; opacity: .55; }
 .apt-timesheet-table-wrap { width: 100%; overflow-x: auto; }
 .apt-timesheet-table { width: 100%; min-width: 1040px; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
 .apt-timesheet-table th,
-.apt-timesheet-table td { padding: 9px 10px !important; vertical-align: top; }
+.apt-timesheet-table td { padding: 9px 10px !important; vertical-align: top; overflow-wrap: anywhere; }
 .apt-timesheet-table th { color: #b9cdb4; font-size: 10.5px; letter-spacing: .02em; }
-.apt-timesheet-table th:nth-child(2), .apt-timesheet-table td:nth-child(2) { width: 9%; }
-.apt-timesheet-table th:nth-child(3), .apt-timesheet-table td:nth-child(3) { width: 15%; }
-.apt-timesheet-table th:nth-child(4), .apt-timesheet-table td:nth-child(4) { width: 16%; }
-.apt-timesheet-table th:nth-child(5), .apt-timesheet-table td:nth-child(5) { width: 34%; overflow-wrap: anywhere; }
-.apt-timesheet-table th:nth-child(6), .apt-timesheet-table td:nth-child(6) { width: 7%; white-space: nowrap; }
-.apt-timesheet-table th:nth-child(7), .apt-timesheet-table td:nth-child(7) { width: 11%; }
-.apt-timesheet-table th:nth-child(8), .apt-timesheet-table td:nth-child(8) { width: 8%; }
+.apt-timesheet-col--select { width: 38px; }
+.apt-timesheet-col--date { width: 104px; }
+.apt-timesheet-col--staff { width: 108px; }
+.apt-timesheet-col--budget { width: 120px; }
+.apt-timesheet-col--activity { width: 108px; }
+/* The description takes the remaining width; the actions always have room. */
+.apt-timesheet-col--hours { width: 58px; }
+.apt-timesheet-col--km { width: 50px; }
+.apt-timesheet-col--status { width: 92px; }
+.apt-timesheet-col--actions { width: 160px; }
+.apt-timesheet-table th:last-child,
+.apt-timesheet-table td:last-child { position: sticky; right: 0; z-index: 1; background: #103525; box-shadow: -4px 0 8px rgba(4, 22, 14, .22); }
+.apt-timesheet-table th:last-child { z-index: 2; }
+.apt-entry-description summary { display: block; cursor: pointer; list-style: none; }
+.apt-entry-description summary::-webkit-details-marker { display: none; }
+.apt-entry-description__preview { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; }
+.apt-entry-description__full { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; }
+.apt-entry-description__more,
+.apt-entry-description__less { display: inline-block; margin-top: 4px; color: #e7c979; font-size: 11px; font-weight: 700; text-decoration: underline; }
+.apt-entry-description__less, .apt-entry-description[open] .apt-entry-description__more, .apt-entry-description[open] .apt-entry-description__preview { display: none; }
+.apt-entry-description[open] .apt-entry-description__less { display: inline-block; margin: 0 0 4px; }
+.apt-entry-description summary:focus-visible,
+.apt-entry-actions button:focus-visible,
+.apt-timesheet-table-wrap:focus-visible { outline: 2px solid #e7c979; outline-offset: 2px; }
+.apt-layout--timesheets .apt-side,
+.apt-layout--timesheets .apt-recent-entries { min-width: 0; }
 .apt-timesheet-table th.apt-entry-select-col,
-.apt-timesheet-table td.apt-entry-select-col { width: 34px; padding: 9px 6px !important; text-align: center; vertical-align: middle; }
+.apt-timesheet-table td.apt-entry-select-col { padding: 9px 6px !important; text-align: center; vertical-align: middle; }
 .apt-entry-select-col input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: #e7c979; cursor: pointer; }
 .apt-entry-select-all,
 .apt-entry-bulk-delete { display: inline-flex; align-items: center; gap: 5px; border-radius: 6px; padding: 5px 9px; font: inherit; font-size: 11px; font-weight: 750; cursor: pointer; }
@@ -19055,6 +19074,9 @@ main {
 .apt-activity-override-button { display: inline-flex; align-items: center; gap: 4px; border: 1px solid rgba(231, 201, 121, .52); border-radius: 6px; padding: 5px 7px; color: #e7c979; background: rgba(8, 35, 18, .58); font: inherit; font-size: 10.5px; font-weight: 750; cursor: pointer; }
 .apt-activity-override-button:hover { color: #143522; background: #e7c979; }
 .apt-activity-override-button:disabled { cursor: wait; opacity: .55; }
+@media (max-width: 840px) {
+  .apt-layout.apt-layout--timesheets { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 760px) {
   .apt-entry-editor__grid { grid-template-columns: 1fr; }
   .apt-entry-editor__wide { grid-column: auto; }
@@ -20464,7 +20486,12 @@ main {
 
 /* Explicit budget classification remains readable on narrow admin screens. */
 .ati-table { min-width: 1640px; }
-.ati-table th:nth-child(6), .ati-table td:nth-child(6) { min-width: 210px; }
+.ati-table-wrap[data-budget-mode="applicable"] .ati-table th:nth-child(6),
+.ati-table-wrap[data-budget-mode="applicable"] .ati-table td:nth-child(6) { min-width: 210px; }
+.ati-table-wrap[data-budget-mode="not_applicable"] .ati-table { min-width: 1430px; }
+.ati-budget-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 12px 0; color: #dce9d8; font: 600 11px "Archivo", sans-serif; }
+.ati-budget-mode select { border: 1px solid #c3d1bd; border-radius: 6px; padding: 7px 8px; color: #24382b; background: #fffdf8; font: 11px "Archivo", sans-serif; }
+.ati-budget-mode small { flex-basis: 100%; color: #a9bca5; font-weight: 400; line-height: 1.5; }
 
 /* ── ATI: explicit row decisions, overlap review and labour reconciliation ── */
 .ati-panel { min-width: 0; }

@@ -1,0 +1,29 @@
+.overview { box-sizing: border-box; background: #f7f8f2; color: #173c2c; border: 1px solid #d8e2d8; border-radius: 14px; padding: 22px; min-width: 0; }
+.overview * { box-sizing: border-box; }
+.header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.header h2 { margin: 4px 0 6px; color: #173c2c; font-size: 1.35rem; }
+.header p { margin: 0; color: #425e4b; line-height: 1.5; }
+.eyebrow { color: #527257; text-transform: uppercase; letter-spacing: .08em; font-size: .7rem; font-weight: 700; }
+.header button, .error button { background: #fff; color: #173c2c; border: 1px solid #829884; border-radius: 8px; padding: 9px 14px; min-height: 42px; font: inherit; font-weight: 600; cursor: pointer; }
+.header button:disabled { opacity: .6; cursor: wait; }
+.overview button:focus-visible, .scroll:focus-visible { outline: 3px solid #286647; outline-offset: 3px; }
+.explainer { color: #425e4b; line-height: 1.5; font-size: .82rem; margin: 12px 0; }
+.scroll { max-width: 100%; overflow-x: auto; border: 1px solid #d8e2d8; border-radius: 9px; background: #fff; }
+.scroll table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: .87rem; color: #173c2c; }
+.scroll caption { text-align: left; padding: 12px 14px; font-weight: 600; background: #eef2e9; }
+.scroll th, .scroll td { text-align: left; vertical-align: top; padding: 13px 14px; border-bottom: 1px solid #e2e8df; }
+.scroll thead th { background: #1d4b34; color: white; font-weight: 600; }
+.scroll tbody tr:last-child th, .scroll tbody tr:last-child td { border-bottom: 0; }
+.scroll tbody th { width: 25%; }
+.scroll tbody td:nth-child(2), .scroll tbody td:nth-child(3) { width: 29%; }
+.scroll small { display: block; color: #5c6f5f; font-size: .76rem; line-height: 1.4; margin-top: 5px; font-weight: 400; }
+.activities, .nextList { padding-left: 18px; margin: 0; }
+.activities li + li, .nextList li + li { margin-top: 10px; }
+.activity { display: inline; line-height: 1.4; }
+.status { display: block; width: fit-content; font-size: .7rem; font-weight: 600; color: #31543a; background: #eef4e8; border-radius: 4px; padding: 2px 6px; margin-top: 3px; }
+.muted { color: #5c6f5f; }
+.spend { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 700; }
+.projectLink { display: inline; border: 0; padding: 0; background: none; color: #155a37; font: inherit; font-weight: 700; text-align: left; text-decoration: underline; cursor: pointer; }
+.error { padding: 12px; border-radius: 8px; background: #fff0ec; color: #842c22; }
+.empty { padding: 16px; background: #eef2e9; border-radius: 8px; }
+@media (max-width: 640px) { .overview { padding: 15px; } .header button { width: 100%; } }

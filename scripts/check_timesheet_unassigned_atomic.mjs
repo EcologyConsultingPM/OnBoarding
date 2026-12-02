@@ -164,7 +164,8 @@ try {
   // Preserve allocated approved-source, active/visible allocation, monthly
   // category/date and unrestricted-vs-monthly selection rules unchanged.
   await rejectedAtomically([entry('2026-12-01')], /outside the approved source period/);
-  await rejectedAtomically([entry('2026-11-05', 0.25, 'Wrong monthly category', { activity_category: 'Other' })], /Monthly allocation|mapped import category/);
+  await rejectedAtomically([entry('2026-11-05', 0.25, 'Wrong mapped category', { activity_category: 'Other' })], /mapped import category/);
+  await rejectedAtomically([entry('2026-11-05', 0.25, 'Wrong monthly category', { activity_category: 'Unmapped custom category' })], /Monthly allocation/);
   await rejectedAtomically([entry('2026-11-05', 0.25, 'Legacy source on monthly project', { budget_source_id: legacySource, budget_allocation_id: legacyAllocation })], /period-specific budget/);
   await query("update project_budget_sources set approval_status='draft' where id=$1", [source]);
   await rejectedAtomically([entry('2026-11-05')], /budget allocation changed/);
