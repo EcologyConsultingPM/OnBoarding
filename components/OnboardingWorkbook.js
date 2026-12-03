@@ -28,6 +28,7 @@ import {
   Building2,
   Leaf,
   TrendingUp,
+  BarChart3,
   Send,
   ArrowUpRight,
   Clock3,
@@ -4553,6 +4554,7 @@ function StaffHome({ user, onNavigate, hasAssignedOnboarding = false }) {
 export default function OnboardingWorkbook() {
   const {
     user,
+    session,
     isAdmin: hasAdminRights,
     portal,
     setPortal,
@@ -4723,7 +4725,7 @@ export default function OnboardingWorkbook() {
       const params = new URLSearchParams(window.location.search);
       const view = params.get("projectView");
       return {
-        view: ["setup", "tracker", "health", "closeout"].includes(view) ? view : "setup",
+        view: ["setup", "tracker", "portfolio", "health", "closeout"].includes(view) ? view : "setup",
         id: params.get("projectId") || "",
         name: params.get("projectName") || "",
       };
@@ -4731,10 +4733,29 @@ export default function OnboardingWorkbook() {
       return { view: "setup", id: "", name: "" };
     }
   })();
-  const [projectsSubview, setProjectsSubview] = useState(initialProjectLocation.view); // "setup" | "tracker" | "health" | "closeout"
+  const [projectsSubview, setProjectsSubview] = useState(initialProjectLocation.view); // "setup" | "tracker" | "portfolio" | "health" | "closeout"
   const [projectTrackerTargetId, setProjectTrackerTargetId] = useState(initialProjectLocation.id);
   const [projectSetupTargetId, setProjectSetupTargetId] = useState(initialProjectLocation.id || null);
   const [projectCloseOutTarget, setProjectCloseOutTarget] = useState({ id: initialProjectLocation.id, name: initialProjectLocation.name });
+  const [portfolioVisibility, setPortfolioVisibility] = useState("loading");
+
+  useEffect(() => {
+    if (!inAdminPortal || mode !== "adminprojects" || !session?.access_token) return;
+    const controller = new AbortController();
+    setPortfolioVisibility("loading");
+    fetch("/api/portal-visibility?scope=me&resources=admin.projects.portfolio", {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error("Could not check portfolio visibility.");
+        return response.json();
+      })
+      .then((body) => setPortfolioVisibility(body.visibility?.["admin.projects.portfolio"] === true ? "visible" : "hidden"))
+      .catch((error) => { if (error.name !== "AbortError") setPortfolioVisibility("error"); });
+    return () => controller.abort();
+  }, [inAdminPortal, mode, session?.access_token]);
 
   // The main workspace persists above. Preserve the selected Project &
   // Operations subview and project too, so opening a separate file/page and
@@ -5285,6 +5306,17 @@ export default function OnboardingWorkbook() {
                 >
                   <ClipboardList size={13} /> Project Tracker
                 </button>
+                {portfolioVisibility === "visible" && <button
+                  role="tab"
+                  aria-selected={projectsSubview === "portfolio"}
+                  className={
+                    "admin-subtab" +
+                    (projectsSubview === "portfolio" ? " sel" : "")
+                  }
+                  onClick={() => setProjectsSubview("portfolio")}
+                >
+                  <BarChart3 size={13} /> Portfolio tracker overview
+                </button>}
                 <button
                   role="tab"
                   aria-selected={projectsSubview === "health"}
@@ -5331,8 +5363,15 @@ export default function OnboardingWorkbook() {
                   }}
                 />
               )}
-              {projectsSubview === "health" && (
+              {projectsSubview === "portfolio" && portfolioVisibility !== "visible" && (
+                <p role="status">
+                  {portfolioVisibility === "loading" ? "Checking portfolio visibility…" : portfolioVisibility === "error" ? "Could not check portfolio visibility. Please refresh or contact an administrator." : "You do not have access to this portal area. Please email the Project Manager if you need access."}
+                </p>
+              )}
+              {(projectsSubview === "health" || (projectsSubview === "portfolio" && portfolioVisibility === "visible")) && (
                 <ProjectHealthReport
+                  key={projectsSubview}
+                  view={projectsSubview}
                   onManageProject={(projectId) => {
                     setProjectSetupTargetId(projectId);
                     setProjectsSubview("setup");

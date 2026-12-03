@@ -1,4 +1,5 @@
 import { requireSession, serverError } from "../../../../lib/serverAuth";
+import { requirePortalResource } from "../../../../lib/portalVisibility";
 import { budgetPeriodPatch } from "../../../../lib/projectBudgetPeriods";
 import { summarizeTrackerUnassignedActuals, trackerAllocationsWithDerivedInternalCosts, loadTrackerEntryPages } from "../../../../lib/projectTrackerUnassignedActuals";
 import { trackerEntryInternalCost, trackerEntryChargeTotal } from "../../../../lib/projectTrackerChargeRates";
@@ -12,6 +13,12 @@ const ALLOCATION_COLUMNS = "id, project_id, budget_source_id, allocation_code, a
 
 function jsonError(error, status = 400) {
   return Response.json({ error }, { status });
+}
+
+function privatePortfolioResponse(response) {
+  response.headers.set("Cache-Control", "private, no-store");
+  response.headers.append("Vary", "Authorization");
+  return response;
 }
 
 function tableUnavailable(error) {
@@ -315,26 +322,34 @@ async function loadTrackerEntries(admin, projectIds) {
 }
 
 export async function GET(request) {
+  const { searchParams } = new URL(request.url);
+  const portfolioView = searchParams.get("view") === "portfolio";
   try {
     const auth = await requireAdmin(request);
-    if (auth.error) return auth.error;
-    const { searchParams } = new URL(request.url);
+    if (auth.error) return portfolioView ? privatePortfolioResponse(auth.error) : auth.error;
+    if (portfolioView) {
+      const denied = await requirePortalResource(auth.access, "admin.projects.portfolio");
+      if (denied) return privatePortfolioResponse(denied);
+    }
     const projectId = String(searchParams.get("projectId") || "").trim();
-    if (projectId && !validId(projectId)) return jsonError("A valid project is required.");
+    if (projectId && !validId(projectId)) return portfolioView ? privatePortfolioResponse(jsonError("A valid project is required.")) : jsonError("A valid project is required.");
     const data = await trackerData(auth.access, projectId);
-    if (projectId && !data.projects.length) return jsonError("Active project not found.", 404);
+    if (projectId && !data.projects.length) return portfolioView ? privatePortfolioResponse(jsonError("Active project not found.", 404)) : jsonError("Active project not found.", 404);
     // These notifications ("a colleague logged time on a project you own")
     // had no view anywhere that ever cleared them — viewing the tracker
     // itself is where that information is actually seen, so mark them read
     // here rather than leaving the badge count to grow forever.
-    await auth.access.admin.from("portal_events")
-      .update({ read_at: new Date().toISOString() })
-      .eq("recipient_id", auth.access.user.id)
-      .eq("event_type", "project_tracker_entry")
-      .is("read_at", null);
-    return Response.json(projectId ? { project: data.projects[0], financialReady: data.financialReady } : data);
+    if (!portfolioView) {
+      await auth.access.admin.from("portal_events")
+        .update({ read_at: new Date().toISOString() })
+        .eq("recipient_id", auth.access.user.id)
+        .eq("event_type", "project_tracker_entry")
+        .is("read_at", null);
+    }
+    return Response.json(projectId ? { project: data.projects[0], financialReady: data.financialReady } : data, portfolioView ? { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } } : undefined);
   } catch (error) {
-    return serverError(error);
+    const response = serverError(error);
+    return portfolioView ? privatePortfolioResponse(response) : response;
   }
 }
 

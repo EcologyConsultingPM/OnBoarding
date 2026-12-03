@@ -20720,3 +20720,117 @@ main {
 .ati-table td:last-child button { display: block; margin-bottom: 6px; white-space: nowrap; }
 .ati-table .ati-issue { color: #f2b9aa; white-space: normal; }
 .ati-mapping > details > summary, .ati-reconciliation > summary { cursor: pointer; color: #e4efde; font-weight: 600; padding: 8px 0; }
+
+/* Project Health Report / Portfolio tracker overview: portal typography and
+   contained layouts at full-screen, split-screen, tablet and phone widths. */
+.phr {
+  width: 100%;
+  min-width: 0;
+  container: portfolio-report / inline-size;
+  font-family: "Archivo", "Nunito Sans", sans-serif;
+}
+.phr .phr-hero h1,
+.phr .phr-table-title h2,
+.phr .phr-side h2,
+.phr .phr-sum-value {
+  font-family: "Newsreader", Georgia, serif;
+  font-weight: 500;
+}
+.phr .phr-hero > div,
+.phr .phr-grid,
+.phr .phr-table-card,
+.phr .phr-side,
+.phr .phr-side section,
+.phr .phr-sum-card,
+.phr .phr-sum-card > div {
+  min-width: 0;
+}
+.phr .phr-hero p { font-size: 13.5px; }
+.phr .phr-summary.extended { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.phr .phr-sum-label { font-size: 11px; line-height: 1.35; }
+.phr .phr-sum-value { overflow-wrap: anywhere; line-height: 1.05; }
+.phr .phr-controls-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+.phr .phr-controls-fields label { min-width: 0; }
+.phr .phr-controls-fields select { min-height: 40px; }
+.phr .phr-clear-controls { min-height: 40px; }
+.phr .phr-grid--portfolio,
+.phr .phr-grid--health { grid-template-columns: minmax(0, 1fr); }
+.phr .phr-grid--health .phr-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.phr .phr-table-title { flex-wrap: wrap; }
+.phr .phr-scroll-hint { margin: 0 0 8px; color: #c9d9c5; font-size: 11px; line-height: 1.4; }
+.phr .phr-table-wrap { width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; }
+.phr .phr-table-wrap:focus-visible,
+.phr button:focus-visible,
+.phr select:focus-visible { outline: 3px solid #e7c979; outline-offset: 2px; }
+.phr .phr-table caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.phr .phr-table th { font-size: 10px; }
+.phr .phr-table td { font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.phr .phr-table .phr-proj small { font-size: 11px; }
+.phr .phr-table .phr-pct { font-size: 11px; }
+.phr .phr-table tbody td.phr-negative { color: #972c21 !important; }
+.phr .phr-table .phr-health { font-size: 10px; }
+/* Health badges need dark text on the report's light table surface. */
+.phr .phr-table .phr-health.ok { color: #205a2c; background: #dcebd8; }
+.phr .phr-table .phr-health.watch { color: #714d08; background: #f8e9be; }
+.phr .phr-table .phr-health.risk { color: #8b2920; background: #f8dcd7; }
+.phr .phr-table .phr-actions button { min-height: 36px; font-size: 11px; }
+@container portfolio-report (max-width: 1200px) {
+  .phr .phr-grid { grid-template-columns: minmax(0, 1fr); }
+  .phr .phr-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container portfolio-report (max-width: 900px) {
+  .phr .phr-summary.extended { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .phr .phr-controls-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .phr .phr-clear-controls { width: 100%; }
+}
+@container portfolio-report (max-width: 660px) {
+  .phr .phr-hero { align-items: stretch; flex-direction: column; padding-left: 18px !important; padding-right: 18px !important; }
+  .phr .phr-hero .apt-export { width: 100%; justify-content: center; min-height: 44px; }
+  .phr .phr-side { grid-template-columns: minmax(0, 1fr); }
+  .phr .phr-grid--health .phr-side { grid-template-columns: minmax(0, 1fr); }
+  .phr .phr-controls-fields { grid-template-columns: minmax(0, 1fr); }
+  .phr .phr-scroll-hint { display: none; }
+  /* Keep the same semantic table and actions, but present each row vertically. */
+  .phr .phr-table,
+  .phr .phr-table tbody,
+  .phr .phr-table tbody tr,
+  .phr .phr-table tbody td { display: block; width: 100%; min-width: 0; }
+  .phr .phr-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .phr .phr-table tbody tr + tr { border-top: 2px solid #b8c9b4; }
+  .phr .phr-table tbody td { padding: 9px 12px; border-bottom: 1px solid #d7dfd2; }
+  .phr .phr-table tbody td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    color: #45634d;
+    font: 700 10px "IBM Plex Mono", monospace;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+  }
+  .phr .phr-table tbody tr:last-child td:not(:last-child) { border-bottom: 1px solid #d7dfd2; }
+  .phr .phr-actions { align-items: stretch; }
+  .phr .phr-table .phr-actions button { min-height: 44px; white-space: normal; }
+}
+@container portfolio-report (max-width: 280px) {
+  .phr .phr-summary.extended { grid-template-columns: minmax(0, 1fr); }
+}

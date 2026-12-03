@@ -112,7 +112,7 @@ async function createPdf(projects, fileStem) {
   download(new Blob([await pdf.save()], { type: "application/pdf" }), `${fileStem}.pdf`);
 }
 
-export default function ProjectTrackerExport({ scope = "portfolio", projectId = "", projectName = "", compact = false }) {
+export default function ProjectTrackerExport({ scope = "portfolio", projectId = "", projectName = "", compact = false, portfolioView = false }) {
   const { session } = useAuth();
   const [open, setOpen] = useState(false);
   const [format, setFormat] = useState("pdf");
@@ -124,8 +124,8 @@ export default function ProjectTrackerExport({ scope = "portfolio", projectId = 
     if (!session?.access_token) return;
     setBusy(true); setError("");
     try {
-      const endpoint = scope === "project" ? `/api/admin/project-tracker?projectId=${encodeURIComponent(projectId)}` : "/api/admin/project-tracker";
-      const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${session.access_token}` } });
+      const endpoint = scope === "project" ? `/api/admin/project-tracker?projectId=${encodeURIComponent(projectId)}` : portfolioView ? "/api/admin/project-tracker?view=portfolio" : "/api/admin/project-tracker";
+      const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store" });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Could not prepare the report export.");
       const projects = scope === "project" ? [body.project] : body.projects || [];

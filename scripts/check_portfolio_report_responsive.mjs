@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire, Module } from "node:module";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Offline only: render the real report with fixture data and check the CSS
+// cascade at representative viewport widths; no browser or live data is used.
+const root = fileURLToPath(new URL("..", import.meta.url));
+const componentPath = join(root, "components/ProjectHealthReport.js");
+const source = await readFile(componentPath, "utf8");
+const css = await readFile(join(root, "app/globals.css"), "utf8");
+const require = createRequire(import.meta.url);
+const React = require("react");
+const postcss = require("postcss");
+const { transformSync } = require("next/dist/build/swc");
+
+const reportStyles = css.slice(css.indexOf("/* Project Health Report / Portfolio tracker overview:"));
+assert(reportStyles.startsWith("/* Project Health Report / Portfolio tracker overview:"), "The scoped portfolio responsive rules are present");
+const sheet = postcss.parse(reportStyles);
+function declaration(selector, property, viewport, container = viewport) {
+  let result;
+  sheet.walkRules((rule) => {
+    if (!rule.selectors.includes(selector)) return;
+    let node = rule.parent;
+    while (node && node.type !== "root") {
+      if (node.type === "atrule" && (node.name === "media" || node.name === "container")) {
+        const size = node.name === "container" ? container : viewport;
+        const max = node.params.match(/max-width:\s*(\d+)px/);
+        const min = node.params.match(/min-width:\s*(\d+)px/);
+        if ((max && size > Number(max[1])) || (min && size < Number(min[1]))) return;
+      }
+      node = node.parent;
+    }
+    rule.walkDecls(property, (decl) => { result = decl.value; });
+  });
+  return result;
+}
+for (const width of [320, 375, 768, 1024, 1440]) {
+  assert.equal(declaration(".phr .phr-table-wrap", "overflow-x", width), "auto", `${width}px: wide tables stay in a local scroll region`);
+  assert.equal(declaration(".phr .phr-table-card", "min-width", width), "0", `${width}px: table card can shrink`);
+  assert.match(declaration(".phr", "font-family", width), /Archivo/, `${width}px: report uses portal typography`);
+  assert.match(declaration(".phr .phr-table-title h2", "font-family", width), /Newsreader/, `${width}px: headings use portal typography`);
+  if (width <= 660) {
+    assert.equal(declaration(".phr .phr-table tbody td", "display", width), "block", `${width}px: data cells stack`);
+    assert.equal(declaration(".phr .phr-table tbody td::before", "content", width), "attr(data-label)", `${width}px: stacked cells retain visible labels`);
+    assert.equal(declaration(".phr .phr-table .phr-actions button", "min-height", width), "44px", `${width}px: phone actions are touch-sized`);
+  } else {
+    assert.equal(declaration(".phr .phr-table tbody td", "display", width), undefined, `${width}px: desktop/tablet retains the table layout`);
+  }
+}
+assert.match(declaration(".phr .phr-summary.extended", "grid-template-columns", 320), /repeat\(2/, "Phones use two metric columns to reduce scrolling");
+assert.match(declaration(".phr .phr-summary.extended", "grid-template-columns", 1440, 260), /^minmax/, "Very narrow containers use one metric column");
+assert.match(declaration(".phr .phr-summary.extended", "grid-template-columns", 1440), /repeat\(4/, "Desktop uses a balanced four-column metric grid");
+assert.match(declaration(".phr .phr-controls-fields", "grid-template-columns", 768), /repeat\(2/, "Tablet filters use two columns");
+assert.match(declaration(".phr .phr-controls-fields", "grid-template-columns", 1440), /repeat\(3/, "Desktop filters use three columns");
+assert.match(css, /\.phr-table\s*\{[^}]*min-width:\s*1020px/s, "Desktop table retains enough space for its columns");
+assert.match(declaration(".phr", "container", 1440), /portfolio-report\s*\/\s*inline-size/, "The report measures its own available width");
+assert.match(css, /\.ec-display-tablet[\s\S]*?max-width:\s*860px\s*!important/, "The portal retains its tablet display constraint");
+assert.match(css, /\.ec-display-mobile[\s\S]*?max-width:\s*460px\s*!important/, "The portal retains its mobile display constraint");
+assert.equal(declaration(".phr .phr-table tbody td", "display", 1440, 400), "block", "Manual mobile width stacks rows on a wide browser");
+assert.equal(declaration(".phr .phr-table tbody td::before", "content", 1440, 400), "attr(data-label)", "Manual mobile width shows field labels");
+assert.match(declaration(".phr .phr-grid", "grid-template-columns", 1440, 820), /minmax\(0, 1fr\)/, "Manual tablet width stacks the main and side regions");
+assert.match(declaration(".phr .phr-controls-fields", "grid-template-columns", 1440, 820), /repeat\(2/, "Manual tablet width adapts the filter controls");
+assert.equal(declaration(".phr .phr-table-wrap", "overflow-x", 1440, 820), "auto", "Manual tablet width retains local table scrolling");
+
+const projects = [
+  { id: "p1", name: "Beta Project", clientName: "Client A", health: "Watch", taskCompletion: 60, teamCount: 2, trackerVisible: true, financials: { chargeOutSpend: 1250, remainingBudget: -30, estimatedProfit: 200, remainingHours: 4 }, activitySummary: {} },
+  { id: "p2", name: "Alpha Project", clientName: "Client B", health: "On Track", taskCompletion: 25, teamCount: 1, trackerVisible: false, financials: { chargeOutSpend: 300, remainingBudget: 500, estimatedProfit: 100, remainingHours: 3 }, activitySummary: {} },
+];
+let index = 0;
+const state = [projects, true, "", false, { client: "", health: "", sort: "risk_first" }];
+const fakeReact = { ...React, useState(initial) { const slot = index++; if (!(slot in state)) state[slot] = typeof initial === "function" ? initial() : initial; return [state[slot], (next) => { state[slot] = typeof next === "function" ? next(state[slot]) : next; }]; }, useEffect: () => {}, useMemo: (fn) => fn(), useCallback: (fn) => fn };
+const mod = new Module(componentPath);
+mod.filename = componentPath;
+mod.paths = Module._nodeModulePaths(dirname(componentPath));
+const originalRequire = mod.require.bind(mod);
+mod.require = (name) => {
+  if (name === "react") return fakeReact;
+  if (name === "../lib/AuthProvider") return { useAuth: () => ({ session: { access_token: "fixture" } }) };
+  if (name === "./ProjectTrackerExport") return { __esModule: true, default: () => null };
+  return originalRequire(name);
+};
+const compiled = transformSync(source, { jsc: { parser: { syntax: "ecmascript", jsx: true }, transform: { react: { runtime: "automatic" } } }, module: { type: "commonjs" } });
+mod._compile(compiled.code, componentPath);
+const opened = [], managed = [];
+const props = { view: "portfolio", onOpenProjectTracker: (id) => opened.push(id), onManageProject: (id) => managed.push(id) };
+function render() { index = 0; return mod.exports.default(props); }
+function find(node, predicate, found = []) {
+  if (Array.isArray(node)) { node.forEach((part) => find(part, predicate, found)); return found; }
+  if (!React.isValidElement(node)) return found;
+  if (predicate(node)) found.push(node);
+  find(node.props.children, predicate, found);
+  return found;
+}
+let tree = render();
+const table = find(tree, (node) => node.type === "table")[0];
+assert(table, "The real portfolio table remains present");
+assert.equal(table.props.role, "table");
+assert.equal(find(table, (node) => node.type === "th" && node.props.scope === "col").length, 9, "All column headings are retained, including Actions");
+const cells = find(table, (node) => node.type === "td");
+assert.equal(cells.length, 18, "Every fixture project retains all nine columns");
+assert(cells.every((cell) => cell.props["data-label"] && cell.props.role === "cell"), "Every responsive cell retains an explicit label and table role");
+const region = find(tree, (node) => node.props.className === "phr-table-wrap")[0];
+assert.equal(region.props.tabIndex, 0, "Scrollable region is keyboard reachable");
+assert.equal(region.props.role, "region");
+assert.match(region.props["aria-label"], /scroll horizontally/i);
+let buttons = find(table, (node) => node.type === "button");
+buttons[0].props.onClick(); buttons[1].props.onClick();
+assert.deepEqual(opened, ["p1"], "Review tracker preserves the project callback");
+assert.deepEqual(managed, ["p1"], "Edit project preserves the project callback");
+let selects = find(tree, (node) => node.type === "select");
+selects[0].props.onChange({ target: { value: "Client B" } });
+tree = render();
+assert.equal(find(tree, (node) => node.type === "td").length, 9, "Client filtering still restricts the displayed rows");
+buttons = find(tree, (node) => node.type === "button" && node.props.className === "phr-clear-controls");
+buttons[0].props.onClick();
+tree = render();
+assert.equal(find(tree, (node) => node.type === "td").length, 18, "Clear restores the portfolio rows");
+selects = find(tree, (node) => node.type === "select");
+selects[2].props.onChange({ target: { value: "client" } });
+tree = render();
+assert.equal(find(tree, (node) => node.type === "td" && node.props["data-label"] === "Client")[0].props.children, "Client A", "Sort control still orders the portfolio");
+const portfolioExport = find(tree, (node) => node.props?.portfolioView === true);
+assert.equal(portfolioExport.length, 1, "Portfolio exports use the visibility-checked source");
+props.view = "health";
+tree = render();
+assert.equal(find(tree, (node) => node.type === "table").length, 0, "Health report no longer duplicates the separately controlled portfolio table");
+assert.equal(find(tree, (node) => node.type === "aside" && node.props.className === "phr-side").length, 1, "Health report retains its health actions and drivers");
+assert.match(source, /portfolio \? "\/api\/admin\/project-tracker\?view=portfolio"/, "Portfolio data requests are independently visibility checked");
+console.log("Portfolio report responsive PASS: offline 320/375/768/1024/1440px and constrained manual-display CSS contracts, portal typography, distinct Health and Portfolio views, table semantics, filters, reset, sort, and project callbacks.");
