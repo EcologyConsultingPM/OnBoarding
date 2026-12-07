@@ -1,5 +1,6 @@
 import { requireSession, serverError } from "../../../../../lib/serverAuth";
 import { activityDetail, activityHours, wbsForDeliverable } from "../../../../../lib/ecologicalWbs";
+import { STANDARD_WORK_CATEGORIES } from "../../../../../lib/projectWorkCategories";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -57,6 +58,20 @@ export async function POST(request, { params }) {
       if (templateError) return jsonError(templateError.message);
       if (!template) return jsonError("Template not found.", 404);
 
+      // Validate the entire effective WBS before creating the deliverable. In
+      // particular, custom/legacy database templates may contain old or blank
+      // categories; do not alter old records or create a partial checklist.
+      const standardActivities = wbsForDeliverable(
+        template.code,
+        Array.isArray(template.standard_activities) ? template.standard_activities : [],
+      );
+      const invalidActivities = standardActivities.map((activity, index) => ({ activity, index }))
+        .filter(({ activity }) => !STANDARD_WORK_CATEGORIES.includes(activity?.category));
+      if (invalidActivities.length) {
+        const positions = invalidActivities.map(({ index }) => index + 1).join(", ");
+        return jsonError(`Quick Add cannot create activities: template activity ${invalidActivities.length === 1 ? "row" : "rows"} ${positions} ${invalidActivities.length === 1 ? "has" : "have"} a blank or nonstandard category. Update the template to use standard work categories, then retry.`);
+      }
+
       const title = String(body.title || template.name).trim();
       const { data: deliverable, error: deliverableError } = await access.admin
         .from("project_deliverables")
@@ -77,10 +92,6 @@ export async function POST(request, { params }) {
       // types.  The controlled ecological WBS adds activity detail and default
       // hours for the core deliverables, while still leaving every generated row
       // editable and removable by the project manager.
-      const standardActivities = wbsForDeliverable(
-        template.code,
-        Array.isArray(template.standard_activities) ? template.standard_activities : [],
-      );
       const activityRows = standardActivities.map((activity, index) => ({
         project_id: params.projectId,
         deliverable_id: deliverable.id,

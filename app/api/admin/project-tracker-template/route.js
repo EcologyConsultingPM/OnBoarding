@@ -1,4 +1,5 @@
 import { requireSession, serverError } from "../../../../lib/serverAuth";
+import { STANDARD_WORK_CATEGORIES } from "../../../../lib/projectWorkCategories";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ const CORE_COLUMNS = [
   { key: "status", label: "Status", type: "select", required: true, locked: true },
   { key: "notable_issues", label: "Notable issues", type: "textarea", required: false, locked: true },
 ];
-const DEFAULT_CATEGORIES = ["Desktop / field plan", "Preparation", "Fieldwork & travel", "Data management", "Reporting", "GIS / mapping", "QA review", "Client consultation", "General project management", "Other"];
+const DEFAULT_CATEGORIES = STANDARD_WORK_CATEGORIES;
 
 function jsonError(error, status = 400) { return Response.json({ error }, { status }); }
 function unavailable(error) {
@@ -46,7 +47,7 @@ function shape(row) {
     projectId: row?.project_id || null,
     templateName: row?.template_name || "Project Tracker",
     instructions: row?.instructions || "Record your project activity accurately and highlight issues that require project-lead review.",
-    categories: Array.isArray(row?.category_options) && row.category_options.length ? row.category_options : DEFAULT_CATEGORIES,
+    categories: row ? (Array.isArray(row.category_options) ? row.category_options : []) : DEFAULT_CATEGORIES,
     coreColumns: CORE_COLUMNS,
     customColumns: Array.isArray(row?.column_definitions) ? row.column_definitions : [],
     guidanceRows: Array.isArray(row?.guidance_rows) ? row.guidance_rows : [],
@@ -83,7 +84,8 @@ export async function PUT(request) {
     if (currentError && unavailable(currentError)) return jsonError("Project Tracker templates are awaiting the approved tracker migration.", 409);
     if (current?.locked) return jsonError("Unlock the template before changing its categories, columns, rows or instructions.", 409);
     const now = new Date().toISOString();
-    const payload = { project_id: projectId, template_name: cleanText(body.templateName, 120) || "Project Tracker", instructions: cleanText(body.instructions, 5000), category_options: cleanCategories(body.categories), column_definitions: cleanColumns(body.customColumns), guidance_rows: cleanRows(body.guidanceRows), locked: false, updated_by: auth.access.user.id, updated_at: now };
+    const categories = current && !Array.isArray(body.categories) ? current.category_options : cleanCategories(body.categories);
+    const payload = { project_id: projectId, template_name: cleanText(body.templateName, 120) || "Project Tracker", instructions: cleanText(body.instructions, 5000), category_options: categories, column_definitions: cleanColumns(body.customColumns), guidance_rows: cleanRows(body.guidanceRows), locked: false, updated_by: auth.access.user.id, updated_at: now };
     const { data, error } = await auth.access.admin.from("project_tracker_templates").upsert(current ? payload : { ...payload, created_by: auth.access.user.id }, { onConflict: "project_id" }).select("*").single();
     if (error) return jsonError(error.message);
     return Response.json({ template: shape(data) });

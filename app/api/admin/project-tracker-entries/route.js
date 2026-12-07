@@ -2,6 +2,7 @@ import { requireSession, serverError } from "../../../../lib/serverAuth";
 import { createTrackerEntry, validateTrackerBudgetCorrection } from "../../project-tracker-entries/route";
 import { validBudgetDate } from "../../../../lib/projectBudgetPeriods";
 import { refreshProjectTrackerAllocation } from "../../../../lib/projectTrackerAllocationTotals";
+import { STANDARD_WORK_CATEGORIES } from "../../../../lib/projectWorkCategories";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,21 +44,17 @@ export async function GET(request) {
     if (allocationError) return jsonError(allocationError.message, 400);
 
     const staffIds = [...new Set((allocations || []).map((row) => row.staff_user_id).filter(Boolean))];
-    if (!staffIds.length) return Response.json({ staff: [], categoryOptions: [] });
+    if (!staffIds.length) return Response.json({ staff: [], categoryOptions: STANDARD_WORK_CATEGORIES });
 
-    const [usersResult, templateResult] = await Promise.all([
-      access.admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
-      access.admin.from("project_tracker_templates").select("category_options, locked").eq("project_id", projectId).maybeSingle(),
-    ]);
+    const usersResult = await access.admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
     if (usersResult.error) return jsonError(usersResult.error.message, 400);
     const nameById = new Map((usersResult.data?.users || []).map((user) => [user.id, user.user_metadata?.full_name || user.email || "Staff member"]));
 
     const staff = staffIds
       .map((id) => ({ id, name: nameById.get(id) || "Staff member" }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    const categoryOptions = templateResult.data?.locked ? (templateResult.data.category_options || []) : [];
 
-    return Response.json({ staff, categoryOptions });
+    return Response.json({ staff, categoryOptions: STANDARD_WORK_CATEGORIES });
   } catch (error) {
     return serverError(error);
   }
@@ -76,6 +73,7 @@ export async function POST(request) {
     const body = await request.json();
     const staffUserId = String(body?.staffUserId || "");
     if (!staffUserId) return jsonError("Choose which staff member this entry is for.", 400);
+    if (!STANDARD_WORK_CATEGORIES.includes(body?.activityCategory)) return jsonError("Choose a standard activity category.");
 
     const result = await createTrackerEntry(access, body, staffUserId);
     if (result.error) return jsonError(result.error, result.status || 400);
@@ -103,7 +101,9 @@ export async function PATCH(request) {
     if (!current) return jsonError("Tracker entry not found.", 404);
 
     const workDate = text(body.workDate, 10);
-    const activityCategory = text(body.activityCategory, 120);
+    const originalCategory = current.activity_category;
+    const unchangedCategory = body.activityCategory === originalCategory || (body.activityCategory === "" && originalCategory == null);
+    const activityCategory = unchangedCategory ? originalCategory : body.activityCategory;
     const activityInformation = text(body.activityInformation, 5000);
     const notableIssues = text(body.notableIssues, 5000);
     const correctionReason = text(body.correctionReason, 1000);
@@ -113,9 +113,10 @@ export async function PATCH(request) {
     const auditReason = correctionReason || "Administrative correction recorded without an additional note.";
     const amount = validHours(body.hours);
     const status = String(body.status || "");
-    if (!validBudgetDate(workDate) || !activityCategory || !activityInformation || amount === null || !ENTRY_STATUSES.has(status)) {
+    if (!validBudgetDate(workDate) || !activityInformation || amount === null || !ENTRY_STATUSES.has(status)) {
       return jsonError("Work date, activity category, activity information, hours and a valid status are required.");
     }
+    if (!unchangedCategory && !STANDARD_WORK_CATEGORIES.includes(activityCategory)) return jsonError("Choose a standard activity category, or retain this entry's original category.");
     if (status !== "not_commenced" && amount <= 0) return jsonError("Active, paused and completed entries must record positive hours.");
 
     const budget = await validateTrackerBudgetCorrection(access, current, body, workDate, activityCategory);
@@ -155,7 +156,7 @@ export async function PATCH(request) {
       event_type: "project_tracker_entry_updated",
       severity: "information",
       title: "Project Tracker entry updated",
-      body: `${activityCategory} · ${amount} hours · ${workDate}. An administrator corrected this entry.`,
+      body: `${activityCategory || "Uncategorised"} · ${amount} hours · ${workDate}. An administrator corrected this entry.`,
       href: "/staff/project-tracker",
       source_table: "project_tracker_entries",
       source_id: id,

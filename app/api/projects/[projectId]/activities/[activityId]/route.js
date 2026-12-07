@@ -1,6 +1,7 @@
 import { requireSession, serverError } from "../../../../../../lib/serverAuth";
 import { listDirectoryUsers } from "../../../../../../lib/staffDirectory";
 import { resolveHoursInput, resolveAssigneeInput, hoursPayload, allocationBudgetError, selectWithHoursFlags } from "../../../../../../lib/workActivityHours";
+import { STANDARD_WORK_CATEGORIES } from "../../../../../../lib/projectWorkCategories";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -151,7 +152,11 @@ export async function PATCH(request, { params }) {
       if (!title) return Response.json({ error: "A title is required." }, { status: 400 });
       patch.title = title;
     }
-    if (body?.taskCategory !== undefined) patch.task_category = text(body.taskCategory, 200) || null;
+    if (body?.taskCategory !== undefined) {
+      const unchanged = body.taskCategory === current.task_category || (body.taskCategory === "" && current.task_category == null);
+      if (!unchanged && !STANDARD_WORK_CATEGORIES.includes(body.taskCategory)) return Response.json({ error: "Choose a standard work category, or retain the activity's original category." }, { status: 400 });
+      if (!unchanged) patch.task_category = body.taskCategory;
+    }
     if (body?.detail !== undefined) patch.detail = text(body.detail, 5000) || null;
     const budget = resolveHoursInput(body, current);
     if (budget.error) return Response.json({ error: budget.error }, { status: 400 });

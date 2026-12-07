@@ -11,7 +11,7 @@ const start = component.indexOf('  const dropActivity = async (');
 const end = component.indexOf('\n\n  // --- Staff:', start);
 assert(start >= 0 && end > start, 'Actual calendar drop handler must be found.');
 const dropSource = component.slice(start, end) + '\nthis.drop = dropActivity;';
-const activity = { id: 'activity-a1', projectId: 'p1', title: 'Current saved activity', startDate: '2026-11-20', endDate: '2026-11-20' };
+const activity = { id: 'activity-a1', projectId: 'p1', title: 'Current saved activity', taskCategory: 'Reporting', startDate: '2026-11-20', endDate: '2026-11-20' };
 
 async function run(date, options = {}) {
   const requests = [], errors = [], resets = [];

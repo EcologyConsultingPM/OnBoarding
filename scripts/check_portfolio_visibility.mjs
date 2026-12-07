@@ -49,12 +49,12 @@ assert.match(workbook, /projectsSubview === "portfolio" && portfolioVisibility !
 
 // Run the actual GET handler with mocked authentication and tracker loading.
 const getCode = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST")).replace("export async function GET", "async function GET") + "\nthis.GET = GET;";
-async function run({ query = "?view=portfolio", denied = false, unauthenticated = false } = {}) {
+async function run({ query = "?view=portfolio", deniedResources = [], unauthenticated = false } = {}) {
   const calls = [];
   const admin = { from(table) { calls.push(`from:${table}`); return { update() { return { eq() { return { eq() { return { is: async () => ({}) }; } }; } }; } }; } };
   const context = vm.createContext({ Response, URL, Date,
     requireAdmin: async () => unauthenticated ? { error: Response.json({ error: "Not authenticated" }, { status: 401 }) } : { access: { isAdmin: true, user: { id: "fixture" }, admin } },
-    requirePortalResource: async (_access, resource) => { calls.push(resource); return denied ? Response.json({ error: "Not allowed" }, { status: 403 }) : null; },
+    requirePortalResource: async (_access, resource) => { calls.push(resource); return deniedResources.includes(resource) ? Response.json({ error: "Not allowed" }, { status: 403 }) : null; },
     validId: () => true, jsonError: (error, status = 400) => Response.json({ error }, { status }),
     privatePortfolioResponse: (response) => { response.headers.set("Cache-Control", "private, no-store"); response.headers.append("Vary", "Authorization"); return response; },
     trackerData: async () => { calls.push("trackerData"); return { projects: [], financialReady: true }; },
@@ -66,13 +66,20 @@ async function run({ query = "?view=portfolio", denied = false, unauthenticated 
 let result = await run({ unauthenticated: true });
 assert.equal(result.response.status, 401); assert.deepEqual(result.calls, []);
 assert.match(result.response.headers.get("cache-control"), /private, no-store/);
-result = await run({ denied: true });
+result = await run({ deniedResources: [key] });
 assert.equal(result.response.status, 403); assert.deepEqual(result.calls, [key]);
 assert.match(result.response.headers.get("cache-control"), /private, no-store/);
 result = await run();
 assert.equal(result.response.status, 200); assert.deepEqual(result.calls, [key, "trackerData"]);
 assert.match(result.response.headers.get("cache-control"), /private, no-store/);
 assert.match(result.response.headers.get("vary"), /Authorization/);
+const trackerKey = "admin.projects.tracker";
+result = await run({ query: "", deniedResources: [trackerKey] });
+assert.equal(result.response.status, 403); assert.deepEqual(result.calls, [trackerKey], "A tracker lock denies nonportfolio reads before loading data or writing events");
 result = await run({ query: "" });
-assert.equal(result.response.status, 200); assert.deepEqual(result.calls, ["trackerData", "from:portal_events"], "Existing tracker behaviour is preserved");
-console.log("Portfolio visibility PASS: additive/idempotent schema, inherited and per-user controls, admin access, protected direct view, private API and unchanged tracker behaviour.");
+assert.equal(result.response.status, 200); assert.deepEqual(result.calls, [trackerKey, "trackerData", "from:portal_events"], "Nonportfolio reads require tracker permission and retain their event update");
+result = await run({ deniedResources: [trackerKey] });
+assert.equal(result.response.status, 200); assert.deepEqual(result.calls, [key, "trackerData"], "Portfolio reads require portfolio, not tracker, permission");
+result = await run({ query: "", deniedResources: [key] });
+assert.equal(result.response.status, 200); assert.deepEqual(result.calls, [trackerKey, "trackerData", "from:portal_events"], "Nonportfolio reads require tracker, not portfolio, permission");
+console.log("Portfolio visibility PASS: additive/idempotent schema, inherited and per-user controls, admin access, distinct portfolio/tracker permissions, private portfolio API and tracker event behaviour.");

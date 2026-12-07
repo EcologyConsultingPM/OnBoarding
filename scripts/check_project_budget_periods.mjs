@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
+import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories.js";
 
 const root = new URL("..", import.meta.url);
 const read = (file) => readFile(new URL(file, root), "utf8");
@@ -104,7 +105,7 @@ const admin = { from(table) {
   }; return q;
 } };
 const context = {
-  ...helpers, Response, Date, console,
+  ...helpers, STANDARD_WORK_CATEGORIES, Response, Date, console,
   validId: (value) => /^[0-9a-f-]{36}$/.test(value), text: (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "",
   hours: (value) => Number(value), STATUSES: new Set(["active"]),
   eligibleProjects: async () => ({ available: true, projects: [apiProject] }),
@@ -114,7 +115,7 @@ const createCode = staffRoute.slice(staffRoute.indexOf("export async function cr
 const correctionCode = staffRoute.slice(staffRoute.indexOf("export async function validateTrackerBudgetCorrection("), staffRoute.indexOf("export async function PATCH(request)")).replace("export async function", "async function");
 vm.runInContext(`${createCode}\n${correctionCode}\nthis.create = createTrackerEntry; this.correct = validateTrackerBudgetCorrection;`, context);
 const access = { admin, user: { id: ids.staff }, isAdmin: false };
-const input = { projectId: ids.project, sourceId: ids.source, allocationId: ids.allocation, workDate: "2026-10-31", activityCategory: "Fieldwork", activityInformation: "Work", hours: 1, status: "active" };
+const input = { projectId: ids.project, sourceId: ids.source, allocationId: ids.allocation, workDate: "2026-10-31", activityCategory: "Fieldwork & Travel", activityInformation: "Work", hours: 1, status: "active" };
 assert.match((await context.create(access, input)).error, /service period/);
 assert.match((await context.create(access, { ...input, workDate: "2026-11-05", activityCategory: "Reporting" })).error, /matching the activity category/);
 assert.equal(writes.length, 0);

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const component = join(root, "components/ProjectHealthReport.js");
 const source = await readFile(component, "utf8");
-const css = (await readFile(join(root, "app/globals.css"), "utf8")).replace(/^@import[^\n]*\n/gm, "");
+const css = (await readFile(join(root, "app/globals.css"), "utf8")).replace(/^@import[^\n]*\n/gm, "") + "\n" + await readFile(join(root, "components/ProjectTrackerMiniOverview.module.css"), "utf8");
 const require = createRequire(import.meta.url);
 const React = require("react"), { renderToStaticMarkup } = require("react-dom/server"), { transformSync } = require("next/dist/build/swc"), WebSocket = require("next/dist/compiled/ws");
 const projects = [
@@ -22,12 +22,19 @@ const projects = [
 let index = 0;
 const state = [projects, true, "", false, { client: "", health: "", sort: "risk_first" }];
 const fakeReact = { ...React, useState(initial) { const i = index++; return [i in state ? state[i] : initial, () => {}]; }, useEffect: () => {}, useMemo: (fn) => fn(), useCallback: (fn) => fn };
+const workFile = join(root, "components/ProjectTrackerMiniOverview.js");
+const workMod = new Module(workFile); workMod.filename = workFile; workMod.paths = Module._nodeModulePaths(dirname(workFile));
+const workRequire = workMod.require.bind(workMod);
+workMod.require = (name) => name === "./ProjectTrackerMiniOverview.module.css" ? { __esModule: true, default: new Proxy({}, { get: (_target, key) => key }) } : workRequire(name);
+workMod._compile(transformSync(await readFile(workFile, "utf8"), { jsc: { parser: { syntax: "ecmascript", jsx: true }, transform: { react: { runtime: "automatic" } } }, module: { type: "commonjs" } }).code, workFile);
+const work = projects.map((p) => ({ id: p.id, activities: { available: true, incomplete: false, current: [{ id: `${p.id}-a`, title: "Active field survey with an extended description", status: "active" }], next: [{ id: `${p.id}-b`, title: "Prepare ecological report", status: "not_commenced" }, { id: `${p.id}-c`, title: "Client review", status: "not_commenced" }] } }));
 const mod = new Module(component); mod.filename = component; mod.paths = Module._nodeModulePaths(dirname(component));
 const originalRequire = mod.require.bind(mod);
 mod.require = (name) => {
   if (name === "react") return fakeReact;
   if (name === "../lib/AuthProvider") return { useAuth: () => ({ session: { access_token: "fixture" } }) };
   if (name === "./ProjectTrackerExport") return { __esModule: true, default: () => React.createElement("button", { className: "apt-export" }, "Export report") };
+  if (name === "./ProjectTrackerMiniOverview") return { usePortfolioWork: () => ({ projects: work, loading: false, error: "", reload() {} }), PortfolioActivityList: workMod.exports.PortfolioActivityList };
   return originalRequire(name);
 };
 mod._compile(transformSync(source, { jsc: { parser: { syntax: "ecmascript", jsx: true }, transform: { react: { runtime: "automatic" } } }, module: { type: "commonjs" } }).code, component);
@@ -59,7 +66,7 @@ try {
       const wrap = document.querySelector('.phr-table-wrap'), table = document.querySelector('.phr-table'), report = document.querySelector('.phr'), tabs = document.querySelector('.admin-subtabs');
       const cells = [...table.tBodies[0].rows[0].cells], actions = [...table.querySelectorAll('.phr-actions button')];
       const r = (el) => {const q=el.getBoundingClientRect(); return {left:q.left,right:q.right,width:q.width,height:q.height};};
-      return {viewport:innerWidth, documentWidth:document.documentElement.scrollWidth, report:r(report), table:r(table), wrap:r(wrap), wrapScroll:wrap.scrollWidth, cellDisplay:getComputedStyle(cells[0]).display, before:getComputedStyle(cells[0],'::before').content, actions:actions.map(r), tabs:[...tabs.querySelectorAll('button')].map(r), font:getComputedStyle(report).fontFamily};
+      return {viewport:innerWidth, documentWidth:document.documentElement.scrollWidth, report:r(report), table:r(table), wrap:r(wrap), wrapScroll:wrap.scrollWidth, cellDisplay:getComputedStyle(cells[0]).display, before:getComputedStyle(cells[0],'::before').content, labels:cells.map(cell=>cell.dataset.label), work:cells.find(cell=>cell.dataset.label==='Current work').textContent, next:cells.find(cell=>cell.dataset.label==='Next two activities').textContent, actions:actions.map(r), tabs:[...tabs.querySelectorAll('button')].map(r), font:getComputedStyle(report).fontFamily};
     })()`);
     const label = `${viewport}px${manual ? ` ${manual}` : ""}`;
     assert.ok(size.documentWidth <= viewport + 1, `${label}: no page-level horizontal overflow: ${JSON.stringify(size)}`);
@@ -67,6 +74,8 @@ try {
     assert.ok(size.wrap.right <= size.report.right + 1, `${label}: table scroll area is contained`);
     for (const tab of size.tabs) assert.ok(tab.left >= 0 && tab.right <= viewport + 1, `${label}: project tab remains visible`);
     assert.match(size.font, /Archivo/, `${label}: uses portal body font`);
+    assert.equal(size.labels.length, 11, `${label}: all existing and new columns remain`);
+    assert.match(size.work, /Active field survey/); assert.match(size.next, /Prepare ecological report/); assert.match(size.next, /Client review/);
     const stacked = size.report.width <= 660;
     assert.equal(size.cellDisplay === "block", stacked, `${label}: mobile rows use a stacked layout based on container width`);
     if (stacked) {

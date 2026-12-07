@@ -51,9 +51,9 @@ await assert.rejects(()=>loadStaffProjectAssignments(mockAdmin({},{message:'Perm
 // become a new membership grant, and ad hoc project options disclose no personal
 // allocation, financial summary or colleague assignment counts.
 const route=await readFile(new URL('app/api/project-tracker-entries/route.js',root),'utf8');
-const begin=route.indexOf('export async function eligibleProjects(');
+const begin=route.indexOf('function trackerBudgetPosition(');
 const end=route.indexOf('export async function refreshTrackerAllocation(',begin);
-const functionSource=route.slice(begin,end).replace('export async function eligibleProjects(','async function eligibleProjects(');
+const functionSource=route.slice(begin,end).replace(/^export /gm,'');
 const projects=['rail','pending-only','accepted-only'].map(id=>({id,name:id,client_name:'Client',status:'active',deleted_at:null}));
 const tables={
  projects,
@@ -62,17 +62,25 @@ const tables={
  project_activities:[...activities,{id:'pending-only-a',project_id:'pending-only',is_active:true},{id:'accepted-only-a',project_id:'accepted-only',is_active:true}],
  project_tracker_settings:projects.map(p=>({project_id:p.id,tracker_visible:true})),
  project_tracker_templates:projects.map(p=>({project_id:p.id,locked:true})),
- project_budget_sources:projects.map(p=>({id:`source-${p.id}`,project_id:p.id,approval_status:'approved',approved_value:1000,approved_hours:100})),
+ project_budget_sources:projects.map(p=>({id:`source-${p.id}`,project_id:p.id,source_type:'original',approval_status:'approved',approved_value:1000,approved_hours:100})),
  project_budget_allocations:projects.map(p=>({id:`budget-${p.id}`,project_id:p.id,budget_source_id:`source-${p.id}`,status:'active',staff_visible:true,allocation_hours:100,hours_consumed:2,charge_out_spend:20})),
+ project_tracker_entries:[
+  {id:'snapshot',project_id:'rail',staff_user_id:me,hours:2,custom_data:{charge_role:'Ecologist',charge_rate_snapshot:180,charge_rate_stamped:true}},
+  {id:'unassigned',project_id:'rail',staff_user_id:me,hours:1,budget_source_id:null,budget_allocation_id:null,custom_data:{budget_assignment:'unassigned'}},
+  {id:'closed',project_id:'rail',staff_user_id:me,hours:1,budget_source_id:'closed',budget_allocation_id:'closed',custom_data:{charge_role:'Ecologist',charge_rate_snapshot:120,charge_rate_stamped:true}},
+ ],
+ project_charge_rates:[{project_id:'rail',senior_ecologist_rate:300,ecologist_rate:220,project_manager_rate:200,confirmed_by:'admin',confirmed_at:'2026-12-01'}],
 };
 const toDataUrl=(code)=>`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
 const chargeRatesUrl=toDataUrl(await readFile(new URL('lib/projectTrackerChargeRates.js',root),'utf8'));
 const unassigned=await import(toDataUrl((await readFile(new URL('lib/projectTrackerUnassignedActuals.js',root),'utf8')).replace('"./projectTrackerChargeRates"',JSON.stringify(chargeRatesUrl))));
-const context={loadTrackerUnassignedEntries:unassigned.loadTrackerUnassignedEntries,summarizeTrackerUnassignedActuals:unassigned.summarizeTrackerUnassignedActuals,loadTrackerEntryPages:unassigned.loadTrackerEntryPages,loadStaffProjectAssignments,summarizeStaffProjectAssignments,emptyStaffProjectAssignmentSummary,assignmentTableUnavailable:()=>false,unavailable:()=>false};vm.createContext(context);vm.runInContext(functionSource+'\nthis.eligible=eligibleProjects;',context);
+const allTimesheet=await import(toDataUrl((await readFile(new URL('lib/projectTrackerAllTimesheetTotals.js',root),'utf8')).replace('"./projectTrackerChargeRates"',JSON.stringify(chargeRatesUrl))));
+const context={...unassigned,...allTimesheet,loadStaffProjectAssignments,summarizeStaffProjectAssignments,emptyStaffProjectAssignmentSummary,assignmentTableUnavailable:()=>false,unavailable:()=>false};vm.createContext(context);vm.runInContext(functionSource+'\nthis.eligible=eligibleProjects;',context);
 admin=mockAdmin(tables);
 let eligible=await context.eligible({admin,user:{id:me}});
 assert.deepEqual(Array.from(eligible.projects,p=>p.id).sort(),['accepted-only','rail']);
 const rail=eligible.projects.find(p=>p.id==='rail');assert.equal(rail.allocatedHours,40);assert.equal(rail.assignmentSummary.assigned,11);
+assert.equal(rail.financials.usedHours,4);assert.equal(rail.financials.actualSpend,700);assert.equal(rail.financials.remainingBudget,300,'All entries, not allocation caches, determine the assigned project position.');
 assert.equal(eligible.projects.find(p=>p.id==='accepted-only').hasActiveAllocation,false);
 eligible=await context.eligible({admin,user:{id:me}},me,true);
 const adHoc=eligible.projects.find(p=>p.id==='pending-only');assert.equal(adHoc.isAssigned,false);assert.equal(adHoc.assignmentSummary,undefined);assert.equal(adHoc.allocatedHours,undefined);assert.equal(adHoc.financials,undefined);assert.equal(adHoc.clientName,'');

@@ -10,7 +10,7 @@ import {
 
 const fieldByKey = new Map(TIMESHEET_IMPORT_FIELDS.map((field) => [field.key, field]));
 const mappingRequired = ["workDate", "staffName", "hours", "activityCategory"];
-const identityFields = ["projectId", "activityCategory", "staffUserId", "workDate", "hours", "budgetAllocationId", "budgetAssignment"];
+const identityFields = ["projectId", "activityCategory", "staffUserId", "workDate", "hours"];
 const numberFormatter = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 2 });
 const chargeFormatter = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" });
 
@@ -53,31 +53,26 @@ function formatUpdatedAt(value) {
   return value && Number.isFinite(date.getTime()) ? date.toLocaleString("en-AU") : "Not supplied";
 }
 
+// Imported entries always count against the project total, not a budget allocation.
+function unassignImportRow(row) {
+  return { ...row, budgetAssignment: "unassigned", budgetSourceId: null, budgetAllocationId: null };
+}
+
 function inputRowPayload(row) {
-  const keys = ["sourceRow", "workDate", "staffName", "staffUserId", "clientName", "projectName", "projectNumber", "projectId", "budgetAssignment", "budgetSourceId", "budgetAllocationId", "hours", "expenses", "km", "vehicle", "activityCategory", "sourceTask", "comments", "duplicateDecision", "duplicateReason", "duplicateReviewToken", "chargeRate", "mileageChargeRate"];
-  const payload = Object.fromEntries(keys.filter((key) => row[key] !== undefined).map((key) => [key, row[key]]));
-  if (payload.budgetAssignment === "unassigned") {
-    payload.budgetSourceId = null;
-    payload.budgetAllocationId = null;
+  const keys = ["sourceRow", "workDate", "staffName", "staffUserId", "clientName", "projectName", "projectNumber", "projectId", "hours", "expenses", "km", "vehicle", "activityCategory", "sourceTask", "comments", "duplicateDecision", "duplicateReason", "duplicateReviewToken", "chargeRate", "mileageChargeRate"];
+  return unassignImportRow(Object.fromEntries(keys.filter((key) => row[key] !== undefined).map((key) => [key, row[key]])));
+}
+
+// Refuse to complete a review if the server did not confirm the requested state.
+function ensureUnassignedPreview(body) {
+  if (!Array.isArray(body.rows) || body.rows.some((row) => row.budgetAssignment !== "unassigned" || row.budgetSourceId !== null || row.budgetAllocationId !== null)) {
+    throw new Error("The server did not confirm unassigned budget details. Recheck the review before continuing.");
   }
-  return payload;
+  return body.rows;
 }
 
 function patchImportRow(row, patch) {
-  const next = { ...row, ...patch };
-  const identityChanged = ["projectId", "activityCategory", "staffUserId", "workDate"].some((field) => Object.prototype.hasOwnProperty.call(patch, field));
-  if (next.budgetAssignment === "unassigned") {
-    next.budgetSourceId = null;
-    next.budgetAllocationId = null;
-  } else if (identityChanged) {
-    next.budgetAssignment = "";
-    next.budgetSourceId = "";
-    next.budgetAllocationId = "";
-  } else if (Object.prototype.hasOwnProperty.call(patch, "budgetAllocationId") || Object.prototype.hasOwnProperty.call(patch, "budgetAssignment")) {
-    next.budgetSourceId = patch.budgetSourceId || "";
-    next.budgetAllocationId = patch.budgetAllocationId || "";
-    next.budgetAssignment = next.budgetAllocationId ? "assigned" : "";
-  }
+  const next = unassignImportRow({ ...row, ...patch });
   if (identityFields.some((field) => Object.prototype.hasOwnProperty.call(patch, field))) {
     // A changed duplicate identity must be checked again, rather than leaving a
     // formerly matching row permanently skipped. Explicit skips otherwise persist.
@@ -97,18 +92,6 @@ function reviewedValues(row) {
     row.chargeRate, row.mileageChargeRate, row.duplicateDecision, row.duplicateReviewToken]);
 }
 
-// Switching to N/A explicitly unassigns all rows; switching back removes that
-// classification so the server can revalidate and resolve eligible allocations.
-function applyBudgetModeToRows(rows, mode) {
-  return rows.map((row) => {
-    if (mode === "not_applicable") {
-      if (row.budgetAssignment === "unassigned" && row.budgetSourceId == null && row.budgetAllocationId == null) return row;
-      return patchImportRow(row, { budgetAssignment: "unassigned", budgetSourceId: null, budgetAllocationId: null });
-    }
-    return patchImportRow(row, { budgetAssignment: "", budgetSourceId: "", budgetAllocationId: "" });
-  });
-}
-
 export default function AdminTimesheetImporter({ session, onClose, onImported }) {
   const [fileInfo, setFileInfo] = useState(null);
   const [mapping, setMapping] = useState({});
@@ -124,7 +107,6 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
   const [filter, setFilter] = useState("all");
   const [sortBy, setSortBy] = useState("date");
   const [done, setDone] = useState(null);
-  const [budgetMode, setBudgetMode] = useState("applicable");
   const operationInFlight = useRef(false);
 
   const headers = useMemo(() => ({ Authorization: `Bearer ${session?.access_token || ""}` }), [session?.access_token]);
@@ -151,7 +133,6 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
     setCompletedRows([]);
     setStage("duplicates");
     setDone(null);
-    setBudgetMode("applicable");
     try {
       const form = new FormData();
       form.append("file", file);
@@ -183,6 +164,7 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || "Could not validate the mapped timesheets.");
+      ensureUnassignedPreview(body);
       setPreview(body);
       setInputRows(body.rows || rows);
       setSelectedRows((selected) => new Set((body.rows || []).filter((row) => selected.has(row.sourceRow) && rowIsReady(row)).map((row) => row.sourceRow)));
@@ -204,8 +186,7 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
       return;
     }
     // Rechecking the same mapping must not discard row resolutions or review reasons.
-    const originalRows = inputRows.length ? inputRows : sourceRows;
-    const rows = budgetMode === "not_applicable" ? applyBudgetModeToRows(originalRows, budgetMode) : originalRows;
+    const rows = (inputRows.length ? inputRows : sourceRows).map(unassignImportRow);
     setInputRows(rows);
     requestPreview(rows);
   };
@@ -217,17 +198,6 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
     const affects = (row) => sourceRow === "all" || row.sourceRow === sourceRow;
     const next = current.map((row) => affects(row) ? patchImportRow(row, patch) : row);
     setSelectedRows((selected) => new Set([...selected].filter((id) => !current.some((row) => row.sourceRow === id && affects(row)))));
-    setInputRows(next);
-    setPreview((currentPreview) => currentPreview ? { ...currentPreview, rows: next } : currentPreview);
-    requestPreview(next);
-  };
-
-  const changeBudgetMode = (mode) => {
-    if (operationInFlight.current || mode === budgetMode) return;
-    setBudgetMode(mode);
-    if (!preview) return;
-    const next = applyBudgetModeToRows(preview.rows || [], mode);
-    setSelectedRows(new Set());
     setInputRows(next);
     setPreview((currentPreview) => currentPreview ? { ...currentPreview, rows: next } : currentPreview);
     requestPreview(next);
@@ -278,7 +248,7 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
       // any reviewed values. The import endpoint and transaction revalidate again.
       const preflight = await post("preview", rows);
       if (!preflight.response.ok) throw new Error(preflight.body.error || "Could not recheck the selected rows.");
-      const freshRows = preflight.body.rows || [];
+      const freshRows = ensureUnassignedPreview(preflight.body);
       const freshById = new Map(freshRows.map((row) => [row.sourceRow, row]));
       if (freshRows.length !== rows.length || rows.some((row) => !rowIsReady(freshById.get(row.sourceRow)) || reviewedValues(row) !== reviewedValues(freshById.get(row.sourceRow)))) {
         throw new Error("The selected rows or their duplicate/rate checks changed. Review the refreshed rows before completing them.");
@@ -307,6 +277,7 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
       try {
         const refreshed = await post("preview", remaining);
         if (!refreshed.response.ok) throw new Error(refreshed.body.error || "Could not recheck remaining rows.");
+        ensureUnassignedPreview(refreshed.body);
         setPreview(refreshed.body);
         setInputRows(refreshed.body.rows || remaining);
         setSelectedRows((selected) => new Set((refreshed.body.rows || []).filter((row) => selected.has(row.sourceRow) && rowIsReady(row)).map((row) => row.sourceRow)));
@@ -355,12 +326,12 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
       <div className="ati-upload-row">
         <label className="ati-file-button"><Upload size={15} /> {busy === "upload" ? "Reading file…" : fileInfo ? "Choose another file" : "Choose CSV or Excel file"}<input key={fileInputKey} type="file" aria-label="Upload CSV or Excel timesheet" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" disabled={Boolean(busy)} onChange={(event) => uploadFile(event.target.files?.[0])} /></label>
         {fileInfo ? <span className="ati-file-name">{fileInfo.fileName} · {fileInfo.sheetName} · {fileInfo.rawRows?.length || 0} rows</span> : <span className="ati-help">CSV, XLSX or XLS · up to 10 MB and 1,000 data rows</span>}
-        {fileInfo ? <button type="button" className="ati-reset" disabled={Boolean(busy)} onClick={() => { setFileInfo(null); setPreview(null); setPreviewValidated(false); setSelectedRows(new Set()); setCompletedRows([]); setStage("duplicates"); setInputRows([]); setDone(null); setError(""); setBudgetMode("applicable"); setFileInputKey((current) => current + 1); }}>Start over</button> : null}
+        {fileInfo ? <button type="button" className="ati-reset" disabled={Boolean(busy)} onClick={() => { setFileInfo(null); setPreview(null); setPreviewValidated(false); setSelectedRows(new Set()); setCompletedRows([]); setStage("duplicates"); setInputRows([]); setDone(null); setError(""); setFileInputKey((current) => current + 1); }}>Start over</button> : null}
       </div>
       {fileInfo ? <>
         <div className="ati-mapping" aria-label="Map uploaded columns">
           <div className="ati-section-title"><div><strong>Map the source columns</strong><small>Detected headers are preselected. Job# is the primary project match; Client job and Client are verification references. Expenses and vehicle are references only.</small></div><button type="button" className="ati-primary" onClick={makePreview} disabled={Boolean(busy) || !mappingReady || (completedRows.length > 0 && !inputRows.length)}><ArrowDownUp size={14} /> {busy === "preview" ? "Checking rows…" : "Check file"}</button></div>
-          <div className="ati-budget-mode"><label htmlFor="ati-budget-mode">Budget allocation for this file</label><select id="ati-budget-mode" value={budgetMode} disabled={Boolean(busy)} onChange={(event) => changeBudgetMode(event.target.value)}><option value="applicable">Applicable</option><option value="not_applicable">N/A</option></select><small>{budgetMode === "not_applicable" ? "N/A hides the budget column; hours and costs still count against the project total." : "Applicable shows the budget column. You can also choose No budget assignment per row."}</small></div>
+          <p className="ati-help">Imported hours and charges count against the project’s overall budget.</p>
           <details><summary>Column mapping</summary><div className="ati-map-grid">{TIMESHEET_IMPORT_FIELDS.map((field) => <label key={field.key} className="ati-map-field">{field.label}{field.required ? <b aria-label="required"> *</b> : null}<select value={mapping[field.key] === "" || mapping[field.key] === undefined || mapping[field.key] === null ? "" : String(mapping[field.key])} disabled={Boolean(busy) || completedRows.length > 0} onChange={(event) => { setPreview(null); setPreviewValidated(false); setSelectedRows(new Set()); setInputRows([]); setMapping((current) => ({ ...current, [field.key]: event.target.value === "" ? "" : Number(event.target.value) })); }}><option value="">Not mapped</option>{(fileInfo.headers || []).map((header, index) => <option value={index} key={`${index}-${header}`}>{header}</option>)}</select></label>)}</div></details>
         </div>
         {preview ? <div className="ati-review">
@@ -369,7 +340,7 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
             <div className="ati-review-controls"><button type="button" className="ati-reset" disabled={Boolean(busy)} onClick={() => setStage("duplicates")}>Back to duplicate check</button><label>Show<select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">All remaining rows</option><option value="ready">Ready</option><option value="review">Needs attention</option><option value="duplicate">Duplicates</option><option value="excluded">Excluded</option></select></label><label>Sort by<select value={sortBy} onChange={(event) => setSortBy(event.target.value)}><option value="date">Date</option><option value="staff">Staff</option><option value="project">Project</option><option value="row">Source row</option></select></label><button type="button" className="ati-primary" onClick={() => importRows()} disabled={!canImport}>{busy === "import" ? "Saving…" : `Review completed (${selectedReadyRows.length} selected)`}</button></div>
             <p className="ati-footnote">Select ready rows to complete them together, or use Review completed on an individual row. Unselected and excluded rows remain available. Project selection applies to every remaining row. A missing confirmed job rate must be resolved in Project Operations.</p>
             <div className="ati-validation-status" role="status" aria-live="polite">{busy ? "Checking or saving — please wait." : !previewValidated ? "Recheck the file before completing rows." : `${readyRows.length} ready · ${unresolvedCount} need attention · ${duplicateRows.length} duplicates excluded`}</div>
-            <div className="ati-table-wrap" data-budget-mode={budgetMode} role="region" aria-label="Scrollable timesheet row review" tabIndex={0}><table className="ati-table"><caption className="ati-visually-hidden">Review and complete timesheet entries</caption><thead><tr><th scope="col"><input type="checkbox" aria-label="Select all ready rows" checked={readyRows.length > 0 && selectedReadyRows.length === readyRows.length} disabled={Boolean(busy) || !previewValidated || !readyRows.length} onChange={(event) => setSelectedRows(event.target.checked ? new Set(readyRows.map((row) => row.sourceRow)) : new Set())} /></th><th scope="col">Row / status</th><th scope="col">Date</th><th scope="col">Employee</th><th scope="col">Project<small className="ati-column-note">Choosing a project applies it to every row</small></th><th scope="col">Task / category</th>{budgetMode === "applicable" ? <th scope="col">Budget allocation</th> : null}<th scope="col">Hours</th><th scope="col">Km</th><th scope="col">Notes</th><th scope="col">Charge</th><th scope="col">Action</th></tr></thead><tbody>
+            <div className="ati-table-wrap" role="region" aria-label="Scrollable timesheet row review" tabIndex={0}><table className="ati-table"><caption className="ati-visually-hidden">Review and complete timesheet entries</caption><thead><tr><th scope="col"><input type="checkbox" aria-label="Select all ready rows" checked={readyRows.length > 0 && selectedReadyRows.length === readyRows.length} disabled={Boolean(busy) || !previewValidated || !readyRows.length} onChange={(event) => setSelectedRows(event.target.checked ? new Set(readyRows.map((row) => row.sourceRow)) : new Set())} /></th><th scope="col">Row / status</th><th scope="col">Date</th><th scope="col">Employee</th><th scope="col">Project<small className="ati-column-note">Choosing a project applies it to every row</small></th><th scope="col">Task / category</th><th scope="col">Hours</th><th scope="col">Km</th><th scope="col">Notes</th><th scope="col">Charge</th><th scope="col">Action</th></tr></thead><tbody>
               {visibleRows.map((row) => {
                 const state = rowState(row), source = sourceByRow.get(row.sourceRow) || row;
                 const projectOption = projectOptions.find((project) => project.id === row.projectId);
@@ -378,11 +349,10 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
                 return <tr key={row.sourceRow} className={`ati-row ati-row--${state}`}>
                   <td><input type="checkbox" aria-label={`Select source row ${row.sourceRow}`} checked={selectedRows.has(row.sourceRow)} disabled={Boolean(busy) || !previewValidated || !rowIsReady(row)} onChange={() => toggleSelection(row.sourceRow)} /></td>
                   <td>#{row.sourceRow}<small>{state === "duplicate" ? "Duplicate · excluded" : state === "excluded" ? "Excluded" : state === "ready" ? "Ready" : "Needs attention"}</small>{row.issues?.map((issue, index) => <small className="ati-issue" key={index}>{issue.message}</small>)}</td>
-                  <td><input key={`${row.sourceRow}-date-${row.workDate}`} type="date" aria-label={`Work date for source row ${row.sourceRow}`} defaultValue={/^\d{4}-\d{2}-\d{2}$/.test(row.workDate || "") ? row.workDate : ""} disabled={Boolean(busy)} onBlur={(event) => { if (event.target.value !== (row.workDate || "")) updateRow(row.sourceRow, { workDate: event.target.value, budgetAllocationId: "" }); }} /></td>
-                  <td><select aria-label={`Staff for source row ${row.sourceRow}`} value={row.staffUserId || ""} disabled={Boolean(busy)} onChange={(event) => updateRow(row.sourceRow, { staffUserId: event.target.value, budgetAllocationId: "" })}><option value="">Choose staff…</option>{staffOptions.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select><small>Source: {sourceValue(source.staffName)}</small></td>
-                  <td><select aria-label={`Project for source row ${row.sourceRow}`} value={row.projectId || ""} disabled={Boolean(busy)} onChange={(event) => updateRow("all", { projectId: event.target.value, budgetAllocationId: "" })}><option value="">Choose project…</option>{projectOptions.map((project) => <option key={project.id} value={project.id}>{project.name}{project.projectNumbers?.length ? ` · ${project.projectNumbers.join(", ")}` : ""}</option>)}</select></td>
-                  <td><select aria-label={`Activity category for source row ${row.sourceRow}`} value={row.activityCategory || ""} disabled={Boolean(busy) || !categories.length} onChange={(event) => updateRow(row.sourceRow, { activityCategory: event.target.value, budgetAllocationId: "" })}><option value="">Choose category…</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select><small>Source: {sourceValue(row.sourceTask || source.activityCategory)}</small></td>
-                  {budgetMode === "applicable" ? <td><select aria-label={`Budget allocation for source row ${row.sourceRow}`} value={row.budgetAssignment === "unassigned" ? "unassigned" : (row.allocationOptions || []).some((option) => option.id === row.budgetAllocationId) ? row.budgetAllocationId : ""} disabled={Boolean(busy)} onChange={(event) => updateRow(row.sourceRow, { budgetAssignment: event.target.value === "unassigned" ? "unassigned" : event.target.value ? "assigned" : "", budgetAllocationId: event.target.value === "unassigned" ? null : event.target.value })}><option value="">Choose allocation…</option><option value="unassigned">No budget assignment</option>{(row.allocationOptions || []).map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></td> : null}
+                  <td><input key={`${row.sourceRow}-date-${row.workDate}`} type="date" aria-label={`Work date for source row ${row.sourceRow}`} defaultValue={/^\d{4}-\d{2}-\d{2}$/.test(row.workDate || "") ? row.workDate : ""} disabled={Boolean(busy)} onBlur={(event) => { if (event.target.value !== (row.workDate || "")) updateRow(row.sourceRow, { workDate: event.target.value }); }} /></td>
+                  <td><select aria-label={`Staff for source row ${row.sourceRow}`} value={row.staffUserId || ""} disabled={Boolean(busy)} onChange={(event) => updateRow(row.sourceRow, { staffUserId: event.target.value })}><option value="">Choose staff…</option>{staffOptions.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select><small>Source: {sourceValue(source.staffName)}</small></td>
+                  <td><select aria-label={`Project for source row ${row.sourceRow}`} value={row.projectId || ""} disabled={Boolean(busy)} onChange={(event) => updateRow("all", { projectId: event.target.value })}><option value="">Choose project…</option>{projectOptions.map((project) => <option key={project.id} value={project.id}>{project.name}{project.projectNumbers?.length ? ` · ${project.projectNumbers.join(", ")}` : ""}</option>)}</select></td>
+                  <td><select aria-label={`Activity category for source row ${row.sourceRow}`} value={row.activityCategory || ""} disabled={Boolean(busy) || !categories.length} onChange={(event) => updateRow(row.sourceRow, { activityCategory: event.target.value })}><option value="">Choose category…</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select><small>Source: {sourceValue(row.sourceTask || source.activityCategory)}</small></td>
                   <td><input key={`${row.sourceRow}-hours-${row.hours}`} type="number" min="0.01" max="24" step="0.01" aria-label={`Hours for source row ${row.sourceRow}`} defaultValue={row.hours ?? ""} disabled={Boolean(busy)} onBlur={(event) => { if (String(event.target.value) !== String(row.hours ?? "")) updateRow(row.sourceRow, { hours: event.target.value }); }} /></td>
                   <td><input key={`${row.sourceRow}-km-${row.km}`} type="number" min="0" step="0.01" aria-label={`Kilometres for source row ${row.sourceRow}`} defaultValue={row.km ?? ""} disabled={Boolean(busy)} onBlur={(event) => { if (String(event.target.value) !== String(row.km ?? "")) updateRow(row.sourceRow, { km: event.target.value }); }} /></td>
                   <td><textarea key={`${row.sourceRow}-notes-${row.comments}`} aria-label={`Notes for source row ${row.sourceRow}`} rows={2} defaultValue={row.comments || ""} disabled={Boolean(busy)} onBlur={(event) => { if (event.target.value !== (row.comments || "")) updateRow(row.sourceRow, { comments: event.target.value }); }} /></td>
@@ -390,7 +360,7 @@ export default function AdminTimesheetImporter({ session, onClose, onImported })
                   <td>{state !== "duplicate" ? <><button type="button" className="ati-apply-review" disabled={Boolean(busy) || !previewValidated || !rowIsReady(row)} onClick={() => importRows(row.sourceRow)}>Review completed</button><button type="button" className="ati-reset" disabled={Boolean(busy)} onClick={() => updateRow(row.sourceRow, { duplicateDecision: row.isSkipped ? "" : "skip", isSkipped: !row.isSkipped })}>{row.isSkipped ? "Include" : "Exclude"}</button></> : <small>Excluded duplicate</small>}</td>
                 </tr>;
               })}
-              {!visibleRows.length ? <tr><td colSpan={budgetMode === "applicable" ? 12 : 11} className="ati-empty">No remaining rows match this filter.</td></tr> : null}</tbody></table></div>
+              {!visibleRows.length ? <tr><td colSpan={11} className="ati-empty">No remaining rows match this filter.</td></tr> : null}</tbody></table></div>
             <details className="ati-reconciliation"><summary>Weekly hours and charges</summary><Reconciliation summary={summary} groups={preview.reconciliation || []} /></details>
           </>}
         </div> : null}

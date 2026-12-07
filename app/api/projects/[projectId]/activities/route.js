@@ -1,6 +1,7 @@
 import { requireSession, serverError } from "../../../../../lib/serverAuth";
 import { listDirectoryUsers } from "../../../../../lib/staffDirectory";
 import { resolveHoursInput, resolveAssigneeInput, hoursPayload, allocationBudgetError, selectWithHoursFlags } from "../../../../../lib/workActivityHours";
+import { STANDARD_WORK_CATEGORIES } from "../../../../../lib/projectWorkCategories";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -485,6 +486,11 @@ export async function PUT(request, { params }) {
       const matchedBySignature = !existingForInputId ? existingBySignature.get(contentSignature({ deliverableId: input.deliverableId, title: input.title, detail: input.detail, dueDate: input.dueDate, startDate: input.startDate })) : null;
       const matchedByPlanIdentity = !existingForInputId ? existingByPlanIdentity.get(planIdentity(input)) : null;
       const previous = existingForInputId || matchedBySignature || matchedByPlanIdentity;
+      const suppliedCategory = Object.hasOwn(input, "taskCategory") && input.taskCategory !== undefined;
+      const originalCategory = previous?.task_category;
+      const unchangedCategory = previous && (!suppliedCategory || input.taskCategory === originalCategory || (input.taskCategory === "" && originalCategory == null));
+      if (!unchangedCategory && !STANDARD_WORK_CATEGORIES.includes(input.taskCategory)) return Response.json({ error: "Choose a standard work category, or retain the activity's original category." }, { status: 400 });
+      input._category = unchangedCategory ? originalCategory : input.taskCategory;
       const joinedRows = previous ? assignmentState.byActivity.get(previous.id) : null;
       const fallbackAssignees = assignmentState.available && joinedRows
         ? activeAssignees(joinedRows).map((assignment) => ({ staffUserId: assignment.staff_user_id, allocatedHours: assignment.allocated_hours ?? 0, allocatedHoursTbc: assignment.allocated_hours_tbc === true || assignment.allocated_hours == null, role: assignment.role }))
@@ -567,7 +573,7 @@ export async function PUT(request, { params }) {
         project_id: params.projectId,
         staff_user_id: assignedTo,
         deliverable_id: validId(input.deliverableId) ? input.deliverableId : null,
-        task_category: Object.hasOwn(input, "taskCategory") ? opt(input.taskCategory) : previous?.task_category || null,
+        task_category: input._category,
         title: input.title,
         detail: Object.hasOwn(input, "detail") ? opt(input.detail) : previous?.detail || null,
         budget_hours: input._budget.value,

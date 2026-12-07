@@ -2,11 +2,13 @@ import { requireSession, serverError } from "../../../lib/serverAuth";
 import { requirePortalResource } from "../../../lib/portalVisibility";
 import { listDirectoryUsers } from "../../../lib/staffDirectory";
 import { emptyStaffProjectAssignmentSummary, loadStaffProjectAssignments, summarizeStaffProjectAssignments } from "../../../lib/staffProjectAssignmentSummary";
-import { budgetEntryPeriodError, validBudgetDate } from "../../../lib/projectBudgetPeriods";
+import { staffBudgetEntryPeriodError as budgetEntryPeriodError, validBudgetDate } from "../../../lib/projectBudgetPeriods";
+import { STANDARD_WORK_CATEGORIES } from "../../../lib/projectWorkCategories";
 import { hoursPayload, selectWithHoursFlags } from "../../../lib/workActivityHours";
 import { refreshProjectTrackerAllocation } from "../../../lib/projectTrackerAllocationTotals";
 import { trackerResponseCustomData } from "../../../lib/projectTrackerChargeRates";
-import { loadTrackerEntryPages, loadTrackerUnassignedEntries, summarizeTrackerUnassignedActuals } from "../../../lib/projectTrackerUnassignedActuals";
+import { loadTrackerEntryPages, summarizeTrackerUnassignedActuals } from "../../../lib/projectTrackerUnassignedActuals";
+import { loadCurrentTrackerRoleRates, summarizeTrackerFinancialEntries, uniqueTrackerEntries } from "../../../lib/projectTrackerAllTimesheetTotals";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -74,6 +76,55 @@ function validId(value) { return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89a
 function text(value, maximum = 5000) { return typeof value === "string" ? value.trim().slice(0, maximum) : ""; }
 function hours(value) { const result = Number(value); return Number.isFinite(result) && result >= 0 && result <= 24 ? result : null; }
 
+// Source totals use the same approved scope as the administrator tracker. The
+// legacy project budget is used only when there are no budget source rows at all.
+// Unlike a missing value, a genuinely empty approved scope is a known zero.
+function trackerBudgetPosition(project, projectSources) {
+  const approved = projectSources.filter((source) => source.approval_status === "approved" && ["original", "variation"].includes(source.source_type));
+  const amount = (value) => {
+    if (value === null || value === undefined || (typeof value === "string" && !value.trim())) return null;
+    const result = Number(value);
+    return Number.isFinite(result) && result >= 0 ? result : null;
+  };
+  const sum = (key) => {
+    const values = approved.map((source) => amount(source[key]));
+    return values.some((value) => value === null) ? null : values.reduce((total, value) => total + value, 0);
+  };
+  const budget = projectSources.length ? sum("approved_value") : amount(project?.budget_dollars);
+  const budgetHours = projectSources.length ? sum("approved_hours") : amount(project?.budget_hours);
+  return { budget: budget === null ? null : Math.round((budget + Number.EPSILON) * 100) / 100, budgetHours };
+}
+
+// Stable, bounded pages across the portfolio. Never filter timesheet entries by
+// source, allocation or workflow status: each database row is work performed.
+async function loadTrackerProjectPages(admin, table, columns, projectIds) {
+  const ids = [...new Set(projectIds.filter(Boolean))];
+  const rows = [];
+  for (let offset = 0; offset < ids.length; offset += 500) {
+    const result = await loadTrackerEntryPages(() => admin.from(table).select(columns).in("project_id", ids.slice(offset, offset + 500)));
+    if (result.error) return result;
+    rows.push(...result.data);
+  }
+  return { data: rows, error: null };
+}
+
+async function trackerRatesForEntries(admin, entries) {
+  const ids = [...new Set(entries.filter((entry) => Number(entry.hours) > 0 && entry.custom_data?.charge_rate_stamped !== true).map((entry) => entry.project_id).filter(Boolean))];
+  return ids.length ? loadCurrentTrackerRoleRates(admin, ids) : new Map();
+}
+
+function trackerFinancialPosition(project, sources, entries, rates) {
+  const { budget, budgetHours } = trackerBudgetPosition(project, sources);
+  const actuals = summarizeTrackerFinancialEntries(entries, rates);
+  const actualSpend = actuals.chargeOutSpend;
+  return {
+    budget, actualSpend,
+    remainingBudget: budget === null || actualSpend === null ? null : Math.round((budget - actualSpend + Number.EPSILON) * 100) / 100,
+    budgetHours, usedHours: actuals.hours,
+    remainingHours: budgetHours === null ? null : Math.round((budgetHours - actuals.hours) * 100) / 100,
+  };
+}
+
 // `includeOtherActiveProjects` supplies the time-entry picker with active,
 // tracker-enabled projects that have a staff-visible allocation. It deliberately
 // does not grant the staff member project-board visibility or a work-activity
@@ -104,41 +155,45 @@ export async function eligibleProjects(access, staffUserId = access.user.id, inc
 
   let projectsResult;
   if (includeOtherActiveProjects) {
-    projectsResult = await access.admin.from("projects").select("id, name, client_name, status").is("deleted_at", null).eq("status", "active");
+    projectsResult = await access.admin.from("projects").select("id, name, client_name, status, budget_dollars, budget_hours").is("deleted_at", null).eq("status", "active");
   } else {
-    projectsResult = await access.admin.from("projects").select("id, name, client_name, status").in("id", ids).is("deleted_at", null).eq("status", "active");
+    projectsResult = await access.admin.from("projects").select("id, name, client_name, status, budget_dollars, budget_hours").in("id", ids).is("deleted_at", null).eq("status", "active");
   }
   if (projectsResult.error) throw new Error(projectsResult.error.message);
   const projectIds = (projectsResult.data || []).map((project) => project.id);
   if (!projectIds.length) return { available: true, projects: [] };
 
-  const [settingsResult, templatesResult, sourcesResult, trackerAllocationsResult, unassignedResult] = await Promise.all([
+  const [settingsResult, templatesResult, sourcesResult, trackerAllocationsResult] = await Promise.all([
     access.admin.from("project_tracker_settings").select("project_id, tracker_visible").in("project_id", projectIds),
     access.admin.from("project_tracker_templates").select("project_id, template_name, instructions, category_options, column_definitions, guidance_rows, locked").in("project_id", projectIds),
     // Staff receive a single project-level budget position in the Overview.
     // Itemised allocation dollars, rates, delivery costs and profitability stay
     // administrator-only; only the approved total, actual spend and balance are
     // calculated for an allocated project's tracker summary.
-    access.admin.from("project_budget_sources").select("id, project_id, source_code, source_name, approval_status, approved_value, approved_hours, service_period_start, service_period_end").in("project_id", projectIds).eq("approval_status", "approved"),
-    access.admin.from("project_budget_allocations").select("id, project_id, budget_source_id, allocation_code, allocation_name, status, staff_visible, allocation_hours, hours_consumed, charge_out_spend").in("project_id", projectIds).eq("status", "active"),
-    loadTrackerUnassignedEntries(access.admin, projectIds),
+    loadTrackerProjectPages(access.admin, "project_budget_sources", "id, project_id, source_code, source_name, source_type, approval_status, approved_value, approved_hours, service_period_start, service_period_end", projectIds),
+    loadTrackerProjectPages(access.admin, "project_budget_allocations", "id, project_id, budget_source_id, allocation_code, allocation_name, status, staff_visible, allocation_hours, hours_consumed", projectIds),
   ]);
   if ([settingsResult, templatesResult, sourcesResult, trackerAllocationsResult].some((result) => result.error && unavailable(result.error))) return { available: false, projects: [] };
-  const failed = [projectsResult, settingsResult, templatesResult, sourcesResult, trackerAllocationsResult, unassignedResult].find((result) => result.error);
+  const failed = [projectsResult, settingsResult, templatesResult, sourcesResult, trackerAllocationsResult].find((result) => result.error);
   if (failed?.error) throw new Error(failed.error.message);
   const visible = new Set((settingsResult.data || []).filter((setting) => setting.tracker_visible).map((setting) => setting.project_id));
   const templateByProject = new Map((templatesResult.data || []).filter((template) => template.locked).map((template) => [template.project_id, template]));
-  const sources = sourcesResult.data || [];
+  const allSources = sourcesResult.data || [];
+  const sources = allSources.filter((source) => source.approval_status === "approved");
+  const allocations = (trackerAllocationsResult.data || []).filter((allocation) => allocation.status === "active");
   const allocationBySource = new Map();
-  (trackerAllocationsResult.data || []).forEach((allocation) => { if (!allocationBySource.has(allocation.budget_source_id)) allocationBySource.set(allocation.budget_source_id, []); allocationBySource.get(allocation.budget_source_id).push(allocation); });
+  allocations.forEach((allocation) => { if (!allocationBySource.has(allocation.budget_source_id)) allocationBySource.set(allocation.budget_source_id, []); allocationBySource.get(allocation.budget_source_id).push(allocation); });
+  const financialIds = projectIds.filter((id) => assignedIds.has(id) && visible.has(id) && templateByProject.has(id));
+  const entryResult = await loadTrackerProjectPages(access.admin, "project_tracker_entries", "id, project_id, staff_user_id, hours, custom_data", financialIds);
+  if (entryResult.error) throw new Error(entryResult.error.message);
+  const projectEntries = uniqueTrackerEntries(entryResult.data || []);
+  const ratesByProject = await trackerRatesForEntries(access.admin, projectEntries);
   return {
     available: true,
     projects: (projectsResult.data || [])
       .filter((project) => visible.has(project.id) && templateByProject.has(project.id))
       .map((project) => {
         const projectSources = sources.filter((source) => source.project_id === project.id);
-        const sourceIds = new Set(projectSources.map((source) => source.id));
-        const projectAllocations = (trackerAllocationsResult.data || []).filter((allocation) => allocation.project_id === project.id && sourceIds.has(allocation.budget_source_id));
         const isAssigned = assignedIds.has(project.id);
         const projectEntry = {
           id: project.id,
@@ -178,19 +233,7 @@ export async function eligibleProjects(access, staffUserId = access.user.id, inc
         // position of a project the staff member is not allocated to. It gives
         // only the approved entry categories and staff-visible allocation name.
         if (!includeOtherActiveProjects || isAssigned) {
-          const budget = projectSources.reduce((sum, source) => sum + Number(source.approved_value || 0), 0);
-          const unassigned = summarizeTrackerUnassignedActuals((unassignedResult.data || []).filter((entry) => entry.project_id === project.id));
-          const actualSpend = Math.round((projectAllocations.reduce((sum, allocation) => sum + Number(allocation.charge_out_spend || 0), 0) + unassigned.chargeOutSpend) * 100) / 100;
-          const usedHours = projectAllocations.reduce((sum, allocation) => sum + Number(allocation.hours_consumed || 0), 0) + unassigned.hours;
-          const budgetHours = projectSources.reduce((sum, source) => sum + Number(source.approved_hours || 0), 0);
-          projectEntry.financials = {
-            budget,
-            actualSpend,
-            remainingBudget: Math.round((budget - actualSpend) * 100) / 100,
-            budgetHours,
-            usedHours,
-            remainingHours: budgetHours - usedHours,
-          };
+          projectEntry.financials = trackerFinancialPosition(project, allSources.filter((source) => source.project_id === project.id), projectEntries.filter((entry) => entry.project_id === project.id), ratesByProject.get(project.id) || new Map());
         }
         return projectEntry;
       })
@@ -204,7 +247,7 @@ export async function refreshTrackerAllocation(access, projectId, allocationId) 
 }
 
 async function ownEntries(access) {
-  const columns = "id, project_id, budget_source_id, budget_allocation_id, entered_by_admin_id, work_date, activity_category, activity_information, hours, status, notable_issues, custom_data, created_at, updated_at, project:projects!project_tracker_entries_project_id_fkey(name, client_name, status, deleted_at), source:project_budget_sources!project_tracker_entries_budget_source_id_fkey(id, source_code, source_name, approval_status, service_period_start, service_period_end), allocation:project_budget_allocations!project_tracker_entries_budget_allocation_id_fkey(id, allocation_code, allocation_name)";
+  const columns = "id, project_id, budget_source_id, budget_allocation_id, entered_by_admin_id, work_date, activity_category, activity_information, hours, status, notable_issues, custom_data, created_at, updated_at, project:projects!project_tracker_entries_project_id_fkey(name, client_name, status, deleted_at), source:project_budget_sources!project_tracker_entries_budget_source_id_fkey(id, source_code, source_name, approval_status, service_period_start, service_period_end), allocation:project_budget_allocations!project_tracker_entries_budget_allocation_id_fkey(id, allocation_code, allocation_name, staff_visible)";
   const query = (selection) => access.admin.from("project_tracker_entries").select(selection).eq("staff_user_id", access.user.id).order("work_date", { ascending: false }).order("created_at", { ascending: false });
   let result = await loadTrackerEntryPages(() => query(`${columns}, activity_id, activity:project_activities!project_tracker_entries_activity_id_fkey(title)`));
   if (result.error && unavailable(result.error)) {
@@ -213,7 +256,10 @@ async function ownEntries(access) {
   if (result.error) { if (unavailable(result.error)) return { available: false, entries: [] }; throw new Error(result.error.message); }
   return { available: true, entries: (result.data || []).map((entry) => {
     const unassigned = entry.budget_source_id === null && entry.budget_allocation_id === null && entry.custom_data?.budget_assignment === "unassigned";
-    return { id: entry.id, projectId: entry.project_id, projectName: entry.project?.name || "Unrecorded project", projectClient: entry.project?.client_name || "", sourceId: entry.budget_source_id, allocationId: entry.budget_allocation_id, budgetAssignment: unassigned ? "unassigned" : "allocated", correctionAvailable: !unassigned || Boolean(entry.entered_by_admin_id && entry.project?.status === "active" && !entry.project?.deleted_at), budgetSource: entry.source ? { ...entry.source, allocations: entry.allocation ? [{ ...entry.allocation, budget_source_id: entry.budget_source_id, project_id: entry.project_id }] : [] } : null, allocation: unassigned ? "No budget assignment" : entry.allocation ? `${entry.allocation.allocation_code} · ${entry.allocation.allocation_name}` : "Unallocated", activityId: entry.activity_id || null, activityTitle: entry.activity?.title || "", workDate: entry.work_date, category: entry.activity_category, information: entry.activity_information, hours: entry.hours, status: entry.status, notableIssues: entry.notable_issues || "", customData: trackerResponseCustomData(entry.custom_data, access.isAdmin), createdAt: entry.created_at, updatedAt: entry.updated_at };
+    const allocation = entry.allocation && (entry.allocation.staff_visible === true || access.isAdmin)
+      ? { id: entry.allocation.id, allocation_code: entry.allocation.allocation_code, allocation_name: entry.allocation.allocation_name }
+      : entry.allocation ? { id: entry.allocation.id, allocation_code: "", allocation_name: "Existing allocation" } : null;
+    return { id: entry.id, projectId: entry.project_id, projectName: entry.project?.name || "Unrecorded project", projectClient: entry.project?.client_name || "", sourceId: entry.budget_source_id, allocationId: entry.budget_allocation_id, budgetAssignment: unassigned ? "unassigned" : "allocated", correctionAvailable: !unassigned || Boolean(entry.entered_by_admin_id && entry.project?.status === "active" && !entry.project?.deleted_at), budgetSource: entry.source ? { ...entry.source, allocations: allocation ? [{ ...allocation, budget_source_id: entry.budget_source_id, project_id: entry.project_id }] : [] } : null, allocation: unassigned ? "No budget assignment" : allocation?.allocation_code ? `${allocation.allocation_code} · ${allocation.allocation_name}` : "Unallocated", activityId: entry.activity_id || null, activityTitle: entry.activity?.title || "", workDate: entry.work_date, category: entry.activity_category, information: entry.activity_information, hours: entry.hours, status: entry.status, notableIssues: entry.notable_issues || "", customData: unassigned && !access.isAdmin ? {} : trackerResponseCustomData(entry.custom_data, access.isAdmin), createdAt: entry.created_at, updatedAt: entry.updated_at };
   }) };
 }
 
@@ -229,14 +275,14 @@ async function teamEntries(access, projectId, eligible) {
 
   let result = await loadTrackerEntryPages(() => access.admin
     .from("project_tracker_entries")
-    .select("id, project_id, staff_user_id, budget_source_id, budget_allocation_id, custom_data, activity_id, work_date, activity_category, activity_information, hours, status, notable_issues, created_at, updated_at, allocation:project_budget_allocations!project_tracker_entries_budget_allocation_id_fkey(allocation_code, allocation_name), activity:project_activities!project_tracker_entries_activity_id_fkey(title)")
+    .select("id, project_id, staff_user_id, budget_source_id, budget_allocation_id, custom_data, activity_id, work_date, activity_category, activity_information, hours, status, notable_issues, created_at, updated_at, allocation:project_budget_allocations!project_tracker_entries_budget_allocation_id_fkey(allocation_code, allocation_name, staff_visible), activity:project_activities!project_tracker_entries_activity_id_fkey(title)")
     .eq("project_id", projectId)
     .order("work_date", { ascending: false })
     .order("created_at", { ascending: false }));
   if (result.error && unavailable(result.error)) {
     result = await loadTrackerEntryPages(() => access.admin
       .from("project_tracker_entries")
-      .select("id, project_id, staff_user_id, budget_source_id, budget_allocation_id, custom_data, work_date, activity_category, activity_information, hours, status, notable_issues, created_at, updated_at, allocation:project_budget_allocations!project_tracker_entries_budget_allocation_id_fkey(allocation_code, allocation_name)")
+      .select("id, project_id, staff_user_id, budget_source_id, budget_allocation_id, custom_data, work_date, activity_category, activity_information, hours, status, notable_issues, created_at, updated_at, allocation:project_budget_allocations!project_tracker_entries_budget_allocation_id_fkey(allocation_code, allocation_name, staff_visible)")
       .eq("project_id", projectId)
       .order("work_date", { ascending: false })
       .order("created_at", { ascending: false }));
@@ -246,7 +292,7 @@ async function teamEntries(access, projectId, eligible) {
     throw new Error(result.error.message);
   }
 
-  const rows = result.data || [];
+  const rows = uniqueTrackerEntries(result.data || []);
   const unassignedRows = rows.filter((entry) => entry.budget_source_id === null && entry.budget_allocation_id === null && entry.custom_data?.budget_assignment === "unassigned");
   const unassignedHours = unassignedRows.reduce((sum, entry) => sum + Number(entry.hours || 0), 0);
 
@@ -259,15 +305,19 @@ async function teamEntries(access, projectId, eligible) {
     nameById = new Map((directory || []).map((person) => [person.id, person.name || person.email]));
   } catch { nameById = new Map(); }
 
-  const [allocationsResult, activitiesResult, sourcesResult] = await Promise.all([
+  const eligibleFinancials = (eligible.projects || []).find((project) => project.id === projectId)?.financials;
+  const [allocationsResult, activitiesResult, sourcesResult, ratesByProject, projectResult] = await Promise.all([
     // This staff route never returns itemised allocation dollar values, rates,
     // costs or profitability. Those stay in the administrator tracker.
     access.admin.from("project_budget_allocations").select("id, budget_source_id, allocation_code, allocation_name, allocation_hours, hours_consumed, staff_visible, status").eq("project_id", projectId),
     selectWithHoursFlags((columns) => access.admin.from("project_activities").select(columns).eq("project_id", projectId).eq("is_active", true), "id, title, detail, task_category, staff_user_id, status, acceptance_status, progress_percent, due_date, budget_hours, budget_hours_tbc"),
-    access.admin.from("project_budget_sources").select("id, approval_status").eq("project_id", projectId),
+    loadTrackerProjectPages(access.admin, "project_budget_sources", "id, project_id, source_type, approval_status, approved_value, approved_hours", [projectId]),
+    trackerRatesForEntries(access.admin, rows),
+    eligibleFinancials ? Promise.resolve({ data: null, error: null }) : access.admin.from("projects").select("id, budget_dollars, budget_hours").eq("id", projectId).maybeSingle(),
   ]);
   if (activitiesResult.error) throw new Error(activitiesResult.error.message);
-  if (sourcesResult.error && !unavailable(sourcesResult.error)) throw new Error(sourcesResult.error.message);
+  if (sourcesResult.error) throw new Error(sourcesResult.error.message);
+  if (projectResult.error) throw new Error(projectResult.error.message);
   const assignmentResult = await activeActivityAssignees(access.admin, (activitiesResult.data || []).map((activity) => activity.id));
   if (assignmentResult.error) throw new Error(assignmentResult.error.message);
   const assignmentsByActivity = byActivity(assignmentResult.rows);
@@ -277,6 +327,11 @@ async function teamEntries(access, projectId, eligible) {
   });
 
   const projectSources = sourcesResult.data || [];
+  const budgetPosition = eligibleFinancials || trackerBudgetPosition(projectResult.data, projectSources);
+  const actuals = summarizeTrackerFinancialEntries(rows, ratesByProject.get(projectId) || new Map());
+  const budget = budgetPosition.budget;
+  const budgetHours = budgetPosition.budgetHours;
+  const actualSpend = actuals.chargeOutSpend;
   const approvedSourceIds = new Set(projectSources.filter((source) => source.approval_status === "approved").map((source) => source.id));
   const allActiveAllocations = (allocationsResult.error ? [] : allocationsResult.data || [])
     .filter((allocation) => allocation.status === "active" && (!projectSources.length || approvedSourceIds.has(allocation.budget_source_id)));
@@ -320,9 +375,11 @@ async function teamEntries(access, projectId, eligible) {
     allocations,
     activities,
     totals: {
-      budgetHours: allActiveAllocations.reduce((sum, allocation) => sum + Number(allocation.allocation_hours || 0), 0),
-      hoursConsumed: allActiveAllocations.reduce((sum, allocation) => sum + Number(allocation.hours_consumed || 0), 0) + unassignedHours,
-      hoursRemaining: allActiveAllocations.reduce((sum, allocation) => sum + Number(allocation.allocation_hours || 0) - Number(allocation.hours_consumed || 0), 0) - unassignedHours,
+      budget, actualSpend,
+      remainingBudget: budget === null || actualSpend === null ? null : Math.round((budget - actualSpend + Number.EPSILON) * 100) / 100,
+      budgetHours,
+      hoursConsumed: actuals.hours,
+      hoursRemaining: budgetHours === null ? null : Math.round((budgetHours - actuals.hours) * 100) / 100,
       unassignedCount: unassignedRows.length,
       unassignedHours,
       entryCount: rows.length,
@@ -342,7 +399,7 @@ async function teamEntries(access, projectId, eligible) {
       staffUserId: entry.staff_user_id,
       staffName: nameById.get(entry.staff_user_id) || "Team member",
       isMine: entry.staff_user_id === access.user.id,
-      allocation: entry.budget_source_id === null && entry.budget_allocation_id === null && entry.custom_data?.budget_assignment === "unassigned" ? "No budget assignment" : entry.allocation ? `${entry.allocation.allocation_code} · ${entry.allocation.allocation_name}` : "Unallocated",
+      allocation: entry.budget_source_id === null && entry.budget_allocation_id === null && entry.custom_data?.budget_assignment === "unassigned" ? "No budget assignment" : entry.allocation?.staff_visible === true ? `${entry.allocation.allocation_code} · ${entry.allocation.allocation_name}` : "Unallocated",
       activityTitle: entry.activity?.title || "",
       workDate: entry.work_date,
       category: entry.activity_category,
@@ -392,6 +449,7 @@ export async function createTrackerEntry(access, input, targetStaffUserId = acce
   const workDate = text(input?.workDate, 10); const activityCategory = text(input?.activityCategory, 120); const activityInformation = text(input?.activityInformation, 5000); const notableIssues = text(input?.notableIssues, 5000); const amount = hours(input?.hours); const status = String(input?.status || "");
   if (!validId(projectId) || !validId(sourceId) || !validId(allocationId)) return { error: "Choose an eligible project, budget source and allocation.", status: 400 };
   if (!validBudgetDate(workDate) || !activityCategory || !activityInformation || amount === null || !STATUSES.has(status)) return { error: "Work date, activity category, activity information, hours and a valid status are required.", status: 400 };
+  if (!STANDARD_WORK_CATEGORIES.includes(activityCategory)) return { error: "Choose one of the standard activity categories. For an older pending draft, edit the category before processing; the draft will remain pending until corrected.", status: 400 };
   if (status !== "not_commenced" && amount <= 0) return { error: "Active, paused and completed entries must record positive hours.", status: 400 };
 
   const eligibility = await eligibleProjects(access, targetStaffUserId, allowOtherProject);
@@ -406,7 +464,6 @@ export async function createTrackerEntry(access, input, targetStaffUserId = acce
   if (!source || !allocation) return { error: "Choose an active staff-visible budget allocation for this project.", status: 403 };
   const periodError = budgetEntryPeriodError(source, workDate, allocation, activityCategory);
   if (periodError) return { error: periodError, status: 400 };
-  if (!(project.template.category_options || []).includes(activityCategory)) return { error: "Choose an activity category from the locked project template.", status: 400 };
   const customData = input?.customData && typeof input.customData === "object" && !Array.isArray(input.customData) ? input.customData : {};
   for (const column of project.template.column_definitions || []) { if (column?.required && !text(String(customData[column.key] || ""), 5000)) return { error: `${column.label || "A custom field"} is required by the locked tracker template.`, status: 400 }; }
 
@@ -536,9 +593,13 @@ export async function validateTrackerBudgetCorrection(access, current, body, wor
   ]);
   if (sourceResult.error || allocationResult.error) return { error: sourceResult.error?.message || allocationResult.error.message };
   if (!sourceResult.data || !allocationResult.data) return { error: "Budget source and allocation must belong to this entry's project." };
-  const error = budgetEntryPeriodError(sourceResult.data, workDate, allocationResult.data, category);
-  if (error) return { error };
   const reallocated = sourceId !== current.budget_source_id || allocationId !== current.budget_allocation_id;
+  // An already-recorded category/allocation pair can be retained for a
+  // correction, even if today's naming rules cannot reproduce that pairing.
+  // The source's date bounds and all ownership checks still apply.
+  const retainHistorical = !reallocated && category === current.activity_category;
+  const error = budgetEntryPeriodError(sourceResult.data, workDate, allocationResult.data, category, { retainHistorical });
+  if (error) return { error };
   // Closed historical sources remain usable for corrections in their original
   // period. A move is explicit and only to an approved, active visible target.
   if (reallocated) {
@@ -546,7 +607,7 @@ export async function validateTrackerBudgetCorrection(access, current, body, wor
     const project = eligibility.projects.find((item) => item.id === current.project_id);
     const source = project?.sources.find((item) => item.id === sourceId);
     if (!source?.allocations.some((item) => item.id === allocationId)) return { error: "Choose an approved active staff-visible allocation on the enabled, locked project tracker." };
-    if (!(project.template.category_options || []).includes(category)) return { error: "Choose an activity category from the locked project template." };
+    if (!(project.template.category_options || []).includes(category) && category !== current.activity_category && !STANDARD_WORK_CATEGORIES.includes(category)) return { error: "Choose a standard activity category, or retain this entry's original category." };
   }
   return { sourceId, allocationId };
 }
@@ -582,6 +643,7 @@ export async function PATCH(request) {
     if (!validBudgetDate(workDate) || !activityCategory || !activityInformation || amount === null || !STATUSES.has(status)) {
       return jsonError("Work date, activity category, activity information, hours and a valid status are required.");
     }
+    if (activityCategory !== current.activity_category && !STANDARD_WORK_CATEGORIES.includes(activityCategory)) return jsonError("Choose a standard activity category, or retain this entry's original category.");
     if (status !== "not_commenced" && amount <= 0) return jsonError("Active, paused and completed entries must record positive hours.");
 
     const budget = await validateTrackerBudgetCorrection(access, current, body, workDate, activityCategory);
@@ -642,6 +704,6 @@ export async function PATCH(request) {
         source_id: id,
       });
     }
-    return Response.json({ entry: { id: entry.id, projectId: entry.project_id, sourceId: entry.budget_source_id, allocationId: entry.budget_allocation_id, workDate: entry.work_date, category: entry.activity_category, information: entry.activity_information, hours: entry.hours, status: entry.status, notableIssues: entry.notable_issues || "", customData: trackerResponseCustomData(entry.custom_data, access.isAdmin), updatedAt: entry.updated_at } });
+    return Response.json({ entry: { id: entry.id, projectId: entry.project_id, sourceId: entry.budget_source_id, allocationId: entry.budget_allocation_id, workDate: entry.work_date, category: entry.activity_category, information: entry.activity_information, hours: entry.hours, status: entry.status, notableIssues: entry.notable_issues || "", customData: isUnassigned && !access.isAdmin ? {} : trackerResponseCustomData(entry.custom_data, access.isAdmin), updatedAt: entry.updated_at } });
   } catch (error) { return serverError(error); }
 }

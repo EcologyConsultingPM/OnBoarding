@@ -19,7 +19,8 @@ import {
 import { useAuth } from "../lib/AuthProvider";
 import WorkspaceNav from "./WorkspaceNav";
 import { staffProjectCardLabels } from "../lib/staffProjectAssignmentSummary";
-import { allocationMatchesCategory, budgetEntryPeriodError, budgetPeriodLabel, budgetSourceMatchesDate, hasBudgetPeriod, missingBudgetMessage, selectBudgetForDate } from "../lib/projectBudgetPeriods";
+import { staffAllocationMatchesCategory as allocationMatchesCategory, staffBudgetEntryPeriodError as budgetEntryPeriodError, budgetPeriodLabel, budgetSourceMatchesDate, hasBudgetPeriod, staffMissingBudgetMessage as missingBudgetMessage, selectStaffBudgetForDate as selectBudgetForDate } from "../lib/projectBudgetPeriods";
+import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories";
 
 const STATUS = {
   not_commenced: { label: "Not yet commenced", tone: "not-commenced" },
@@ -75,11 +76,16 @@ function formatDate(value) {
 }
 
 function formatCurrency(value) {
+  if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
   return new Intl.NumberFormat("en-AU", {
     style: "currency",
     currency: "AUD",
     maximumFractionDigits: 0,
-  }).format(Number(value || 0));
+  }).format(Number(value));
+}
+
+function formatHours(value) {
+  return value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? "—" : `${Number(value).toFixed(1)} h`;
 }
 
 function normaliseActivity(row) {
@@ -103,15 +109,13 @@ function normaliseActivity(row) {
 }
 
 function blankForm(project) {
-  const source = project?.sources?.[0];
-  const allocation = source?.allocations?.[0];
   return selectBudgetForDate(project, {
     projectId: project?.id || "",
     activityId: "",
-    sourceId: source?.id || "",
-    allocationId: allocation?.id || "",
+    sourceId: "",
+    allocationId: "",
     workDate: localToday(),
-    category: project?.template?.category_options?.[0] || "",
+    category: "",
     information: "",
     hours: "",
     status: "not_commenced",
@@ -226,15 +230,16 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
     () => selectedSource?.allocations?.find((allocation) => allocation.id === form.allocationId) || null,
     [selectedSource, form.allocationId],
   );
+  const retainHistoricalAssignment = Boolean(editingEntry && form.category === editingEntry.category && form.sourceId === editingEntry.sourceId && form.allocationId === editingEntry.allocationId);
   const periodSelectionError = !entryProject || editingUnassigned ? "" : !selectedSource || !selectedAllocation
-    ? missingBudgetMessage(entryProject, form.workDate)
-    : budgetEntryPeriodError(selectedSource, form.workDate, selectedAllocation, form.category);
+    ? missingBudgetMessage(entryProject, form.workDate, selectedSource, form.category)
+    : budgetEntryPeriodError(selectedSource, form.workDate, selectedAllocation, form.category, { retainHistorical: retainHistoricalAssignment });
   useEffect(() => {
     if (!entryProject || editingUnassigned) return;
     setForm((current) => {
       const originalSource = entryProject.sources?.find((source) => source.id === editingEntry?.sourceId);
-      const originalPeriod = current.workDate === editingEntry?.workDate || (hasBudgetPeriod(originalSource) && budgetSourceMatchesDate(originalSource, current.workDate));
-      const preserve = Boolean(editingEntry && originalPeriod && current.category === editingEntry.category && current.sourceId === editingEntry.sourceId && current.allocationId === editingEntry.allocationId);
+      const originalPeriod = current.workDate === editingEntry?.workDate || (hasBudgetPeriod(originalSource) && budgetSourceMatchesDate(originalSource, current.workDate)) || (originalSource && !hasBudgetPeriod(originalSource) && budgetSourceMatchesDate(originalSource, current.workDate));
+      const preserve = Boolean(editingEntry && originalPeriod && current.category === editingEntry.category && current.sourceId === editingEntry.sourceId && (current.allocationId === editingEntry.allocationId || !current.allocationId));
       const next = selectBudgetForDate(entryProject, current, { preserve });
       return next.sourceId === current.sourceId && next.allocationId === current.allocationId && next.category === current.category ? current : next;
     });
@@ -342,9 +347,12 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
   const allProjectCompletion = completionFor(allProjectActivities);
   const mineCompletion = completionFor(projectActivities);
   const rows = useMemo(() => allocationRows(selected, board), [selected, board]);
-  const totalBudgetHours = Number(selected?.financials?.budgetHours ?? board?.totals?.budgetHours ?? rows.reduce((total, row) => total + Number(row.budgetHours || 0), 0));
-  const totalConsumedHours = Number(selected?.financials?.usedHours ?? board?.totals?.hoursConsumed ?? rows.reduce((total, row) => total + Number(row.hoursConsumed || 0), 0));
-  const totalRemainingHours = totalBudgetHours - totalConsumedHours;
+  const projectFinancials = selected?.financials || null;
+  // An unavailable value is not an allocation sum or zero. Use the board only
+  // when the project summary itself is absent, never to replace a known null.
+  const totalBudgetHours = projectFinancials ? projectFinancials.budgetHours : board?.totals?.budgetHours ?? null;
+  const totalConsumedHours = projectFinancials ? projectFinancials.usedHours : board?.totals?.hoursConsumed ?? null;
+  const totalRemainingHours = projectFinancials ? projectFinancials.remainingHours : board?.totals?.hoursRemaining ?? null;
   const myHistory = entries.filter((entry) => entry.projectId === form.projectId);
   // `board.entries` is separately server-authorised for the selected project:
   // it includes the team’s time records but never editable controls, rates,
@@ -352,7 +360,6 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
   // allocated to. Staff can therefore see delivery context without gaining an
   // administrator editing path or broader timesheet access.
   const projectTimesheetHistory = board?.entries || [];
-  const projectFinancials = selected?.financials || {};
   const projectDeliverables = (selected?.sources || []).map((source) => source.source_name).filter(Boolean);
 
   const submit = async () => {
@@ -417,7 +424,7 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
       allocationId: entry.budgetAssignment === "unassigned" ? null : entry.allocationId || project.sources?.[0]?.allocations?.[0]?.id || "",
       activityId: entry.activityId || "",
       workDate: entry.workDate || localToday(),
-      category: entry.category || project.template?.category_options?.[0] || "",
+      category: entry.category || "",
       information: entry.information || "",
       hours: entry.hours ?? "",
       status: entry.status || "not_commenced",
@@ -537,14 +544,15 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
                     <section className="st-overview-metrics st-overview-financials" aria-label="Project delivery overview">
                       <div><span>Project delivery status</span><strong className={`st-delivery-status ${projectDeliveryStatus(allProjectActivities).toLowerCase().replaceAll(" ", "-")}`}>{projectDeliveryStatus(allProjectActivities)}</strong></div>
                       <div className="st-deliverable-summary"><span>Deliverable{projectDeliverables.length === 1 ? "" : "s"}</span><strong>{projectDeliverables.length ? projectDeliverables.join(" · ") : "Not recorded"}</strong></div>
-                      <div><span>Accepted budget</span><strong>{formatCurrency(projectFinancials.budget)}</strong></div>
-                      <div><span>Actual spend</span><strong>{formatCurrency(projectFinancials.actualSpend)}</strong></div>
-                      <div className={Number(projectFinancials.remainingBudget || 0) < 0 ? "st-over" : ""}><span>Budget remaining</span><strong>{formatCurrency(projectFinancials.remainingBudget)}</strong></div>
-                      <div><span>Budget hours</span><strong>{Number(projectFinancials.budgetHours || totalBudgetHours).toFixed(1)} h</strong></div>
-                      <div><span>Actual hours</span><strong>{totalConsumedHours.toFixed(1)} h</strong></div>
-                      <div className={totalRemainingHours < 0 ? "st-over" : ""}><span>Hours remaining</span><strong>{totalRemainingHours.toFixed(1)} h</strong></div>
+                      <div><span>Accepted budget</span><strong>{formatCurrency(projectFinancials?.budget)}</strong></div>
+                      <div><span>Actual spend</span><strong>{formatCurrency(projectFinancials?.actualSpend)}</strong></div>
+                      <div className={projectFinancials?.remainingBudget != null && projectFinancials.remainingBudget < 0 ? "st-over" : ""}><span>Budget remaining</span><strong>{formatCurrency(projectFinancials?.remainingBudget)}</strong></div>
+                      <div><span>Budget hours</span><strong>{formatHours(totalBudgetHours)}</strong></div>
+                      <div><span>Actual hours</span><strong>{formatHours(totalConsumedHours)}</strong></div>
+                      <div className={totalRemainingHours != null && totalRemainingHours < 0 ? "st-over" : ""}><span>Hours remaining</span><strong>{formatHours(totalRemainingHours)}</strong></div>
                       <div><span>Project completion</span><strong>{allProjectCompletion}%</strong></div>
                     </section>
+                    {projectFinancials && [projectFinancials.budget, projectFinancials.actualSpend, projectFinancials.remainingBudget, totalBudgetHours, totalRemainingHours].some((value) => value == null) ? <p>Some financial information is unavailable. Please contact the Project Manager for an update.</p> : null}
                     <section className="st-section-card st-overview-card">
                       <div className="st-section-head"><div><span className="st-kicker"><TrendingUp size={13} /> Live delivery position</span><h3>Overview</h3></div>{boardLoading ? <Loader2 size={16} className="spin" /> : null}</div>
                       <div className="st-progress-line"><div><span>Project work activity completion</span><b>{allProjectCompletion}% complete</b></div><i><strong style={{ width: `${allProjectCompletion}%` }} /></i></div>
@@ -562,10 +570,11 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
                   <section className="st-section-card st-allocation-card">
                     <div className="st-section-head"><div><span className="st-kicker"><ClipboardList size={13} /> Controlled budget allocation</span><h3>Budget allocations</h3><p>Hour allocations are controlled by the Project Manager. They are shown here for planning only and cannot be edited in the Staff Portal.</p></div></div>
                     <div className="st-budget-summary">
-                      <div><span>Allocated hours</span><strong>{totalBudgetHours.toFixed(1)} h</strong></div>
-                      <div><span>Hours logged</span><strong>{totalConsumedHours.toFixed(1)} h</strong></div>
-                      <div className={totalRemainingHours < 0 ? "st-over" : ""}><span>Hours remaining</span><strong>{totalRemainingHours.toFixed(1)} h</strong></div>
+                      <div><span>Budget hours</span><strong>{formatHours(totalBudgetHours)}</strong></div>
+                      <div><span>Hours logged</span><strong>{formatHours(totalConsumedHours)}</strong></div>
+                      <div className={totalRemainingHours != null && totalRemainingHours < 0 ? "st-over" : ""}><span>Hours remaining</span><strong>{formatHours(totalRemainingHours)}</strong></div>
                     </div>
+                    {totalBudgetHours == null || totalRemainingHours == null ? <p>Project budget hours are unavailable. Please contact the Project Manager for an update.</p> : null}
                     <div className="st-table-wrap st-allocation-table">
                       <table>
                         <thead><tr><th>Budget allocation</th><th>Allocated hours</th><th>Hours used</th><th>Hours remaining</th><th>Progress</th></tr></thead>
@@ -592,11 +601,11 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
                       <label>Staff member<span className="st-readonly"><UserRound size={13} /> {staffName}</span></label>
                       <label className="st-wide">Assigned project activity<select value={form.activityId} disabled={entryProject?.isAssigned === false || Boolean(editingEntry)} onChange={(event) => {
                         const activity = projectActivities.find((item) => item.id === event.target.value);
-                        setForm((current) => ({ ...current, activityId: event.target.value, category: activity?.taskCategory || current.category, information: activity?.title || "", status: activity?.status || current.status }));
-                      }}><option value="">General project work (not linked to an activity)</option>{entryProject?.isAssigned !== false ? projectActivities.map((activity) => <option key={activity.id} value={activity.id}>{activity.title}{activity.dueDate ? ` · Due ${formatDate(activity.dueDate)}` : ""}</option>) : null}</select><small className="st-activity-hint">Use the Work activities tab to update a task without logging time.</small></label>
-                      {editingUnassigned ? <label className="st-wide">Budget assignment<span className="st-readonly">No budget assignment (retained from import)</span></label> : <><label>Budget source<select value={form.sourceId} onChange={(event) => setForm((current) => selectBudgetForDate(entryProject, { ...current, sourceId: event.target.value }, { preferredSourceId: event.target.value }))}><option value="">Choose the work-date budget</option>{availableSources.map((source) => <option key={source.id} value={source.id}>{source.source_name} · {source.source_code}{budgetPeriodLabel(source) ? ` · ${budgetPeriodLabel(source)}` : " · Unrestricted"}</option>)}</select></label>
-                      <label>Budget allocation<select value={form.allocationId} onChange={(event) => setField("allocationId", event.target.value)}><option value="">Choose matching allocation</option>{selectedSource?.allocations?.filter((allocation) => !hasBudgetPeriod(selectedSource) || allocationMatchesCategory(allocation, form.category)).map((allocation) => <option key={allocation.id} value={allocation.id}>{allocation.allocation_name} · {allocation.allocation_code}</option>)}</select></label></>}
-                      <label>Activity category<select value={form.category} onChange={(event) => setField("category", event.target.value)}>{[...new Set([...(entryProject?.template?.category_options || []), ...(editingUnassigned ? [editingEntry.category] : [])])].map((category) => <option key={category} value={category}>{category}</option>)}</select></label>
+                        setForm((current) => ({ ...current, activityId: event.target.value, category: activity ? (STANDARD_WORK_CATEGORIES.includes(activity.taskCategory) ? activity.taskCategory : "") : current.category, allocationId: activity ? "" : current.allocationId, information: activity?.title || "", status: activity?.status || current.status }));
+                      }}><option value="">General project work (not linked to an activity)</option>{entryProject?.isAssigned !== false ? projectActivities.map((activity) => <option key={activity.id} value={activity.id}>{activity.title}{activity.dueDate ? ` · Due ${formatDate(activity.dueDate)}` : ""}</option>) : null}</select><small className="st-activity-hint">Select a standard category when the assigned activity uses an older category. Use the Work activities tab to update a task without logging time.</small></label>
+                      {editingUnassigned ? <label className="st-wide">Budget assignment<span className="st-readonly">No budget assignment (retained from import)</span></label> : <><label>Budget source<select value={form.sourceId} onChange={(event) => setForm((current) => selectBudgetForDate(entryProject, { ...current, sourceId: event.target.value, allocationId: "" }, { preferredSourceId: event.target.value }))}><option value="">Choose the work-date budget</option>{availableSources.map((source) => <option key={source.id} value={source.id}>{source.source_name} · {source.source_code}{budgetPeriodLabel(source) ? ` · ${budgetPeriodLabel(source)}` : " · Unrestricted"}</option>)}</select></label>
+                      <label>Budget allocation<select value={form.allocationId} onChange={(event) => setField("allocationId", event.target.value)}><option value="">Choose matching allocation</option>{selectedSource?.allocations?.filter((allocation) => (editingEntry && form.sourceId === editingEntry.sourceId && form.category === editingEntry.category && allocation.id === editingEntry.allocationId) || !hasBudgetPeriod(selectedSource) || allocationMatchesCategory(allocation, form.category)).map((allocation) => <option key={allocation.id} value={allocation.id}>{allocation.allocation_name} · {allocation.allocation_code}{allocation.historicalOnly ? " · Original assignment" : ""}</option>)}</select></label></>}
+                      <label>Activity category<select value={form.category} onChange={(event) => setForm((current) => ({ ...current, category: event.target.value, allocationId: editingUnassigned ? current.allocationId : "" }))}><option value="">Choose a category</option>{editingEntry?.category && !STANDARD_WORK_CATEGORIES.includes(editingEntry.category) ? <option value={editingEntry.category}>{editingEntry.category} · Original category</option> : null}{STANDARD_WORK_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}</select></label>
                       <label>Hours<input inputMode="decimal" type="number" min="0.1" max="24" step="0.1" value={form.hours} onChange={(event) => setField("hours", event.target.value)} placeholder="0.0" /></label>
                       <label>Work status<select value={form.status} className={`st-status-select ${STATUS[form.status]?.tone || ""}`} onChange={(event) => setField("status", event.target.value)}>{Object.entries(STATUS).map(([value, status]) => <option key={value} value={value}>{status.label}</option>)}</select></label>
                       <label className="st-wide">Activity information<textarea rows={3} value={form.information} onChange={(event) => setField("information", event.target.value)} placeholder="Describe the work completed or planned, including the relevant output, location, file or client matter." /></label>

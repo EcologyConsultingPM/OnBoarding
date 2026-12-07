@@ -9,6 +9,7 @@ import * as XLSX from "xlsx";
 import * as imports from "../lib/projectTimesheetImport.js";
 import * as periods from "../lib/projectBudgetPeriods.js";
 import * as reconciliation from "../lib/projectTimesheetReconciliation.js";
+import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories.js";
 
 // All database/auth/rate/RPC behavior below is an in-memory fixture: no live calls.
 const root = new URL("..", import.meta.url);
@@ -19,7 +20,7 @@ const [apiSource, uiSource] = await Promise.all([
 const stripImports = (source) => source.replace(/^import[\s\S]*?;\s*$/gm, "");
 const id = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
 const actor = id(1), staff = id(2), projectId = id(3), sourceId = id(4), otherProjectId = id(5);
-const targets = ["General Project Management", "Fieldwork & Travel", "GIS/Mapping", "QA Review", "Desktop Assessment", "Internal Meeting", "Other"];
+const targets = ["General Project Management", "Fieldwork & Travel", "GIS/Mapping", "QA Review", "Desktop Research / Assessment", "Internal Meeting", "Other"];
 const rules = [
   ["External consultation", targets[0]], ["Travel", targets[1]], ["GIS/Mapping", targets[2]],
   ["Review", targets[3]], ["Desktop / Field plan", targets[4]], ["Internal consultation", targets[5]],
@@ -31,19 +32,20 @@ for (const [source, target] of rules) {
   for (const variant of variants) {
     assert.equal(imports.resolveTimesheetImportCategory(variant, [source]), target, `${variant} must beat the configured legacy source category`);
     const configured = target.toUpperCase().replaceAll("&", " / ").replaceAll("/", " - ");
-    // Changing '&' to another separator keeps the same normalized category key.
-    assert.equal(imports.resolveTimesheetImportCategory(variant, [configured, source]), configured);
+    // Configured names must not replace the exact shared standard labels.
+    assert.equal(imports.resolveTimesheetImportCategory(variant, [configured, source]), target);
   }
 }
 assert.equal(imports.resolveTimesheetImportCategory(" QOUTES --- AND TENDERS ", []), "Other");
 assert.equal(imports.resolveTimesheetImportCategory("Not approved", []), "");
 assert.equal(imports.timesheetImportCategoryOptions(["qa review"]).filter((value) => imports.normaliseImportText(value) === "qa review").length, 1);
 
-let tables, currentEntries, confirmed, rpcCalls;
+let tables, currentEntries, confirmed, rpcCalls, dataReads;
 function reset() {
   currentEntries = [];
   confirmed = true;
   rpcCalls = [];
+  dataReads = 0;
   tables = {
     projects: [
       { id: projectId, name: "Creek survey", client_name: "Shire", status: "active", deleted_at: null },
@@ -74,8 +76,8 @@ class Query {
   }
 }
 const admin = {
-  from: (table) => new Query(table),
-  auth: { admin: { listUsers: async () => ({ data: { users: [{ id: staff, email: "staff@example.test", user_metadata: { full_name: "Alex Ng" } }] } }) } },
+  from: (table) => { dataReads++; return new Query(table); },
+  auth: { admin: { listUsers: async () => { dataReads++; return { data: { users: [{ id: staff, email: "staff@example.test", user_metadata: { full_name: "Alex Ng" } }] } }; } } },
   rpc: async (name, args) => {
     rpcCalls.push({ name, args });
     return { data: { success: true, importedCount: args.p_entries.length, totalHours: args.p_entries.reduce((sum, entry) => sum + entry.hours, 0), labourCharge: args.p_entries.reduce((sum, entry) => sum + entry.hours * entry.custom_data.import_expected_charge_rate, 0), allocationsRecalculated: args.p_entries.filter((entry) => entry.budget_allocation_id).length }, error: null };
@@ -100,17 +102,18 @@ for (const [source, target] of rules) {
   assert.equal(imports.normaliseImportText(actual.activityCategory), imports.normaliseImportText(target));
   assert.equal(actual.sourceTask, source);
   assert.equal(actual.isImportable, true);
-  assert.equal(actual.budgetAssignment, "assigned");
-  assert.equal(actual.budgetSourceId, sourceId);
+  assert.equal(actual.budgetAssignment, "unassigned");
+  assert.equal(actual.budgetSourceId, null);
+  assert.equal(actual.budgetAllocationId, null);
   assert(actual.categoryOptions.includes(target) || actual.categoryOptions.includes(target.toLowerCase()));
 }
 assert.equal((await previewOne(row({ activityCategory: "qoutes and tenders" }))).activityCategory, "Other");
-assert.equal((await previewOne(row({ activityCategory: "  external---CONSULTATION  " }))).activityCategory, "general project management");
-const assigned = await previewOne(row());
-assert.equal(assigned.budgetAllocationId, id(21));
-assert.equal((await previewOne(assigned)).budgetAssignment, "assigned", "Assigned pointers survive repeated preview");
-assert.equal((await context.api.handleImport(access, { rows: [assigned], fileName: "weekly.xls" })).status, 201);
-assert.equal(rpcCalls.at(-1).args.p_entries[0].custom_data.budget_assignment, "assigned");
+assert.equal((await previewOne(row({ activityCategory: "  external---CONSULTATION  " }))).activityCategory, "General Project Management");
+const implicit = await previewOne(row());
+assert.equal(implicit.budgetAssignment, "unassigned", "A missing assignment mode cannot auto-select a matching allocation");
+assert.equal((await previewOne(implicit)).budgetAssignment, "unassigned");
+assert.equal((await context.api.handleImport(access, { rows: [implicit], fileName: "weekly.xls" })).status, 201);
+assert.equal(rpcCalls.at(-1).args.p_entries[0].custom_data.budget_assignment, "unassigned");
 
 // Job# takes priority over another real project's exact name and client.
 let actual = await previewOne(row({ projectNumber: " ec / 1597 ", projectName: "Other project", clientName: "Other client" }));
@@ -153,7 +156,7 @@ assert.deepEqual(uploaded.headers, headings);
 const mapped = imports.mapRawTimesheetRows(uploaded.rawRows, imports.inferTimesheetColumnMap(uploaded.headers));
 assert.equal(mapped[0].sourceTask, sourceTask);
 assert.equal(mapped[0].comments, notes);
-actual = await previewOne({ ...mapped[0], budgetAssignment: "unassigned", budgetSourceId: sourceId, budgetAllocationId: id(20) });
+actual = await previewOne({ ...mapped[0], budgetAssignment: "unassigned", budgetSourceId: null, budgetAllocationId: null });
 for (let index = 0; index < 3; index += 1) {
   actual = await previewOne(JSON.parse(JSON.stringify(actual)));
   assert.equal(actual.budgetAssignment, "unassigned");
@@ -161,7 +164,7 @@ for (let index = 0; index < 3; index += 1) {
   assert.equal(actual.budgetAllocationId, null);
   assert.equal(actual.sourceTask, sourceTask);
   assert.equal(actual.comments, notes);
-  assert.equal(actual.activityCategory, "Desktop Assessment");
+  assert.equal(actual.activityCategory, "Desktop Research / Assessment");
 }
 const unassignedPreview = await context.api.buildPreview(admin, [actual]);
 assert.equal(unassignedPreview.summary.unassigned, 1);
@@ -194,52 +197,48 @@ tables.project_budget_allocations = [{ id: id(20), project_id: projectId, budget
 const untouched = JSON.stringify(tables);
 actual = await previewOne(row());
 assert.equal(actual.activityCategory, "Fieldwork & Travel");
-assert.equal(actual.allocationOptions.length, 0, "Canonical targets cannot use the legacy single-allocation category fallback");
-assert(hasIssue(actual, "no_budget_allocation"));
-assert.notEqual(actual.budgetAssignment, "unassigned", "Blank selection is not an opt-out");
-actual = await previewOne({ ...actual, budgetAssignment: "unassigned" });
+assert.equal(actual.allocationOptions.length, 0, "No allocation is offered or selected by the importer");
+assert.equal(actual.budgetAssignment, "unassigned");
 assert(actual.isImportable);
-assert(!actual.categoryOptions.includes("Fieldwork & Travel"), "The dropdown contains project-configured options, not every mapping target");
-assert(actual.categoryOptions.includes("Travel"), "The original project category remains available");
+assert.deepEqual(Array.from(actual.categoryOptions), STANDARD_WORK_CATEGORIES, "The dropdown contains only exact shared categories");
+assert(!actual.categoryOptions.includes("Travel"), "A legacy allocation is not added to the dropdown");
 assert.equal(JSON.stringify(tables), untouched, "Importer must not modify project templates or source data");
 assert(hasIssue(await previewOne(row({ activityCategory: "Not approved", budgetAssignment: "unassigned" })), "unmatched_category"));
 
-// Invalid/stale allocated references never silently become unassigned or a single default.
+// Any old assignment or stale reference is rejected before import data reads or writes.
 reset();
-for (const badId of ["invalid-id", id(999)]) {
-  actual = await previewOne(row({ budgetAllocationId: badId }));
-  assert(hasIssue(actual, "invalid_budget_allocation"));
-  assert.equal(actual.budgetAllocationId, badId);
-  actual = await previewOne(actual);
-  assert(hasIssue(actual, "invalid_budget_allocation"));
-  assert.notEqual(actual.budgetAssignment, "unassigned");
-  const before = rpcCalls.length;
-  assert.equal((await context.api.handleImport(access, { rows: [actual] })).status, 409);
-  assert.equal(rpcCalls.length, before);
+const invalidAssignments = [
+  { budgetAssignment: "assigned" },
+  { budgetAssignment: "assigned", budgetSourceId: sourceId, budgetAllocationId: id(21) },
+  { budgetAssignment: "not-an-assignment" },
+  { budgetAllocationId: "invalid-id" }, { budgetSourceId: id(999) },
+  { budgetAssignment: "unassigned", budgetSourceId: sourceId },
+  { budgetAssignment: "unassigned", budgetAllocationId: id(21) },
+];
+const request = (action, rows) => new Request("https://example.test/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, rows, selectedOnly: true }) });
+for (const patch of invalidAssignments) {
+  const badRows = [row(), row({ ...patch, sourceRow: 3, duplicateDecision: "skip" })];
+  const beforeReads = dataReads, beforeRpc = rpcCalls.length;
+  for (const action of ["preview", "import"]) {
+    const response = await context.api.POST(request(action, badRows));
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /Row 2:.*must be unassigned.*Remove any budget source\/allocation IDs/i);
+  }
+  assert.equal((await context.api.handleImport(access, { rows: badRows })).status, 400);
+  await assert.rejects(context.api.buildPreview(admin, badRows), /must be unassigned/);
+  assert.equal(dataReads, beforeReads, "Invalid assignment cannot trigger import data reads");
+  assert.equal(rpcCalls.length, beforeRpc, "Invalid assignment cannot call the atomic import RPC");
 }
-assert(hasIssue(await previewOne(row({ budgetAllocationId: id(21), budgetSourceId: id(999) })), "invalid_budget_allocation"));
-assert(hasIssue(await previewOne(row({ budgetAssignment: "assigned", budgetAllocationId: "" })), "no_budget_allocation"));
-actual = await previewOne(row({ budgetAssignment: "not-an-assignment" }));
-assert(hasIssue(actual, "invalid_budget_assignment"));
-assert(hasIssue(await previewOne(actual), "invalid_budget_assignment"));
-const secondSource = { ...tables.project_budget_sources[0], id: id(40), source_type: "variation", source_name: "Variation" };
-tables.project_budget_sources.push(secondSource);
-tables.project_budget_allocations.push({ ...tables.project_budget_allocations[1], id: id(41), budget_source_id: secondSource.id });
-actual = await previewOne(row());
-assert.equal(actual.allocationOptions.length, 2);
-assert(hasIssue(actual, "ambiguous_budget_allocation"));
-assert.notEqual(actual.budgetAssignment, "unassigned");
-assert((await previewOne(row({ budgetAllocationId: id(41), budgetAssignment: "assigned" }))).isImportable);
-assert((await previewOne(row({ budgetAssignment: "unassigned" }))).isImportable);
-reset();
-tables.project_budget_sources[0].service_period_start = "2026-11-01";
-tables.project_budget_sources[0].service_period_end = "2026-11-30";
-actual = await previewOne(row({ workDate: "2026-12-01", budgetAllocationId: id(21), budgetAssignment: "assigned" }));
-assert(hasIssue(actual, "invalid_budget_allocation"));
-assert((await previewOne({ ...actual, budgetAssignment: "unassigned" })).isImportable);
-tables.project_budget_sources[0].approval_status = "pending";
-assert(hasIssue(await previewOne(row()), "no_budget_allocation"));
-assert((await previewOne(row({ budgetAssignment: "unassigned" }))).isImportable);
+for (const patch of [{}, { budgetAssignment: null, budgetSourceId: null, budgetAllocationId: null }, { budgetAssignment: "", budgetSourceId: "", budgetAllocationId: "  " }, { budgetAssignment: "unassigned" }]) {
+  const safe = await previewOne(row(patch));
+  assert(safe.isImportable);
+  assert.equal(safe.budgetAssignment, "unassigned");
+  assert.equal(safe.budgetSourceId, null);
+  assert.equal(safe.budgetAllocationId, null);
+}
+tables.project_budget_sources = [];
+tables.project_budget_allocations = [];
+assert((await previewOne(row())).isImportable, "An unassigned import does not require budget sources or allocations");
 
 // Confirmed job rates and valid dates remain mandatory for either assignment mode.
 reset();
@@ -257,16 +256,16 @@ actual = await previewOne(row({ budgetAssignment: "unassigned" }));
 assert.equal((await context.api.handleImport(access, { rows: [{ ...actual, chargeRate: 999 }] })).status, 409);
 assert(hasIssue(await previewOne(row({ workDate: "invalid", budgetAssignment: "unassigned" })), "invalid_date"));
 
-// Assignment is not part of exact identities or overlap review tokens.
+// Historical assigned entries still participate in exact duplicate review.
 reset();
-const asAssigned = await previewOne(row());
 const asUnassigned = await previewOne(row({ budgetAssignment: "unassigned" }));
+const asAssigned = { ...asUnassigned, budgetAssignment: "assigned", budgetSourceId: sourceId, budgetAllocationId: id(21) };
 assert.equal(imports.timesheetDuplicateKey(asAssigned), imports.timesheetDuplicateKey(asUnassigned));
 assert.equal(reconciliation.timesheetCoreKey(asAssigned), reconciliation.timesheetCoreKey(asUnassigned));
 const existing = { id: id(50), project_id: projectId, staff_user_id: staff, work_date: "2026-11-05", activity_category: "Fieldwork & Travel", activity_information: "Fieldwork notes", hours: 2, custom_data: { km: 35, budget_assignment: "assigned" }, budget_source_id: sourceId, budget_allocation_id: id(21), updated_at: "2026-11-06T00:00:00Z" };
 for (const existingAssignment of ["assigned", "unassigned"]) {
   currentEntries = [{ ...existing, custom_data: { ...existing.custom_data, budget_assignment: existingAssignment } }];
-  for (const input of [asAssigned, asUnassigned]) {
+  for (const input of [asUnassigned, { ...asUnassigned, budgetAssignment: "", budgetSourceId: null, budgetAllocationId: null }]) {
     actual = await previewOne(input);
     assert(hasIssue(actual, "duplicate_existing"));
     assert(actual.isSkipped);
@@ -274,7 +273,7 @@ for (const existingAssignment of ["assigned", "unassigned"]) {
   }
 }
 currentEntries = [];
-let preview = await context.api.buildPreview(admin, [asAssigned, { ...asUnassigned, sourceRow: 3 }]);
+let preview = await context.api.buildPreview(admin, [asUnassigned, { ...asUnassigned, sourceRow: 3 }]);
 assert(hasIssue(preview.rows[1], "duplicate_file"));
 assert.equal(preview.summary.ready, 1);
 // Different hours are distinct; notes and kilometres do not defeat four-field matches.
@@ -288,17 +287,17 @@ assert.equal(actual.isSkipped, true);
 assert.equal(actual.hasMatchingDuplicate, true);
 assert.equal((await context.api.handleImport(access, { rows: [actual], selectedOnly: true })).status, 409);
 currentEntries = [];
-preview = await context.api.buildPreview(admin, [asUnassigned, { ...asAssigned, sourceRow: 3, hours: 1, comments: "Separate hours" }]);
+preview = await context.api.buildPreview(admin, [asUnassigned, { ...asUnassigned, sourceRow: 3, hours: 1, comments: "Separate hours" }]);
 assert(preview.rows.every((item) => item.isImportable));
 
 // Execute the real component's event handlers with controlled hook state and the
 // real preview/import route, while all DB and auth calls remain fixture-only.
 const swc = createRequire(import.meta.url)("next/dist/build/swc");
-const compiled = await swc.transform(stripImports(uiSource).replace("export default function", "function") + "\nglobalThis.ui={inputRowPayload,patchImportRow,applyBudgetModeToRows,AdminTimesheetImporter};", { jsc: { parser: { syntax: "ecmascript", jsx: true }, transform: { react: { runtime: "classic" } } }, module: { type: "commonjs" } });
+const compiled = await swc.transform(stripImports(uiSource).replace("export default function", "function") + "\nglobalThis.ui={inputRowPayload,patchImportRow,ensureUnassignedPreview,AdminTimesheetImporter};", { jsc: { parser: { syntax: "ecmascript", jsx: true }, transform: { react: { runtime: "classic" } } }, module: { type: "commonjs" } });
 let cursor=0, tree, refreshCount=0; const calls=[]; const icon=()=>null;
 reset();
-const review=await context.api.buildPreview(admin,[row({sourceRow:2,budgetAssignment:'unassigned'}),row({sourceRow:3,workDate:'2026-11-06',budgetAssignment:'unassigned'}),row({sourceRow:4,workDate:'2026-11-07',budgetAssignment:'unassigned'}),row({sourceRow:5,workDate:'2026-11-08',budgetAssignment:'unassigned'})]);
-const slots=[{value:uploaded},{value:imports.inferTimesheetColumnMap(headings)},{value:review.rows},{value:review},{value:true},{value:new Set()},{value:[]},{value:'review'},{value:0},{value:''},{value:''},{value:'all'},{value:'date'},{value:null},{value:'not_applicable'}];
+const review=await context.api.buildPreview(admin,[row({sourceRow:2,budgetAssignment:'unassigned'}),row({sourceRow:3,workDate:'2026-11-06',budgetAssignment:'unassigned'}),row({sourceRow:4,workDate:'2026-11-07',budgetAssignment:'unassigned'}),row({sourceRow:5,workDate:'2026-11-08',budgetAssignment:'unassigned',activityCategory:'Old custom task',sourceTask:'Old custom task'})]);
+const slots=[{value:uploaded},{value:imports.inferTimesheetColumnMap(headings)},{value:review.rows},{value:review},{value:true},{value:new Set()},{value:[]},{value:'review'},{value:0},{value:''},{value:''},{value:'all'},{value:'date'},{value:null}];
 const interaction=vm.createContext({React:{createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:Symbol('Fragment')},...imports,Intl,Number,Date,Set,Map,console,AlertTriangle:icon,ArrowDownUp:icon,CheckCircle2:icon,FileSpreadsheet:icon,Loader2:icon,Upload:icon,X:icon,
   useMemo:fn=>fn(),useRef:initial=>{const i=cursor++; if(!slots[i]) slots[i]={current:initial}; return slots[i];},useState:initial=>{const i=cursor++; if(!slots[i]) slots[i]={value:typeof initial==='function'?initial():initial}; return [slots[i].value,next=>{slots[i].value=typeof next==='function'?next(slots[i].value):next;}];},
   fetch:async(_url,options)=>{const body=JSON.parse(options.body);calls.push(body); if(body.action==='preview') return Response.json(await context.api.buildPreview(admin,body.rows)); const response=await context.api.handleImport(access,body); if(response.ok){for(const entry of rpcCalls.at(-1).args.p_entries)currentEntries.push({...entry,id:id(100+currentEntries.length),updated_at:'2026-11-10T00:00:00Z'});}return response;}
@@ -307,15 +306,45 @@ vm.runInContext(compiled.code,interaction);
 function render(){cursor=0;tree=interaction.ui.AdminTimesheetImporter({session:{access_token:'fixture'},onImported:async()=>{refreshCount++;}});}
 function nodes(type){const out=[];function visit(n){if(Array.isArray(n))return n.forEach(visit);if(!n||typeof n!=='object')return;if(n.type===type)out.push(n);visit(n.props?.children);}visit(tree);return out;}
 const settle=async()=>{for(let n=0;n<60;n++){await new Promise(resolve=>setImmediate(resolve));if(!slots[10].value) return;}throw new Error('UI operation did not finish');};
-render(); assert(!nodes('th').some(n=>n.props.children.includes('Budget allocation')),'N/A hides allocation');
+function categoryValues(rowNumber){const select=nodes('select').find(n=>n.props['aria-label']===`Activity category for source row ${rowNumber}`);const values=[];function visit(n){if(Array.isArray(n))return n.forEach(visit);if(!n||typeof n!=='object')return;if(n.type==='option'&&n.props.value)values.push(n.props.value);visit(n.props?.children);}visit(select);return values;}
+render(); assert(!nodes('th').some(n=>n.props.children.includes('Budget allocation')),'No allocation column');
+assert(!nodes('select').some(n=>String(n.props['aria-label']||'').includes('Budget allocation')),'No allocation selector');
+assert(!nodes('select').some(n=>n.props.id==='ati-budget-mode'),'No file-wide allocation mode');
+assert.deepEqual(categoryValues(2),STANDARD_WORK_CATEGORIES,'Actual review selector has only the exact standard labels');
+assert.deepEqual(categoryValues(5),[...STANDARD_WORK_CATEGORIES,'Old custom task'],'Only the current unknown value is retained so it cannot silently disappear');
+assert(hasIssue(slots[3].value.rows[3],'unmatched_category'));
+assert.equal(slots[3].value.rows[3].isImportable,false);
+let category=nodes('select').find(n=>n.props['aria-label']==='Activity category for source row 2');
+category.props.onChange({target:{value:'Desktop Research / Assessment'}});await settle();render();
+assert.equal(slots[3].value.rows[0].activityCategory,'Desktop Research / Assessment');
+assert.equal(slots[3].value.rows[0].sourceTask,'Travel');
+let project=nodes('select').find(n=>n.props['aria-label']==='Project for source row 2');
+project.props.onChange({target:{value:otherProjectId}});await settle();render();
+assert(slots[3].value.rows.every(r=>r.projectId===otherProjectId),'Explicit project applies to every remaining row');
+assert(slots[3].value.rows.every(r=>r.chargeRate===240),'Rates follow explicitly selected project');
+assert.equal(slots[3].value.rows[0].activityCategory,'Desktop Research / Assessment','Manual override survives project switch');
+assert.deepEqual(categoryValues(2),STANDARD_WORK_CATEGORIES,'Switching project cannot append template or allocation choices');
+let checkFile=nodes('button').find(n=>n.props.children.some(x=>typeof x==='string'&&x.includes('Check file')));assert(checkFile);checkFile.props.onClick();await settle();render();
+assert.equal(slots[3].value.rows[0].activityCategory,'Desktop Research / Assessment','Manual override survives a repeated preview');
 let hours=nodes('input').find(n=>n.props['aria-label']==='Hours for source row 2');hours.props.onBlur({target:{value:'2.5'}});await settle();render();assert.equal(slots[3].value.rows[0].hours,2.5);
 let rowButton=nodes('button').find(n=>n.props.children.includes('Review completed') && n.props.onClick && !n.props.disabled);assert(rowButton);rowButton.props.onClick();await settle();render();
 let imported=calls.filter(x=>x.action==='import');assert.equal(imported.length,1);assert.equal(imported[0].selectedOnly,true);assert.deepEqual(imported[0].rows.map(x=>x.sourceRow),[2]);assert.equal(refreshCount,1);assert.deepEqual(slots[3].value.rows.map(x=>x.sourceRow),[3,4,5]);
+assert.equal(imported[0].rows[0].activityCategory,'Desktop Research / Assessment','Completion uses the reviewed category');
 for(const idNum of [3,4]){let check=nodes('input').find(n=>n.props['aria-label']===`Select source row ${idNum}`);assert(check && !check.props.disabled);check.props.onChange();render();}
 let bulk=nodes('button').find(n=>String(n.props.children.join('')).includes('Review completed (2 selected)'));assert(bulk && !bulk.props.disabled);bulk.props.onClick();await settle();render();
 imported=calls.filter(x=>x.action==='import');assert.deepEqual(imported[1].rows.map(x=>x.sourceRow),[3,4]);assert.equal(refreshCount,2);assert.deepEqual(slots[3].value.rows.map(x=>x.sourceRow),[5]);assert.equal(slots[6].value.length,3);
-const patched=interaction.ui.patchImportRow(asAssigned,{budgetAssignment:'unassigned',budgetAllocationId:null});assert.equal(patched.budgetAllocationId,null);assert.equal(patched.budgetSourceId,null);
-assert(uiSource.includes('updateRow("all", { projectId: event.target.value, budgetAllocationId: "" })'));
+category=nodes('select').find(n=>n.props['aria-label']==='Activity category for source row 5');category.props.onChange({target:{value:'Other'}});await settle();render();
+assert.deepEqual(categoryValues(5),STANDARD_WORK_CATEGORIES);assert.equal(slots[3].value.rows[0].sourceTask,'Old custom task');assert.equal(slots[3].value.rows[0].activityCategory,'Other');
+rowButton=nodes('button').find(n=>n.props.children.includes('Review completed')&&n.props.onClick&&!n.props.disabled);assert(rowButton);rowButton.props.onClick();await settle();render();
+imported=calls.filter(x=>x.action==='import');assert.equal(imported.length,3);assert.equal(imported[2].rows[0].activityCategory,'Other');assert.equal(imported[2].rows[0].sourceTask,'Old custom task');assert.equal(refreshCount,3);assert.equal(slots[3].value.rows.length,0);
+const patched=interaction.ui.patchImportRow(asAssigned,{projectId:otherProjectId,budgetAssignment:'assigned',budgetAllocationId:id(21),budgetSourceId:sourceId});
+assert.equal(patched.budgetAssignment,'unassigned');assert.equal(patched.budgetAllocationId,null);assert.equal(patched.budgetSourceId,null);
+const serialized=interaction.ui.inputRowPayload(asAssigned);
+assert.equal(serialized.budgetAssignment,'unassigned');assert.equal(serialized.budgetSourceId,null);assert.equal(serialized.budgetAllocationId,null);
+assert.throws(()=>interaction.ui.ensureUnassignedPreview({rows:[asAssigned]}),/did not confirm unassigned/);
+for(const call of calls) for(const sent of call.rows){assert.equal(sent.budgetAssignment,'unassigned');assert.equal(sent.budgetSourceId,null);assert.equal(sent.budgetAllocationId,null);}
+for(const rpc of rpcCalls) for(const saved of rpc.args.p_entries){assert.equal(saved.budget_source_id,null);assert.equal(saved.budget_allocation_id,null);assert.equal(saved.custom_data.budget_assignment,'unassigned');assert.equal(saved.custom_data.import_expected_charge_rate,240);}
+assert(uiSource.includes('updateRow("all", { projectId: event.target.value })'));
 assert(uiSource.includes('Choosing a project applies it to every row'));assert(uiSource.includes('projectOption?.categoryOptions?.length ? projectOption.categoryOptions : row.categoryOptions'));
 assert(apiSource.includes('budget_assignment: row.budgetAssignment'));assert(apiSource.includes('import_source_task: row.sourceTask'));assert(apiSource.includes('rpc("ec_import_weekly_timesheets_reviewed"'));
-console.log('Importer policy and interaction checks passed: seven mappings, optional budget, job matching, four-field duplicates, row edits, single and bulk completion, partial batches and refresh.');
+console.log('Importer policy and interaction checks passed: seven mappings, explicit unassigned imports, job matching, four-field duplicates, project and row edits, rates, single and bulk completion, partial batches and refresh.');

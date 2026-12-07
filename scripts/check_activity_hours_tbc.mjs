@@ -14,6 +14,8 @@ const toDataUrl = (code) => `data:text/javascript;base64,${Buffer.from(code).toS
 const chargeRatesSource = await read("lib/projectTrackerChargeRates.js");
 const chargeRates = await import(toDataUrl(chargeRatesSource));
 const trackerActuals = await import(toDataUrl((await read("lib/projectTrackerUnassignedActuals.js")).replace('"./projectTrackerChargeRates"', JSON.stringify(toDataUrl(chargeRatesSource)))));
+const allTimesheet = await import(toDataUrl((await read("lib/projectTrackerAllTimesheetTotals.js")).replace('"./projectTrackerChargeRates"', JSON.stringify(toDataUrl(chargeRatesSource)))));
+const { STANDARD_WORK_CATEGORIES } = await import(toDataUrl(await read("lib/projectWorkCategories.js")));
 const { resolveHoursInput, resolveAssigneeInput, hoursPayload, allocationBudgetError, selectWithHoursFlags } = helpers;
 const uuid = (n) => `${String(n).padStart(8, "0")}-1111-4111-8111-111111111111`;
 const projectId = uuid(1), activityId = uuid(2), scheduleId = uuid(3), staffId = uuid(4), colleagueId = uuid(5), actorId = uuid(6);
@@ -104,7 +106,7 @@ const sources = Object.fromEntries(await Promise.all(Object.entries(paths).map(a
 function loadRoutes(db, isAdmin = true) {
   const access = { admin: db.admin, isAdmin, user: { id: isAdmin ? actorId : staffId } };
   const common = {
-    ...chargeRates, ...trackerActuals, ...helpers, ...scheduling, Response, Request, URL, Date, console,
+    ...chargeRates, ...trackerActuals, ...allTimesheet, ...helpers, ...scheduling, STANDARD_WORK_CATEGORIES, Response, Request, URL, Date, console,
     requireSession: async () => access, serverError: (error) => Response.json({ error: error.message }, { status: 500 }),
     requirePortalResource: async () => null, listDirectoryUsers: async () => db.directory,
     compactAuditRecord: (v) => v, recordAudit: async () => {},
@@ -263,7 +265,8 @@ await check("staff outputs: my activities and tracker board return nullable pare
   const board = await routes.tracker.teamEntries(routes.access, projectId, { projects: [{ id: projectId }] });
   assert.equal(board.activities[0].budgetHours, null); assert.equal(board.activities[0].budgetHoursTbc, true);
   assert.equal(board.activities[0].assignees[0].allocatedHours, null); assert.equal(board.activities[0].assignees[0].allocatedHoursTbc, true);
-  assert.equal(board.totals.hoursConsumed, 3); assert(!db.calls.some((call) => call.kind !== "select"));
+  assert.equal(board.totals.hoursConsumed, 3); assert.equal(board.totals.actualSpend, null, "A missing card must not turn an unstamped entry into zero or use an old cached/default rate.");
+  assert(!db.calls.some((call) => call.kind !== "select"));
 });
 await check("capacity: unknown dated allocation displays but excludes retained numeric effort; known zero remains known", async () => {
   const tables = fixture({ budgetTbc: true, allocated: 500, allocatedTbc: true, shared: true });
@@ -342,8 +345,9 @@ await check("schedule reassignment: linked date/hour edits reuse recipient-safe 
 await check("schedule materialization: omitted budget creates numeric-backed TBC and recipient assignment", async () => {
   const tables = fixture(); tables.project_activities = []; tables.project_activity_assignees = []; tables.project_schedule_items[0].generated_from_activity_id = null;
   const db = mockDatabase(tables); const routes = loadRoutes(db);
-  const response = await routes.capacity.POST(request({ action: "assign_schedule_item", scheduleItemId: scheduleId, staffUserId: staffId }, "POST"));
+  const response = await routes.capacity.POST(request({ action: "assign_schedule_item", scheduleItemId: scheduleId, staffUserId: staffId, taskCategory: "GIS/Mapping" }, "POST"));
   const output = await response.json(); assert.equal(response.status, 200, JSON.stringify(output));
+  assert.equal(db.tables.project_activities[0].task_category, "GIS/Mapping");
   assert.equal(db.tables.project_activities[0].budget_hours, 0); assert.equal(db.tables.project_activities[0].budget_hours_tbc, true);
   assert.equal(db.tables.project_activity_assignees[0].allocated_hours, 0); assert.equal(db.tables.project_activity_assignees[0].allocated_hours_tbc, true);
   assert.equal(db.tables.portal_events.length, 1); assert.match(db.tables.portal_events[0].body, /TBC/);
@@ -365,7 +369,7 @@ await check("all save APIs: malformed flags/numbers and ineligible recipients fa
   }
   const tables = fixture(); tables.project_activities = []; tables.project_activity_assignees = []; tables.project_allocations = []; tables.project_schedule_items[0].generated_from_activity_id = null;
   const db = mockDatabase(tables); const routes = loadRoutes(db);
-  const response = await routes.capacity.POST(request({ action: "assign_schedule_item", scheduleItemId: scheduleId, staffUserId: staffId }, "POST"));
+  const response = await routes.capacity.POST(request({ action: "assign_schedule_item", scheduleItemId: scheduleId, staffUserId: staffId, taskCategory: "GIS/Mapping" }, "POST"));
   assert.equal(response.status, 400); assert(!db.calls.some((call) => call.kind !== "select"));
 });
 await check("staged flag migration: read fallback keeps authoritative join relation, without scalar resurrection", async () => {

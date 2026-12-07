@@ -49,7 +49,7 @@ const originalRequire = moduleUnderTest.require.bind(moduleUnderTest);
 moduleUnderTest.require = (name) => {
   if (name === "react") return fakeReact;
   if (name === "../lib/AuthProvider") return { useAuth: () => ({ session: { access_token: "test" }, isAdmin: true }) };
-  if (["./ProjectTrackerExport", "./AdminTimesheetImporter", "./ProjectRoleCostOverview", "./ProjectTrackerMiniOverview"].includes(name)) return { __esModule: true, default: () => null };
+  if (["./ProjectTrackerExport", "./AdminTimesheetImporter", "./ProjectRoleCostOverview"].includes(name)) return { __esModule: true, default: () => null };
   if (name === "../lib/projectBudgetPeriods") return { budgetPeriodLabel: () => "", monthBudgetPeriod: () => ({}), serviceMonthForSource: () => "" };
   if (name === "../lib/projectSourceSignals") return { PROJECT_SOURCES_CHANGED: "project-sources-changed" };
   return originalRequire(name);
@@ -92,17 +92,16 @@ try {
   await assert.rejects(() => importer.props.onImported({ importedCount: 1 }), /Refresh failed/, "Refresh failures must be reported after a saved batch");
 } finally { globalThis.fetch = originalFetch; }
 overrides.set(17, false);
-// The portfolio tab must also be reachable when there is no selected project.
-overrides.set(0, "mini-overview");
+// The tracker remains a direct project-details view, including its empty state.
+overrides.set(0, "overview");
 overrides.set(2, []);
 overrides.set(4, "");
 stateIndex = 0;
-const portfolioTree = moduleUnderTest.exports.default({});
-const overview = findElements(portfolioTree, (element) => typeof element.type === "function" && element.props.isAdmin === true && typeof element.props.onOpenProject === "function")[0];
-assert(overview, "Mini overview renders without a selected project");
-overview.props.onOpenProject("project-from-overview");
-assert.equal(updates.get(4), "project-from-overview", "A project link selects that project");
-assert.equal(updates.get(0), "overview", "A project link returns to its detail overview");
+const emptyTree = moduleUnderTest.exports.default({});
+const emptyMarkup = renderToStaticMarkup(emptyTree);
+assert.match(emptyMarkup, /No active projects are available/);
+assert.doesNotMatch(emptyMarkup, /Mini project overview|Project Tracker views/);
+assert.doesNotMatch(markup, /Mini project overview|Project Tracker views/);
 
 const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body>${markup}</body></html>`;
 const server = createServer((req, res) => {

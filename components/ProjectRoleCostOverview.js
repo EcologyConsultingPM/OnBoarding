@@ -2,14 +2,15 @@
 import { useEffect, useRef, useState } from "react";
 
 const SCOPES = [
+  ["lifetime", "Lifetime recorded actuals"],
   ["current", "Current funded actuals"],
   ["historical", "Closed / non-current allocation history"],
   ["otherHistory", "Other recorded history"],
-  ["lifetime", "Lifetime recorded actuals"],
 ];
 const number = (value) => new Intl.NumberFormat("en-AU", { maximumFractionDigits: 2 }).format(value);
 const money = (value) => value === null || value === undefined ? "Not configured" :
   new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(value);
+const spend = (value) => value === null || value === undefined ? "Unavailable" : money(value);
 const margin = (value) => value === null || value === undefined ? "—" : `${number(value)}%`;
 const blankState = (scopeKey, loading = false) => ({ scopeKey, loading, error: "", data: null });
 
@@ -52,10 +53,14 @@ export default function ProjectRoleCostOverview({ session, projectId, projectNam
   latestScopeRef.current = scopeKey;
   const activeRequestRef = useRef(null);
   const [reloadVersion, setReloadVersion] = useState(0);
-  const [scope, setScope] = useState("current");
+  const [scope, setScope] = useState("lifetime");
   const canLoad = isAdmin === true && Boolean(projectId && token);
   const [state, setState] = useState(() => blankState(scopeKey, canLoad));
   const view = state.scopeKey === scopeKey ? state : blankState(scopeKey, canLoad);
+
+  // A newly selected project starts with the complete entry history rather than
+  // inheriting another project's filtered funding view.
+  useEffect(() => { setScope("lifetime"); }, [projectId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -91,7 +96,10 @@ export default function ProjectRoleCostOverview({ session, projectId, projectNam
   const overview = view.data?.overview;
   const position = overview?.[scope];
   const differentRates = position?.rows.some((row) => row.historicalRatesDiffer);
-  const reconciliation = overview?.allocationReconciliation?.[scope];
+  const reconciliations = scope === "lifetime" ? [
+    ["Current funded allocations", overview?.allocationReconciliation?.current],
+    ["Closed / non-current allocations", overview?.allocationReconciliation?.historical],
+  ] : [[scope === "current" ? "Current funded allocations" : "Closed / non-current allocations", overview?.allocationReconciliation?.[scope]]];
   const refresh = () => {
     setReloadVersion((value) => value + 1);
     // A callback failure must not suppress the local read-only refresh.
@@ -112,28 +120,33 @@ export default function ProjectRoleCostOverview({ session, projectId, projectNam
         {SCOPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select></div>
       <p>{overview.basis[scope]}</p>
-      <p className="prco-footnote">{position.entryCount} recorded entries · {position.assignedEntryCount} assigned · {position.unassignedEntryCount} explicit unassigned. Planned Activity updates are not added.</p>
+      <p className="prco-footnote">{position.entryCount} recorded entries · {position.assignedEntryCount} assigned · {position.unassignedEntryCount} explicit unassigned · {position.entryCount - position.assignedEntryCount - position.unassignedEntryCount} other recorded entries. Each entry is counted once; planned Activity updates are not added.</p>
       {position.entryCount === 0 ? <p role="status">No recorded actuals for this reporting basis.</p> : null}
-      {!overview.chargeRatesConfirmed ? <p className="prco-warning">No confirmed project labour rate card. Recorded spend still uses preserved snapshots or the existing legacy fallback, not company suggestions.</p> : null}
-      {reconciliation?.differs ? <p className="prco-warning">Stored allocation summaries differ from these recorded-entry actuals by {number(reconciliation.hoursDifference)} h and {money(reconciliation.chargeOutSpendDifference)}. No stored totals have been changed; review allocation recalculation before comparing project balances.</p> : null}
+      {!overview.chargeRatesConfirmed ? <p className="prco-warning">Project labour charge rates are missing, incomplete or unconfirmed. Confirm this job's Charge-out Rates in Project Operations; company and staff defaults are not used.</p> : null}
+      {position.rateIssues?.missingProjectRateEntryCount > 0 ? <p className="prco-warning">{position.rateIssues.missingProjectRateEntryCount} unpriced {position.rateIssues.missingProjectRateEntryCount === 1 ? "entry has" : "entries have"} no recorded rate and no confirmed project role rate. Confirm this job's Charge-out Rates in Project Operations to calculate their charge-out spend and profit. Hours and internal spend remain included; affected totals and margins are unavailable, not zero.</p> : null}
+      {position.rateIssues?.invalidSnapshotEntryCount > 0 ? <p className="prco-warning">{position.rateIssues.invalidSnapshotEntryCount} {position.rateIssues.invalidSnapshotEntryCount === 1 ? "entry has" : "entries have"} an invalid or conflicting recorded role-rate snapshot. An administrator must review the recorded snapshot; the overview will not replace it with a guessed rate. Affected totals and margins are unavailable.</p> : null}
+      {position.rateIssues?.invalidMileageSnapshotEntryCount > 0 ? <p className="prco-warning">{position.rateIssues.invalidMileageSnapshotEntryCount} {position.rateIssues.invalidMileageSnapshotEntryCount === 1 ? "entry has" : "entries have"} an invalid mileage rate snapshot. Review the recorded snapshot; affected charge-out spend and profit are unavailable.</p> : null}
+      {position.rateIssues?.projectRateFallbackCount > 0 ? <p className="prco-footnote">{position.rateIssues.projectRateFallbackCount} {position.rateIssues.projectRateFallbackCount === 1 ? "entry" : "entries"} ({number(position.rateIssues.projectRateFallbackHours)} h) had no recorded rate and use the current confirmed project role rate for this read-only calculation.</p> : null}
+      {reconciliations.filter(([, reconciliation]) => reconciliation?.differs).map(([label, reconciliation]) => <p key={label} className="prco-warning">Stored allocation summaries differ from these recorded-entry actuals for {label.toLowerCase()} by {number(reconciliation.hoursDifference)} h{reconciliation.chargeComparisonUnavailable ? "; charge-out comparison is unavailable until rates are resolved" : ` and ${money(reconciliation.chargeOutSpendDifference)}`}. No stored totals have been changed; review allocation recalculation before comparing project balances.</p>)}
       {scope === "current" && overview.otherHistory.entryCount > 0 ? <p className="prco-warning">{overview.otherHistory.entryCount} legacy/orphan/partially assigned entries are retained in Other recorded history and Lifetime only, not current funding.</p> : null}
       <div className="prco-scroll" tabIndex={0} role="region" aria-label="Role costs table; scroll horizontally on smaller screens">
         <table>
           <caption>{SCOPES.find(([key]) => key === scope)?.[1]} — recorded-entry costs</caption>
-          <thead><tr><th scope="col">Role</th><th scope="col">Hours/km</th><th scope="col">Project charge-out rate</th><th scope="col">Charge-out spend</th><th scope="col">Internal rate</th><th scope="col">Internal spend</th><th scope="col">Profit</th><th scope="col">Profit margin%</th></tr></thead>
+          <thead><tr><th scope="col">Role</th><th scope="col">Hours/km</th><th scope="col">Current project charge-out rate</th><th scope="col">Calculated charge-out spend</th><th scope="col">Internal rate</th><th scope="col">Internal spend</th><th scope="col">Profit</th><th scope="col">Profit margin%</th></tr></thead>
           <tbody>{position.rows.map((row) => <tr key={row.role}>
             <th scope="row">{row.role}</th>
             <td>{number(row.quantity)} {row.unit}</td>
             <td>{row.currentChargeRate === null ? row.unit === "km" ? "Not configured" : "Not confirmed" : `${money(row.currentChargeRate)}/${row.unit}`}
-              {row.historicalRatesDiffer ? <small>Applied effective: {money(row.appliedEffectiveChargeRate)}/{row.unit}</small> : null}
+              {row.historicalRatesDiffer && row.appliedEffectiveChargeRate !== null ? <small>Applied effective: {money(row.appliedEffectiveChargeRate)}/{row.unit}</small> : null}
             </td>
-            <td>{money(row.chargeOutSpend)}</td><td>{row.internalRate === null ? "Not configured" : `${money(row.internalRate)}/${row.unit}`}</td>
-            <td>{money(row.internalSpend)}</td><td>{row.profit === null ? "Not configured" : money(row.profit)}</td><td>{margin(row.profitMarginPercent)}</td>
+            <td>{spend(row.chargeOutSpend)}{row.missingProjectRateEntryCount || row.invalidSnapshotEntryCount || row.invalidMileageSnapshotEntryCount ? <small>{row.missingProjectRateEntryCount + row.invalidSnapshotEntryCount + row.invalidMileageSnapshotEntryCount} unpriced {row.missingProjectRateEntryCount + row.invalidSnapshotEntryCount + row.invalidMileageSnapshotEntryCount === 1 ? "entry" : "entries"}</small> : null}</td><td>{row.internalRate === null ? "Not configured" : `${money(row.internalRate)}/${row.unit}`}</td>
+            <td>{money(row.internalSpend)}</td><td>{spend(row.profit)}</td><td>{margin(row.profitMarginPercent)}</td>
           </tr>)}</tbody>
-          <tfoot><tr><th scope="row">{position.totals.marginScope}</th><td>{number(position.hours)} h<br />{number(position.kilometres)} km</td><td>—</td><td>{money(position.totals.chargeOutSpend)}</td><td>—</td><td>{money(position.totals.internalSpend)}</td><td>{money(position.totals.profit)}</td><td>{margin(position.totals.profitMarginPercent)}</td></tr></tfoot>
+          <tfoot><tr><th scope="row">{position.totals.marginScope}</th><td>{number(position.hours)} h<br />{number(position.kilometres)} km</td><td>—</td><td>{spend(position.totals.chargeOutSpend)}</td><td>—</td><td>{money(position.totals.internalSpend)}</td><td>{spend(position.totals.profit)}</td><td>{margin(position.totals.profitMarginPercent)}</td></tr></tfoot>
         </table>
       </div>
-      {differentRates ? <p className="prco-footnote">Current confirmed card rates differ from rates applied to recorded work. Spend preserves authoritative historical snapshots and the unchanged labour legacy fallback; it is not hours or kilometres multiplied by today's card. Applied effective rates are spend ÷ recorded hours or km.</p> : null}
+      <p className="prco-footnote">Labour spend uses each valid recorded rate snapshot; where no snapshot was recorded, it uses the confirmed project rate for that role. This is a read-only calculation and does not change stored snapshots, allocation summaries or budgets.</p>
+      {differentRates ? <p className="prco-footnote">Current confirmed card rates differ from rates applied to recorded work. Spend preserves authoritative historical snapshots; it is not all hours or kilometres multiplied by today's card. Applied effective rates are spend ÷ recorded hours or km.</p> : null}
       {!overview.mileage.chargeRateConfigured ? <p className="prco-footnote">Project mileage charge-out rate: <strong>Not configured.</strong> An administrator must confirm this project's $/km rate for new billable mileage. This overview never guesses a rate or creates charges.</p> : null}
       {position.referenceOnlyKilometres > 0 ? <p className="prco-footnote"><strong>Historical reference-only mileage:</strong> {number(position.referenceOnlyKilometres)} km have no trusted mileage charge snapshot and retain the prior zero-charge policy. They are not repriced using today's card. Internal mileage cost is included at the confirmed $0.90/km policy.</p> : null}
       {!overview.mileage.internalRateConfigured ? <p className="prco-footnote"><strong>Labour-only pending mileage internal rate:</strong> Mileage values are excluded from the stated overall margin until the internal rate is configured.</p> : null}

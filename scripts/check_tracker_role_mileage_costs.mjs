@@ -16,6 +16,7 @@ const actualUrl = dataUrl((await read('lib/projectTrackerUnassignedActuals.js'))
 const actual = await import(actualUrl);
 const refresh = await import(dataUrl((await read('lib/projectTrackerAllocationTotals.js')).replace('"./projectTrackerChargeRates"', JSON.stringify(chargeUrl))));
 const role = await import(dataUrl((await read('lib/projectTrackerRoleCosts.js')).replace('"./projectTrackerChargeRates"', JSON.stringify(chargeUrl)).replace('"./projectTrackerUnassignedActuals"', JSON.stringify(actualUrl))));
+const financial = await import(dataUrl((await read('lib/projectTrackerAllTimesheetTotals.js')).replace('"./projectTrackerChargeRates"', JSON.stringify(chargeUrl))));
 const periods = await import(dataUrl(await read('lib/projectBudgetPeriods.js')));
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ACTOR = uuid(1), STAFF = uuid(2), P = uuid(3), S = uuid(4), A = uuid(5), N = uuid(6), LEGACY = uuid(7);
@@ -27,7 +28,9 @@ const eq = (a,b,message) => { assert.deepEqual(a,b,message); checks++; };
 const stamped = (staff = STAFF, patch = {}) => ({ charge_role: charge.trackerChargeRole(staff), charge_rate_snapshot: cardRoles[charge.trackerChargeRole(staff)], charge_rate_stamped: true,
   internal_role: charge.trackerChargeRole(staff), internal_hourly_rate_snapshot: charge.trackerInternalHourlyRate(staff), internal_cost_stamped: true,
   mileage_charge_rate_snapshot: 1.25, mileage_charge_stamped: true, mileage_internal_rate_snapshot: 0.90, mileage_internal_stamped: true, km: 10, ...patch });
-const entry = (id, patch = {}) => ({ id: uuid(id), project_id: P, staff_user_id: STAFF, budget_source_id: S, budget_allocation_id: A, hours: 2, custom_data: stamped(), ...patch });
+const entry = (id, patch = {}) => ({ id: uuid(id), project_id: P, staff_user_id: STAFF, budget_source_id: S, budget_allocation_id: A,
+  work_date: '2026-11-20', activity_category: 'General Project Management', activity_information: 'Recorded fixture work', status: 'completed',
+  hours: 2, custom_data: stamped(), ...patch });
 for (const [staff,rate] of [[SENIOR,81],[STAFF,75],[MANAGER,70]]) {
   eq(charge.trackerInternalHourlyRate(staff), rate);
   const e = entry(10, { staff_user_id: staff, custom_data: stamped(staff) });
@@ -61,7 +64,7 @@ vm.runInContext(mockSource+'\nthis.mockAdmin=mockAdmin;',mockContext);
 const mockAdmin = mockContext.mockAdmin;
 function routeContext(source, access, extra = {}) {
   const ctx = vm.createContext({ Response,Request,Headers,URL,TextDecoder,Uint8Array,Date,console,
-    ...charge,...actual,...periods,...refresh,
+    ...charge,...actual,...periods,...refresh,...financial,
     requireSession:async()=>access, requirePortalResource:async()=>null,
     serverError:(error)=>Response.json({error:error.message},{status:500}), ...extra });
   vm.runInContext(source.replace(/^import[\s\S]*?from ["'][^"']+["'];\n/gm,'').replace(/^export /gm,''),ctx);
@@ -72,7 +75,7 @@ const source = { id:S,project_id:P,source_type:'original',approval_status:'appro
 const allocation = { id:A,project_id:P,budget_source_id:S,status:'active',staff_visible:true,hours_consumed:2,charge_out_spend:360.5,internal_cost:216.3 };
 const card = { project_id:P,senior_ecologist_rate:207,ecologist_rate:174,project_manager_rate:163,mileage_rate:1.25,confirmed_at:time,updated_at:time,confirmed_by:ACTOR };
 const tables = (entries) => ({ projects:[project],project_budget_sources:[source],project_budget_allocations:[allocation],project_tracker_entries:entries,
-  project_allocations:[{project_id:P,staff_user_id:STAFF,hourly_rate:130,active:true}], project_charge_rates:[card],project_activities:[],project_tracker_settings:[],portal_events:[] });
+  project_allocations:[{id:uuid(700),project_id:P,staff_user_id:STAFF,hourly_rate:130,active:true}], project_charge_rates:[card],project_activities:[],project_tracker_settings:[],portal_events:[] });
 const access = (admin,isAdmin=true)=>({admin,isAdmin,user:{id:ACTOR}});
 let admin = mockAdmin(tables([entry(20),unassigned]));
 eq((await charge.loadTrackerChargeRates(admin,[P])).get(P).get('Mileage'),1.25);
@@ -96,16 +99,36 @@ eq(projectResult.financials.lifetimeInternalCost,318);
 const closed = {...allocation,id:uuid(50),budget_source_id:uuid(51),status:'closed',hours_consumed:3,charge_out_spend:901,internal_cost:540.6};
 const closedSource = {...source,id:uuid(51),approval_status:'closed'};
 projectResult = build([entry(20),unassigned,entry(52,{hours:3,budget_allocation_id:closed.id,budget_source_id:closedSource.id})],[allocation,closed],[source,closedSource]);
-eq(projectResult.financials.internalCost,318);
+eq(projectResult.financials.internalCost,552);
 eq(projectResult.financials.historicalInternalCost,234);
 eq(projectResult.financials.lifetimeInternalCost,552);
-eq(projectResult.financials.lifetimeChargeOutSpend,1622);
+eq(projectResult.financials.chargeOutSpend,1255.5);
+eq(projectResult.financials.lifetimeChargeOutSpend,1255.5);
+eq(projectResult.financials.usedHours,7);
+eq(projectResult.financials.historicalChargeOutSpend,534.5);
 eq(projectResult.sources[1].allocations[0].charge_out_spend,901,'Historical charges remain stored');
 projectResult = build([unassigned],[],[],{...project,budget_dollars:0,budget_hours:0});
 eq(projectResult.financials.usedHours,2); eq(projectResult.financials.chargeOutSpend,360.5); eq(projectResult.financials.internalCost,159);
 eq(projectResult.financials.remainingBudget,-360.5); eq(projectResult.financials.remainingHours,-2);
-eq(build([]).financials.internalCost,216.3,'No-source entries preserve stored manual cost');
+eq(build([]).financials.internalCost,0,'Unattributed cached costs do not enter actuals');
+eq(build([]).financials.chargeOutSpend,0);
+eq(build([]).financials.unattributedAllocationActuals.internalCost,216.3);
+eq(build([]).financials.unattributedAllocationActuals.includedInProjectTotals,false);
 eq(Array.from(build([]).financials.legacyUnattributedAllocationIds),[A]);
+
+const currentRates = new Map([['Ecologist',174]]);
+const unstamped = entry(53,{hours:2,custom_data:{km:10}});
+const rateBuild = (rates) => tracker.buildProjectTracker(project,[source],[allocation],[],[entry(20),unstamped],1,{},new Map(),new Map(),true,new Map([[STAFF,130]]),rates);
+let rateResult = rateBuild(currentRates).financials;
+eq(rateResult.chargeOutSpend,708.5,'Only unstamped labour uses the confirmed project rate; old km is zero charge');
+eq(rateResult.timesheetActuals.currentRateFallbackCount,1);
+eq(rateResult.timesheetActuals.currentRateFallbackHours,2);
+rateResult = rateBuild(new Map()).financials;
+eq(rateResult.chargeOutSpend,null);
+eq(rateResult.chargeOutSpendKnown,360.5);
+eq(rateResult.remainingBudget,null);
+eq(rateResult.timesheetActuals.unpricedLabourCount,1);
+eq(rateResult.internalCost,318);
 
 const reportSource = await read('app/api/project-health-report/route.js');
 const many = Array.from({length:2005},(_,n)=>entry(1000+n,{hours:0.25,custom_data:stamped(STAFF,{km:0}),budget_source_id:null,budget_allocation_id:null}));
@@ -120,6 +143,31 @@ eq(report.rows[1].remainingHours,-501.25);
 eq(reportAdmin.calls.filter(call=>call.table==='project_tracker_entries').length,3,'Report loads every page');
 response = await routeContext(reportSource,access(reportAdmin,false)).GET(new Request('https://fixture.test/report'));
 eq(response.status,403); eq(response.headers.get('cache-control'),'private, no-store');
+
+const closedEntry = entry(54,{hours:3,budget_allocation_id:closed.id,budget_source_id:closedSource.id});
+const reportFixtures = {...tables([entry(20),unstamped,closedEntry]), project_budget_sources:[source,closedSource], project_budget_allocations:[allocation,closed]};
+let detailedReport = mockAdmin(reportFixtures);
+response = await routeContext(reportSource,access(detailedReport)).GET(new Request('https://fixture.test/report'));
+eq(response.status,200);
+report = await response.json();
+eq(report.rows[0].usedHours,7);
+eq(report.rows[0].currentSpend,1243);
+eq(report.rows[0].deliveryCost,552);
+eq(report.rows[0].historicalUsedHours,3);
+eq(report.rows[0].historicalChargeOutSpend,534.5);
+eq(report.rows[0].lifetimeChargeOutSpend,1243);
+eq(report.rows[0].timesheetActuals.currentRateFallbackCount,1);
+eq(report.rows[0].chargeOutSpendComplete,true);
+detailedReport = mockAdmin({...reportFixtures,project_charge_rates:[]});
+response = await routeContext(reportSource,access(detailedReport)).GET(new Request('https://fixture.test/report'));
+eq(response.status,200);
+report = await response.json();
+eq(report.rows[0].currentSpend,null);
+eq(report.rows[0].chargeOutSpendKnown,895);
+eq(report.rows[0].remainingBudget,null);
+eq(report.rows[0].timesheetActuals.unpricedLabourCount,1);
+eq(report.rows[0].deliveryCost,552);
+eq(report.rows[0].health,'Watch');
 
 // Card API: exact optional-key contract and unchanged microsecond CAS.
 const cardSource = await read('app/api/admin/project-charge-rates/route.js');
@@ -150,7 +198,8 @@ eq((await cardApi(ratesBody,card,false)).response.status,403);
 
 // Import API executes real preview and commit; current rate is returned explicitly.
 const importSource = await read('app/api/admin/project-tracker-timesheet-import/route.js');
-const importUrl = dataUrl(await read('lib/projectTimesheetImport.js'));
+const categoryUrl = dataUrl(await read('lib/projectWorkCategories.js'));
+const importUrl = dataUrl((await read('lib/projectTimesheetImport.js')).replace('"./projectWorkCategories.js"', JSON.stringify(categoryUrl)));
 const importHelpers = await import(importUrl);
 const reconciliation = await import(dataUrl((await read('lib/projectTimesheetReconciliation.js')).replace('"./projectTimesheetImport.js"',JSON.stringify(importUrl))));
 const xlsx = createRequire(import.meta.url)('xlsx');
@@ -249,8 +298,17 @@ try {
   const refreshed=await refresh.refreshProjectTrackerAllocation(access(mock),P,A);
   const sqlTotals=await one('select sum(hours) as hours,sum(public.ec_tracker_entry_charge_total(project_id,staff_user_id,hours,custom_data)) as charge,sum(public.ec_tracker_entry_internal_cost(staff_user_id,hours,custom_data)) as cost from project_tracker_entries where budget_allocation_id=$1',[A]);
   eq(refreshed,{hoursConsumed:Number(sqlTotals.hours),chargeOutSpend:Number(sqlTotals.charge),internalCost:Number(sqlTotals.cost)},'Correction SQL/JS totals agree');
+  const projectActuals = (rows) => tracker.buildProjectTracker(project,[source],[{...allocation,...funded}],[],rows,1,{},new Map(),new Map(),true,new Map([[STAFF,130]]),currentRates).financials;
+  let corrected = projectActuals(correctionRows);
+  eq(corrected.usedHours,11);
+  eq(corrected.chargeOutSpend,1995.5,'Corrected snapshot retained; unstamped legacy uses the project rate in project totals');
+  eq(corrected.internalCost,872);
   await query("delete from project_tracker_entries where work_date='2026-11-03'");
   const deletedRows=(await query('select * from project_tracker_entries')).rows;
+  corrected = projectActuals(deletedRows);
+  eq(corrected.usedHours,8);
+  eq(corrected.chargeOutSpend,1461,'Deletion removes recorded charge rather than retaining a cached amount');
+  eq(corrected.internalCost,638);
   const afterDelete=actual.summarizeTrackerUnassignedActuals(deletedRows);
   eq(afterDelete.chargeOutSpend,765);eq(afterDelete.internalCost,320);
   const policies=(await query("select has_function_privilege('authenticated','public.ec_tracker_entry_internal_cost(uuid,numeric,jsonb)','execute') as allowed")).rows[0];eq(policies.allowed,false);
@@ -265,4 +323,4 @@ try {
 
 const swc=createRequire(import.meta.url)('next/dist/build/swc');
 for(const file of ['components/ProjectChargeRates.js','app/api/admin/project-tracker/route.js','app/api/project-health-report/route.js']) await swc.transform(await read(file),{filename:file,jsc:{parser:{syntax:'ecmascript',jsx:true},target:'es2022'},module:{type:'commonjs'}});
-console.log(`Tracker role/mileage engine PASS: ${checks} assertions; fixed 81/75/70 + 0.90/km, role/helper parity, legacy zero-mileage revenue, optional/null/zero/old-three-field cards and CAS, authoritative SQL stamps/corrections, mixed assigned/unassigned costs, SQL/shared refresh parity, stale-rate atomic rollback, paginated/no-budget project reports, private financial APIs, no-entry manual-cost preservation and migration idempotence. No live services or writes.`);
+console.log(`Tracker role/mileage engine PASS: ${checks} assertions; fixed 81/75/70 + 0.90/km, role/helper parity, legacy zero-mileage revenue, optional/null/zero/old-three-field cards and CAS, authoritative SQL stamps/corrections/deletion, mixed assigned/unassigned costs, SQL/shared refresh parity, stale-rate atomic rollback, closed-work and paginated project reports, confirmed project-rate fallback and explicit unpriced results, private APIs, excluded but separately reported allocation caches, and migration idempotence. No live services or writes.`);

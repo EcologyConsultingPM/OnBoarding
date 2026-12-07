@@ -1,6 +1,7 @@
 import { requireSession, serverError } from "../../../lib/serverAuth";
 import { requirePortalResource } from "../../../lib/portalVisibility";
 import { eligibleProjects } from "../project-tracker-entries/route";
+import { STANDARD_WORK_CATEGORIES } from "../../../lib/projectWorkCategories";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -76,7 +77,7 @@ export async function GET(request) {
 // than the real entry creation — this is a scratchpad staff fill in through
 // the day, so it only checks the project/source/allocation are a real
 // eligible combination and the work date is well-formed. Everything else
-// (category against the locked template, activity acceptance, required
+// (budget period/category compatibility, activity acceptance, required
 // custom fields) is validated properly at Process time, when it actually
 // becomes a real tracker entry — so a staff member can save a part-filled
 // row and come back to finish it without losing anything.
@@ -94,6 +95,8 @@ export async function POST(request) {
     if (!validId(projectId) || !validId(sourceId) || !validId(allocationId)) return jsonError("Choose an eligible project, budget source and allocation.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(workDate)) return jsonError("Choose a valid work date.");
     if (activityId && !validId(activityId)) return jsonError("Choose a valid activity.");
+    const category = text(body?.activityCategory, 120);
+    if (category && !STANDARD_WORK_CATEGORIES.includes(category)) return jsonError("Choose one of the standard activity categories.");
 
     const eligible = await eligibleProjects(access);
     if (!eligible.available) return jsonError("Project Tracker entries are awaiting the approved tracker migration.", 409);
@@ -114,7 +117,7 @@ export async function POST(request) {
       budget_allocation_id: allocationId,
       activity_id: activityId,
       work_date: workDate,
-      activity_category: text(body?.activityCategory, 120) || null,
+      activity_category: category || null,
       activity_information: text(body?.activityInformation, 5000) || null,
       hours: amount,
       status,
@@ -141,10 +144,12 @@ export async function PATCH(request) {
     const draftId = String(body?.id || "");
     if (!validId(draftId)) return jsonError("A valid draft entry id is required.");
 
-    const { data: current, error: currentError } = await access.admin.from("staff_timesheet_drafts").select("id, staff_user_id, processed").eq("id", draftId).maybeSingle();
+    const { data: current, error: currentError } = await access.admin.from("staff_timesheet_drafts").select("id, staff_user_id, processed, activity_category").eq("id", draftId).maybeSingle();
     if (currentError) return jsonError(currentError.message);
     if (!current || current.staff_user_id !== access.user.id) return jsonError("Draft entry not found.", 404);
     if (current.processed) return jsonError("This entry has already been processed and can't be edited — it's a permanent record.", 409);
+    const nextCategory = body?.activityCategory === undefined ? current.activity_category : text(body.activityCategory, 120);
+    if (nextCategory && nextCategory !== current.activity_category && !STANDARD_WORK_CATEGORIES.includes(nextCategory)) return jsonError("Choose a standard activity category, or retain this draft's original category.");
 
     const patch = { updated_at: new Date().toISOString() };
     if (body?.projectId !== undefined) patch.project_id = String(body.projectId);

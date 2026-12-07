@@ -1,4 +1,5 @@
 import { requireSession, serverError } from "../../../../lib/serverAuth";
+import { STANDARD_WORK_CATEGORIES } from "../../../../lib/projectWorkCategories";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -139,10 +140,6 @@ async function settingsByProject(access) {
   return { ready: true, settings: new Map((data || []).map((row) => [row.project_id, row])) };
 }
 
-// Must exactly match TASK_CATEGORIES in components/AdminProjectSetup.js — see
-// the identical fix and explanation in app/api/projects/[projectId]/activities/approval/route.js.
-const STANDARD_TRACKER_CATEGORIES = ["Desktop Assessment", "Client Information Review", "Field Plan", "GIS & Mapping", "Field Survey", "Targeted Survey", "Site Inspection", "Data Analysis", "Project Management", "Client Meeting", "Internal Meeting", "Review", "QA Review", "Reporting", "Deliverable Preparation", "Invoice", "Close-Out", "Other"];
-
 async function teamCounts(access) {
   const { data, error } = await access.admin
     .from("project_allocations")
@@ -194,9 +191,8 @@ export async function GET(request) {
 }
 
 // This controlled quick-start supports the normal staff timesheet path without
-// weakening the detailed tracker setup. It preserves a custom template if one
-// already exists, fills standard categories only when none have been provided,
-// and creates baseline budget records only when required for staff entry.
+// weakening the detailed tracker setup. It preserves existing templates and
+// creates baseline budget records only when required for staff entry.
 export async function POST(request) {
   try {
     const auth = await requireAdmin(request);
@@ -237,7 +233,7 @@ export async function POST(request) {
         project_id: projectId,
         template_name: "Project Tracker",
         instructions: "Record project activity accurately and identify issues requiring project-lead review.",
-        category_options: STANDARD_TRACKER_CATEGORIES,
+        category_options: STANDARD_WORK_CATEGORIES,
         column_definitions: [],
         guidance_rows: [],
         locked: true,
@@ -250,9 +246,8 @@ export async function POST(request) {
       });
       if (error) return jsonError(error.message);
     } else if (!existingTemplate.locked) {
-      const categories = Array.isArray(existingTemplate.category_options) && existingTemplate.category_options.length ? existingTemplate.category_options : STANDARD_TRACKER_CATEGORIES;
+      if (!Array.isArray(existingTemplate.category_options) || !existingTemplate.category_options.length) return jsonError("Add at least one activity category to the existing tracker template before enabling staff timesheets.", 409);
       const { error } = await auth.access.admin.from("project_tracker_templates").update({
-        category_options: categories,
         locked: true,
         locked_by: auth.access.user.id,
         locked_at: now,

@@ -23,11 +23,12 @@ const MANAGER = "577f0587-e75c-4c35-8013-1b334c348871";
 const rates = new Map([[P, new Map([["Senior Ecologist", 250], ["Ecologist", 200], ["Project Manager", 150]])]]);
 const project = { id: P, name: "Offline fixture project", default_hourly_rate: 95, status: "active", deleted_at: null };
 const source = { id: S, project_id: P, source_type: "original", approval_status: "approved" };
-const allocation = { id: A, project_id: P, budget_source_id: S, status: "active", hours_consumed: 6, charge_out_spend: 945 };
+const allocation = { id: A, project_id: P, budget_source_id: S, status: "active", hours_consumed: 6, charge_out_spend: 1170 };
 const closedSource = { ...source, id: CLOSED_S, approval_status: "closed" };
 const closedAllocation = { ...allocation, id: CLOSED_A, budget_source_id: CLOSED_S, status: "closed", hours_consumed: 4, charge_out_spend: 440 };
 const entry = (id, staff = STAFF, hours = 1, rate = 180, extra = {}) => ({
   id: uuid(id), project_id: P, staff_user_id: staff, budget_source_id: S, budget_allocation_id: A, hours,
+  work_date: "2026-11-20", activity_category: "General Project Management", activity_information: "Recorded fixture work", status: "completed",
   custom_data: { charge_rate_stamped: true, charge_role: charge.trackerChargeRole(staff), charge_rate_snapshot: rate }, ...extra,
 });
 const explicit = (id, staff = STAFF, hours = 1, rate = 180, extra = {}) => entry(id, staff, hours, rate, {
@@ -55,7 +56,7 @@ for (const km of [-1, true, {}, NaN, Infinity]) assert.throws(() => role.tracker
 
 const inputs = [
   entry(20, SENIOR, 2, 220, { custom_data: { charge_rate_stamped: true, charge_role: "Senior Ecologist", charge_rate_snapshot: 220, km: 10 } }),
-  entry(21, STAFF, 3, 999, { custom_data: { charge_rate_snapshot: 999, kilometres: 7 } }), // Unstamped: 125/h, never 999 or today's 200.
+  entry(21, STAFF, 3, 999, { custom_data: { charge_rate_snapshot: 999, kilometres: 7 } }), // Unstamped: confirmed project 200/h, never metadata 999 or staff 125.
   entry(22, MANAGER, 1, 130),
   explicit(23, STAFF, 0.5, 180, { custom_data: { budget_assignment: "unassigned", charge_rate_stamped: true, charge_role: "Ecologist", charge_rate_snapshot: 180, km: 3 } }),
   entry(24, STAFF, 4, 110, { budget_source_id: CLOSED_S, budget_allocation_id: CLOSED_A }),
@@ -71,7 +72,7 @@ equal(overview.current.assignedEntryCount, 3);
 equal(overview.current.unassignedEntryCount, 1);
 equal(overview.current.hours, 6.5);
 equal(overview.current.kilometres, 20);
-equal(overview.current.labourTotals.chargeOutSpend, 440 + 375 + 130 + 90);
+equal(overview.current.labourTotals.chargeOutSpend, 440 + 600 + 130 + 90);
 equal(overview.current.labourTotals.internalSpend, 162 + 225 + 70 + 37.5);
 equal(overview.historical.entryCount, 1);
 equal(overview.historical.hours, 4);
@@ -80,7 +81,7 @@ equal(overview.otherHistory.entryCount, 2);
 equal(overview.otherHistory.hours, 1);
 equal(overview.lifetime.entryCount, 7);
 equal(overview.lifetime.hours, 11.5);
-equal(overview.lifetime.labourTotals.chargeOutSpend, 1035 + 440 + 0.25 * 125 + 0.75 * 125);
+equal(overview.lifetime.labourTotals.chargeOutSpend, 1260 + 440 + 0.25 * 200 + 0.75 * 200);
 equal(overview.unassigned.entryCount, 1);
 equal(overview.unassigned.labourTotals.chargeOutSpend, 90);
 equal(overview.unassigned.labourTotals.internalSpend, 37.5);
@@ -95,10 +96,12 @@ equal(seniorRow.internalRate, 81);
 equal(seniorRow.historicalRatesDiffer, true);
 equal(ecoRow.currentChargeRate, 200);
 equal(ecoRow.quantity, 3.5);
-equal(ecoRow.chargeOutSpend, 465);
+equal(ecoRow.chargeOutSpend, 690);
 equal(ecoRow.legacyEntryCount, 1);
 equal(ecoRow.snapshotEntryCount, 1);
-near(ecoRow.appliedEffectiveChargeRate, 465 / 3.5);
+equal(ecoRow.projectRateFallbackCount, 1);
+equal(ecoRow.projectRateFallbackHours, 3);
+near(ecoRow.appliedEffectiveChargeRate, 690 / 3.5);
 equal(managerRow.chargeOutSpend, 130);
 equal(mileageRow.currentChargeRate, null);
 equal(mileageRow.internalRate, 0.9);
@@ -109,28 +112,43 @@ equal(mileageRow.profitMarginPercent, null);
 equal(mileageRow.quantity, 20);
 equal(overview.current.referenceOnlyKilometres, 20);
 equal(overview.current.referenceOnlyMileageEntryCount, 3);
-near(overview.current.totals.profit, 1035 - 494.5 - 18);
-near(overview.current.totals.profitMarginPercent, (1035 - 494.5 - 18) / 1035 * 100);
+near(overview.current.totals.profit, 1260 - 494.5 - 18);
+near(overview.current.totals.profitMarginPercent, (1260 - 494.5 - 18) / 1260 * 100);
 const arithmeticMean = overview.current.rows.slice(0, 3).reduce((sum, row) => sum + row.profitMarginPercent, 0) / 3;
 assert(Math.abs(arithmeticMean - overview.current.totals.profitMarginPercent) > 0.01, "Total margin is weighted, not a mean.");
 equal(overview.allocationReconciliation.current.differs, false);
 equal(overview.allocationReconciliation.historical.differs, false);
 const discrepant = build(inputs, { allocations: [{ ...allocation, charge_out_spend: 9999 }, closedAllocation] });
 equal(discrepant.allocationReconciliation.current.differs, true);
-equal(discrepant.current.labourTotals.chargeOutSpend, 1035, "Never spread manual/stale cached allocation amounts into roles.");
+equal(discrepant.current.labourTotals.chargeOutSpend, 1260, "Never spread manual/stale cached allocation amounts into roles.");
 
 const changedCard = new Map([[P, new Map([["Senior Ecologist", 900], ["Ecologist", 850], ["Project Manager", 800]])]]);
 const changed = build(inputs, { ratesByProject: changedCard });
 equal(changed.current.rows[1].currentChargeRate, 850);
-equal(changed.current.labourTotals.chargeOutSpend, overview.current.labourTotals.chargeOutSpend, "Changing current cards cannot reprice recorded history.");
+equal(changed.current.labourTotals.chargeOutSpend, 440 + 3 * 850 + 130 + 90, "Only unstamped work uses the changed confirmed project rate.");
+equal(changed.current.rows[0].chargeOutSpend, seniorRow.chargeOutSpend, "A card change cannot reprice a recorded snapshot.");
+equal(changed.current.rows[2].chargeOutSpend, managerRow.chargeOutSpend);
 equal(role.trackerRoleEntryActuals(entry(30, STAFF, 1, 999, { custom_data: {} }), { ratesByProject: changedCard, legacyRateByStaff: new Map([[STAFF, 125]]), defaultHourlyRate: 95 }).chargeOutSpend, 125);
 equal(role.trackerRoleEntryActuals(entry(31, MANAGER, 1, 999, { custom_data: {} }), { ratesByProject: changedCard, legacyRateByStaff: new Map([[MANAGER, 0]]), defaultHourlyRate: 95 }).chargeOutSpend, 95);
 equal(role.trackerRoleEntryActuals(entry(32, STAFF, 1, 999, { custom_data: {} })).chargeOutSpend, 0);
 equal(build(inputs, { ratesByProject: new Map() }).current.rows[0].currentChargeRate, null);
-equal(build(inputs, { ratesByProject: new Map() }).current.labourTotals.chargeOutSpend, 1035);
-for (const bad of [0, -1, "180", null, Infinity]) assert.throws(() => build([explicit(34, STAFF, 1, bad)]), /snapshot/);
-assert.throws(() => build([explicit(35, STAFF, 1, 180, { custom_data: { budget_assignment: "unassigned" } })]), /trusted charge snapshot/);
-assert.throws(() => build([explicit(36, STAFF, 1, 180, { custom_data: { budget_assignment: "unassigned", charge_rate_stamped: true, charge_role: "Project Manager", charge_rate_snapshot: 180 } })]), /trusted charge snapshot/);
+const missingCard = build(inputs, { ratesByProject: new Map() });
+equal(missingCard.current.labourTotals.chargeOutSpend, null);
+equal(missingCard.current.totals.profit, null);
+equal(missingCard.current.rateIssues.missingProjectRateEntryCount, 1);
+equal(missingCard.lifetime.rateIssues.missingProjectRateEntryCount, 3);
+equal(missingCard.current.rows[0].chargeOutSpend, 440, "Snapshots remain priced without a card.");
+for (const bad of [0, -1, "180", null, Infinity]) {
+  const invalid = build([explicit(34, STAFF, 1, bad)]);
+  equal(invalid.current.totals.chargeOutSpend, null);
+  equal(invalid.current.rateIssues.invalidSnapshotEntryCount, 1);
+}
+const unassignedFallback = build([explicit(35, STAFF, 1, 180, { custom_data: { budget_assignment: "unassigned" } })]);
+equal(unassignedFallback.current.totals.chargeOutSpend, 200);
+equal(unassignedFallback.current.rateIssues.projectRateFallbackCount, 1);
+const conflicting = build([explicit(36, STAFF, 1, 180, { custom_data: { budget_assignment: "unassigned", charge_rate_stamped: true, charge_role: "Project Manager", charge_rate_snapshot: 180 } })]);
+equal(conflicting.current.totals.chargeOutSpend, null);
+equal(conflicting.current.rateIssues.invalidSnapshotEntryCount, 1);
 // Existing trusted helper deliberately falls back for a mismatched legacy role.
 equal(role.trackerRoleEntryActuals(entry(37, STAFF, 1, 999, { custom_data: { charge_rate_stamped: true, charge_role: "Project Manager", charge_rate_snapshot: 999 } }), { defaultHourlyRate: 95 }).chargeOutSpend, 95);
 assert.deepEqual(role.summarizeTrackerLabourActuals(inputs.slice(0, 3), { ratesByProject: rates, legacyRateByStaff: new Map([[STAFF, 125]]), defaultHourlyRate: 95 }), {
@@ -142,8 +160,8 @@ const zero = build([entry(40, STAFF, 0, 180)]);
 equal(zero.current.totals.profitMarginPercent, null);
 for (const row of zero.current.rows) equal(row.profitMarginPercent, null);
 const freeLegacy = build([entry(41, STAFF, 1, 100, { custom_data: {} })], { legacyRateByStaff: new Map(), defaultHourlyRate: 0 });
-equal(freeLegacy.current.totals.profit, -75);
-equal(freeLegacy.current.totals.profitMarginPercent, null);
+equal(freeLegacy.current.totals.profit, 125, "Confirmed project role rate overrides staff and project defaults.");
+equal(freeLegacy.current.totals.profitMarginPercent, 62.5);
 equal(role.trackerProfitMargin(0, 10), null);
 equal(build().current.entryCount, 0);
 
@@ -161,7 +179,7 @@ const oldMileageWithNewCard = build(inputs, { mileageChargeRate: 1.5 });
 equal(oldMileageWithNewCard.current.rows[3].currentChargeRate, 1.5);
 equal(oldMileageWithNewCard.current.rows[3].chargeOutSpend, 0);
 equal(oldMileageWithNewCard.current.rows[3].internalSpend, 18);
-equal(oldMileageWithNewCard.current.totals.chargeOutSpend, 1035);
+equal(oldMileageWithNewCard.current.totals.chargeOutSpend, 1260);
 equal(oldMileageWithNewCard.current.totals.internalSpend, 512.5);
 equal(oldMileageWithNewCard.current.rows[3].historicalRatesDiffer, true);
 const pricedInputs = structuredClone(inputs);
@@ -175,9 +193,9 @@ equal(mileageConfigured.current.rows[3].chargeOutSpend, 10 * 1.5 + 7 * 2.25);
 equal(mileageConfigured.current.rows[3].internalSpend, 18);
 equal(mileageConfigured.current.rows[3].profit, 30.75 - 18);
 near(mileageConfigured.current.rows[3].profitMarginPercent, (30.75 - 18) / 30.75 * 100);
-equal(mileageConfigured.current.totals.chargeOutSpend, 1065.75);
+equal(mileageConfigured.current.totals.chargeOutSpend, 1290.75);
 equal(mileageConfigured.current.totals.internalSpend, 512.5);
-near(mileageConfigured.current.totals.profitMarginPercent, (1065.75 - 512.5) / 1065.75 * 100);
+near(mileageConfigured.current.totals.profitMarginPercent, (1290.75 - 512.5) / 1290.75 * 100);
 equal(mileageConfigured.current.referenceOnlyKilometres, 0);
 equal(build(pricedInputs, { mileageChargeRate: 999 }).current.rows[3].chargeOutSpend, 30.75, "Today's mileage rate cannot reprice snapshots.");
 equal(role.trackerEntryMileageChargeRate(pricedInputs[3]), 0, "Explicit zero snapshot is permitted non-billable mileage.");
@@ -192,7 +210,7 @@ equal(totalActuals.referenceOnlyKilometres, 0);
 const unknownInternal = build(pricedInputs, { mileageChargeRate: 2, mileageInternalRate: null });
 equal(unknownInternal.current.rows[3].chargeOutSpend, 30.75);
 equal(unknownInternal.current.rows[3].profit, null);
-equal(unknownInternal.current.totals.chargeOutSpend, 1035);
+equal(unknownInternal.current.totals.chargeOutSpend, 1260);
 equal(unknownInternal.current.totals.mileageIncluded, false);
 assert.throws(() => role.summarizeTrackerActuals(inputs, { mileageInternalRate: null }), /internal rate/);
 equal(build(inputs, { mileageChargeRate: 0, mileageInternalRate: 0 }).current.rows[3].profitMarginPercent, null);
@@ -229,9 +247,10 @@ function mockAdmin(tables, errors = {}) {
         if (errors[table]) return Promise.resolve({ data: null, error: { message: "Private SQL metadata", code: "XX000" } }).then(resolve, reject);
         let rows = (tables[table] || []).filter((row) => operation.filters.every(([kind, key, value]) => kind === "eq" ? row[key] === value : kind === "neq" ? row[key] !== value : kind === "is" ? (row[key] ?? null) === value : value.includes(row[key])));
         if (operation.order) rows = rows.slice().sort((a, b) => String(a[operation.order[0]]).localeCompare(String(b[operation.order[0]])));
+        const count = rows.length;
         rows = operation.range ? rows.slice(operation.range[0], operation.range[1] + 1) : rows.slice(0, operation.limit);
         rows = rows.map((row) => Object.fromEntries(operation.columns.split(",").map((key) => [key.trim(), structuredClone(row[key.trim()])])));
-        return Promise.resolve({ data: operation.single ? rows[0] || null : rows, error: null }).then(resolve, reject);
+        return Promise.resolve({ data: operation.single ? rows[0] || null : rows, count, error: null }).then(resolve, reject);
       },
     };
     return q;
@@ -280,8 +299,12 @@ for (const missing of [[], [{ ...project, deleted_at: "2026-11-24" }], [{ ...pro
 let result = await runApi();
 equal(result.response.status, 200);
 equal(result.body.overview.current.hours, 6.5);
-equal(result.body.overview.current.labourTotals.chargeOutSpend, 1035);
+equal(result.body.overview.current.labourTotals.chargeOutSpend, 1260);
 equal(result.body.overview.historical.labourTotals.chargeOutSpend, 440);
+equal(result.body.overview.lifetime.entryCount, 7);
+equal(result.body.overview.lifetime.hours, 11.5);
+equal(result.body.overview.lifetime.labourTotals.chargeOutSpend, 1900);
+equal(result.body.overview.lifetime.totals.internalSpend, 887.5);
 equal(result.body.overview.current.labourTotals.internalSpend, 494.5);
 equal(result.body.overview.current.rows[0].currentChargeRate, 250);
 equal(result.body.overview.mileage.configured, false);
@@ -290,27 +313,33 @@ equal(result.body.overview.mileage.internalRate, 0.9);
 equal(result.body.overview.current.totals.internalSpend, 512.5);
 equal(result.body.overview.current.rows[3].chargeOutSpend, 0);
 equal(result.body.overview.current.referenceOnlyKilometres, 20);
-assert(result.calls.every((call) => !["project_activities", "project_role_rates"].includes(call.table)), "No Activity hours or company suggestions.");
+assert(result.calls.every((call) => !["project_activities", "project_role_rates", "project_allocations"].includes(call.table)), "No Activity hours, staff defaults or company suggestions.");
 assert(result.calls.every((call) => call.columns !== "*"), "Narrow projections only.");
 for (const call of result.calls.filter((item) => !["projects", "project_charge_rates"].includes(item.table))) {
   assert.deepEqual(call.range, [0, 999]);
   equal(call.order[0], "id");
   assert(call.filters.some(([type, key, value]) => type === "eq" && key === "project_id" && value === P));
 }
-for (const table of ["projects", "project_tracker_entries", "project_budget_sources", "project_budget_allocations", "project_allocations", "project_charge_rates"]) {
+for (const table of ["projects", "project_tracker_entries", "project_budget_sources", "project_budget_allocations", "project_charge_rates"]) {
   const failed = await runApi({ errors: { [table]: true } }); equal(failed.response.status, 500); assert(!JSON.stringify(failed.body).includes("Private")); equal(failed.body.overview, undefined);
 }
 equal((await runApi({ authThrows: true })).response.status, 500);
 result = await runApi({ tables: { ...fixtureTables(), project_charge_rates: [{ ...fixtureTables().project_charge_rates[0], confirmed_at: null }] } });
 equal(result.body.overview.chargeRatesConfirmed, false);
 equal(result.body.overview.current.rows[1].currentChargeRate, null);
-equal(result.body.overview.current.labourTotals.chargeOutSpend, 1035);
+equal(result.body.overview.current.labourTotals.chargeOutSpend, null);
+equal(result.body.overview.current.rateIssues.missingProjectRateEntryCount, 1);
+equal(result.body.overview.current.rows[0].chargeOutSpend, 440);
+equal(result.body.overview.lifetime.rateIssues.missingProjectRateEntryCount, 3);
+equal(result.body.overview.lifetime.totals.profit, null);
 result = await runApi({ tables: fixtureTables([explicit(60, STAFF, 1, 0)]) });
-equal(result.response.status, 500);
+equal(result.response.status, 200);
+equal(result.body.overview.current.totals.chargeOutSpend, null);
+equal(result.body.overview.current.rateIssues.invalidSnapshotEntryCount, 1);
 result = await runApi({ tables: fixtureTables(pricedInputs) });
 equal(result.response.status, 200);
 equal(result.body.overview.current.rows[3].chargeOutSpend, 30.75);
-equal(result.body.overview.current.totals.chargeOutSpend, 1065.75);
+equal(result.body.overview.current.totals.chargeOutSpend, 1290.75);
 equal(result.body.overview.current.totals.internalSpend, 512.5);
 equal(result.body.overview.current.referenceOnlyKilometres, 0);
 assert(!JSON.stringify(result.body).includes('"mileage_charge_rate_snapshot"'));
@@ -322,7 +351,10 @@ equal(result.body.overview.current.totals.profit, -4.5);
 equal(result.body.overview.current.totals.profitMarginPercent, null);
 equal(result.body.overview.current.referenceOnlyKilometres, 0);
 result = await runApi({ tables: fixtureTables([entry(63, STAFF, 1, 180, { custom_data: { km: 5, mileage_charge_stamped: true, mileage_charge_rate_snapshot: "1.5" } })]) });
-equal(result.response.status, 500);
+equal(result.response.status, 200);
+equal(result.body.overview.current.totals.chargeOutSpend, null);
+equal(result.body.overview.current.rateIssues.invalidMileageSnapshotEntryCount, 1);
+equal(result.body.overview.current.rows[1].chargeOutSpend, 200);
 const many = Array.from({ length: 2005 }, (_, index) => index % 2 ? explicit(1000 + index, STAFF, 0.25, 180) : entry(1000 + index, STAFF, 0.25, 180));
 result = await runApi({ tables: fixtureTables([...many, entry(9999, STAFF, 100, 999, { project_id: uuid(99) })]) });
 equal(result.response.status, 200);
@@ -339,7 +371,8 @@ manyTables.project_budget_allocations = Array.from({ length: 1001 }, (_, index) 
 manyTables.project_allocations = Array.from({ length: 1001 }, (_, index) => ({ id: uuid(40000 + index), project_id: P, staff_user_id: index === 1000 ? STAFF : uuid(50000 + index), hourly_rate: 125 }));
 result = await runApi({ tables: manyTables });
 equal(result.response.status, 200);
-for (const table of ["project_budget_sources", "project_budget_allocations", "project_allocations"]) equal(result.calls.filter((call) => call.table === table).length, 2);
+for (const table of ["project_budget_sources", "project_budget_allocations"]) equal(result.calls.filter((call) => call.table === table).length, 2);
+equal(result.calls.filter((call) => call.table === "project_allocations").length, 0);
 
 // Compile and render the actual JSX with an installed Next SWC compiler.
 const require = createRequire(import.meta.url);
@@ -381,6 +414,8 @@ equal(ui.requests[0].init.method, "GET"); equal(ui.requests[0].init.cache, "no-s
 ui.requests[0].respond(payload); await settle(); ui.render();
 equal(ui.nodes("table").length, 1); equal(ui.nodes("thead").length, 1); equal(ui.nodes("tfoot").length, 1); equal(ui.nodes("caption").length, 1);
 equal(ui.nodes("th").filter((node) => node.props.scope === "col").length, 8);
+equal(ui.nodes("select")[0].props.value, "lifetime", "The default includes all recorded work.");
+assert.match(ui.text(), /3 entries \(\s*4 h\) had no recorded rate and use the current confirmed project role rate/);
 for (const label of ["Senior Ecologist", "Ecologist", "Project Manager", "Mileage", "Labour and mileage", "Historical reference-only mileage", "Not configured", "Current confirmed card rates differ", "Applied effective", "$81.00/h", "$75.00/h", "$70.00/h", "$0.90/km"]) assert(ui.text().includes(label), `Rendered output includes ${label}.`);
 equal(ui.nodes("label")[0].props.htmlFor, ui.nodes("select")[0].props.id);
 equal(ui.nodes("option").length, 4);
@@ -393,7 +428,11 @@ ui.nodes("button")[0].props.onClick(); ui.render(); ui.requests[2].respond(paylo
 ui.render({ ...props, refreshKey: 1 }); equal(ui.requests.length, 4);
 ui.requests[3].respond({ ...payload, overview: build([]) }); await settle(); ui.render(); assert.match(ui.text(), /No recorded actuals/); assert(ui.text().includes("—"));
 ui = uiHarness(props); ui.requests[0].respond({ ...payload, overview: discrepant }); await settle(); ui.render(); assert.match(ui.text(), /Stored allocation summaries differ/);
-ui = uiHarness(props); ui.requests[0].respond({ ...payload, overview: build(inputs, { ratesByProject: new Map() }) }); await settle(); ui.render(); assert.match(ui.text(), /No confirmed project labour rate card/); assert.match(ui.text(), /Not confirmed/);
+ui = uiHarness(props); ui.requests[0].respond({ ...payload, overview: missingCard }); await settle(); ui.render();
+assert.match(ui.text(), /Project labour charge rates are missing, incomplete or unconfirmed/);
+assert.match(ui.text(), /3 unpriced entries/); assert.match(ui.text(), /Unavailable/); assert.match(ui.text(), /not zero/); assert.match(ui.text(), /Not confirmed/);
+ui = uiHarness(props); ui.requests[0].respond({ ...payload, overview: conflicting }); await settle(); ui.render();
+assert.match(ui.text(), /invalid or conflicting recorded role-rate snapshot/); assert.match(ui.text(), /Unavailable/);
 ui = uiHarness(props); ui.requests[0].respond({ ...payload, overview: mileageConfigured }); await settle(); ui.render(); assert.match(ui.text(), /\$2.00\/km/); assert.match(ui.text(), /\$30.75/); assert(!ui.text().includes("Historical reference-only mileage"));
 ui = uiHarness(props); ui.requests[0].respond({ ...payload, overview: unknownInternal }); await settle(); ui.render(); assert.match(ui.text(), /Labour-only pending mileage internal rate/);
 ui = uiHarness(props); ui.requests[0].fail(new Error("Fixture network failure")); await settle(); ui.render(); assert.match(ui.text(), /Fixture network failure/);
@@ -415,4 +454,4 @@ assert.match(componentSource, /focus-visible/);
 assert.match(componentSource, /overflow-x:auto/);
 assert.doesNotMatch(apiSource, /\.update\(|\.insert\(|\.delete\(|\.rpc\(/, "Read-only endpoint, no persistence.");
 
-console.log(`Role Cost Overview PASS: ${assertions} counted assertions, ${apiScenarios} mocked API scenarios plus validation assertions. Fixed 81/75/70 hourly and 0.90/km internal rates; account-policy grouping; mixed assigned/both-null unassigned counted once; trusted labour/mileage snapshots vs changed card; unchanged legacy fallback; old mileage reference-only zero charge (no retropricing), explicit zero non-billable snapshot; km/legacy kilometres; optional missing internal policy excludes mileage from totals; zero/null and weighted margins; raw sums; active/closed/other/lifetime funding; cache reconciliation; no planned Activity hours; 2,005 entries and >1,000 supporting rows paginated; staff/resource/auth denial and metadata privacy; sanitized failures and private no-store Authorization Vary. Actual SWC-rendered JSX: accessible eight-column table, loading/error/empty/refresh states, history selector, reference-mileage footnote, card differences, session/project/admin stale-response suppression and responsive local styling. No live services or writes.`);
+console.log(`Role Cost Overview PASS: ${assertions} counted assertions, ${apiScenarios} mocked API scenarios plus validation assertions. Fixed 81/75/70 hourly and 0.90/km internal rates; assigned/unassigned counted once; authoritative labour/mileage snapshots and confirmed project-role fallback for unstamped labour; missing/invalid rates explicitly unpriced; legacy mileage zero charge and explicit zero mileage snapshot; weighted margins and raw sums; active/closed/other/lifetime history, cache reconciliation, no Activity hours; 2,005 entries and >1,000 source/allocation rows paginated; authorization, privacy, sanitized failures and private no-store responses. Actual SWC-rendered JSX: lifetime default, accessible table, unpriced warnings, loading/error/empty/refresh, scope selection, stale-response suppression and responsive styling. No live services or writes.`);

@@ -21,16 +21,41 @@ import { useAuth } from "../lib/AuthProvider";
 import ProjectTrackerExport from "./ProjectTrackerExport";
 import AdminTimesheetImporter from "./AdminTimesheetImporter";
 import ProjectRoleCostOverview from "./ProjectRoleCostOverview";
-import ProjectTrackerMiniOverview from "./ProjectTrackerMiniOverview";
 import { budgetPeriodLabel, monthBudgetPeriod, serviceMonthForSource } from "../lib/projectBudgetPeriods";
 import { PROJECT_SOURCES_CHANGED } from "../lib/projectSourceSignals";
+import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories";
 
-function money(value) {
-  return new Intl.NumberFormat("en-AU", {
-    style: "currency",
-    currency: "AUD",
-    maximumFractionDigits: 0,
-  }).format(Number(value || 0));
+// Keep these presentation rules aligned with the report and exports; the
+// tracker remains usable independently of the optional export-button component.
+function financialNumber(value) {
+  if ((typeof value !== "number" && typeof value !== "string") || (typeof value === "string" && !value.trim())) return null;
+  const result = Number(value);
+  return Number.isFinite(result) ? result : null;
+}
+function money(value) { const amount = financialNumber(value); return amount == null ? "Unavailable" : new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 }).format(amount); }
+function financialSpend(financials) { return financials?.chargeOutSpendComplete === false ? null : financialNumber(financials?.chargeOutSpend); }
+function financialRemaining(financials) { return financialSpend(financials) == null ? null : financialNumber(financials?.remainingBudget); }
+const financialScopeNote = "All recorded timesheet hours and costs, including historical and unassigned work, are included once in project totals. Stored allocation amounts are reconciliation-only and excluded from project totals. Recorded charge-rate snapshots take priority; a current confirmed project role rate is used only when no labour rate was recorded.";
+function financialNotes(project) {
+  const financials = project?.financials || {};
+  const actuals = financials.timesheetActuals || {};
+  const notes = [];
+  if (financialSpend(financials) == null) {
+    const labour = financialNumber(actuals.unpricedLabourCount);
+    const mileage = financialNumber(actuals.invalidMileageCount);
+    const known = financialNumber(financials.chargeOutSpendKnown);
+    const labourText = labour == null ? "Unpriced labour count unavailable" : `${labour} unpriced labour ${labour === 1 ? "entry" : "entries"}`;
+    const mileageText = mileage == null ? "invalid mileage count unavailable" : `${mileage} ${mileage === 1 ? "entry has" : "entries have"} invalid recorded mileage rates`;
+    notes.push(`${project?.name || "Project"}: charge-out spend and remaining budget are unavailable. ${labourText}; ${mileageText}. Confirm Charge-out Rates in Project Operations for missing rates and review invalid recorded labour or mileage snapshots.${known == null ? "" : ` Known subtotal (incomplete): ${money(known)}.`}`);
+  }
+  const fallback = financialNumber(actuals.currentRateFallbackCount);
+  if (fallback > 0) {
+    const fallbackHours = financialNumber(actuals.currentRateFallbackHours);
+    notes.push(`${project?.name || "Project"}: ${fallback} ${fallback === 1 ? "entry uses" : "entries use"} the current confirmed project role rate because no labour rate was recorded${fallbackHours == null ? "" : ` (${new Intl.NumberFormat("en-AU", { maximumFractionDigits: 1 }).format(fallbackHours)} hours)`}. These are not historical rate snapshots.`);
+  }
+  if (financials.budgetBasis === "legacy_unverified") notes.push(`${project?.name || "Project"}: the project-register budget is unverified; no tracker budget sources are recorded. Confirm the budget and hours in Project Operations.`);
+  if (financials.budgetBasis === "unavailable" || financials.budgetBasis === "approved_sources_incomplete") notes.push(`${project?.name || "Project"}: approved budget or hours are unavailable or incomplete. Confirm tracker budget sources before relying on balances.`);
+  return notes;
 }
 function hours(value) {
   if (value === null || value === undefined) return "—";
@@ -42,10 +67,12 @@ function number(value) {
   );
 }
 function percent(value, total) {
-  if (!Number(total)) return 0;
+  const amount = financialNumber(value);
+  const denominator = financialNumber(total);
+  if (amount == null || denominator == null || denominator <= 0) return null;
   return Math.max(
     0,
-    Math.min(100, Math.round((Number(value || 0) / Number(total || 1)) * 100)),
+    Math.min(100, Math.round((amount / denominator) * 100)),
   );
 }
 function emptySource(project) {
@@ -109,7 +136,6 @@ export default function AdminProjectTracker({
   const [missedEntryOpen, setMissedEntryOpen] = useState(false);
   const [timesheetImportOpen, setTimesheetImportOpen] = useState(false);
   const [missedEntryStaff, setMissedEntryStaff] = useState([]);
-  const [missedEntryCategoryOptions, setMissedEntryCategoryOptions] = useState([]);
   const [missedEntryLoading, setMissedEntryLoading] = useState(false);
   const [missedEntrySaving, setMissedEntrySaving] = useState(false);
   const [missedEntryError, setMissedEntryError] = useState("");
@@ -208,7 +234,6 @@ export default function AdminProjectTracker({
       if (!res.ok) throw new Error(data.error || "Could not load eligible staff for this project.");
       setMissedEntryStaff(data.staff || []);
       setMissedEntryForm((form) => ({ ...form, staffUserId: "", sourceId: "", allocationId: "", activityCategory: "" }));
-      setMissedEntryCategoryOptions(data.categoryOptions || []);
     } catch (e) {
       setMissedEntryError(e.message || "Could not load eligible staff for this project.");
     } finally {
@@ -243,7 +268,8 @@ export default function AdminProjectTracker({
       id: entry.id,
       staffName: entry.staff_name,
       workDate: entry.work_date || "",
-      activityCategory: entry.activity_category || "",
+      activityCategory: entry.activity_category ?? "",
+      originalCategory: entry.activity_category ?? "",
       activityInformation: entry.activity_information || "",
       hours: entry.hours ?? "",
       status: entry.status || "active",
@@ -476,12 +502,6 @@ export default function AdminProjectTracker({
           {error}
         </div>
       ) : null}
-      {isAdmin ? (
-        <nav className="apt-tabs" aria-label="Project Tracker views">
-          <button type="button" className={detailView === "mini-overview" ? "selected" : ""} onClick={() => setDetailView("mini-overview")} aria-current={detailView === "mini-overview" ? "page" : undefined}><BarChart3 size={14} /> Mini project overview</button>
-          <button type="button" className={detailView !== "mini-overview" ? "selected" : ""} onClick={() => setDetailView("overview")} aria-current={detailView !== "mini-overview" ? "page" : undefined}><ClipboardList size={14} /> Project details</button>
-        </nav>
-      ) : null}
       {!financialReady ? (
         <div className="apt-notice">
           <FolderCog size={17} />
@@ -493,9 +513,7 @@ export default function AdminProjectTracker({
         </div>
       ) : null}
 
-      {isAdmin && detailView === "mini-overview" ? (
-        <ProjectTrackerMiniOverview session={session} isAdmin={isAdmin} refreshKey={roleCostRefreshVersion} onOpenProject={(id) => { setSelectedId(id); setDetailView("overview"); }} />
-      ) : !selected ? (
+      {!selected ? (
         <div className="apt-empty">
           <ClipboardList size={22} />
           <strong>No active projects are available</strong>
@@ -539,7 +557,7 @@ export default function AdminProjectTracker({
               </div>
               {projects.map((project) => {
                 const isExpanded = expandedProjectId === project.id;
-                const budgetPct = percent(project.financials.chargeOutSpend, project.financials.overallBudget);
+                const budgetPct = percent(financialSpend(project.financials), project.financials.overallBudget);
                 const hoursPct = percent(project.financials.usedHours, project.financials.budgetHours);
                 return (
                   <div key={project.id} style={{ marginBottom: 7 }}>
@@ -583,20 +601,20 @@ export default function AdminProjectTracker({
                         <div style={{ marginBottom: 8 }}>
                           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "#8a927c", marginBottom: 3 }}>
                             <span>Budget</span>
-                            <span>{budgetPct}%</span>
+                            <span>{budgetPct == null ? "Unavailable" : `${budgetPct}%`}</span>
                           </div>
-                          <div style={{ background: "#2a3a2a", borderRadius: 6, height: 6, overflow: "hidden" }}>
+                          {budgetPct != null ? <div style={{ background: "#2a3a2a", borderRadius: 6, height: 6, overflow: "hidden" }}>
                             <div style={{ width: `${budgetPct}%`, background: budgetPct >= 90 ? "#a5342a" : "#2c6a34", height: "100%" }} />
-                          </div>
+                          </div> : null}
                         </div>
                         <div style={{ marginBottom: project.healthReasons?.length ? 8 : 0 }}>
                           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "#8a927c", marginBottom: 3 }}>
                             <span>Hours</span>
-                            <span>{hoursPct}%</span>
+                            <span>{hoursPct == null ? "Unavailable" : `${hoursPct}%`}</span>
                           </div>
-                          <div style={{ background: "#2a3a2a", borderRadius: 6, height: 6, overflow: "hidden" }}>
+                          {hoursPct != null ? <div style={{ background: "#2a3a2a", borderRadius: 6, height: 6, overflow: "hidden" }}>
                             <div style={{ width: `${hoursPct}%`, background: hoursPct >= 90 ? "#a5342a" : "#2c6a34", height: "100%" }} />
-                          </div>
+                          </div> : null}
                         </div>
                         {project.healthReasons?.length ? (
                           <ul style={{ margin: 0, padding: "0 0 0 14px", fontSize: 10.5, color: "#e0b9a0", lineHeight: 1.5 }}>
@@ -649,13 +667,13 @@ export default function AdminProjectTracker({
               <div className="apt-metrics">
                 <Metric
                   label="Budget remaining"
-                  value={money((selected.financials.overallBudget || 0) - (selected.financials.chargeOutSpend || 0))}
-                  tone={(selected.financials.overallBudget || 0) - (selected.financials.chargeOutSpend || 0) < 0 ? "danger" : "moss"}
+                  value={money(financialRemaining(selected.financials))}
+                  tone={financialRemaining(selected.financials) == null ? "" : financialRemaining(selected.financials) < 0 ? "danger" : "moss"}
                 />
                 <Metric
                   label="Hours remaining"
-                  value={hours((selected.financials.budgetHours || 0) - (selected.financials.usedHours || 0))}
-                  tone={(selected.financials.budgetHours || 0) - (selected.financials.usedHours || 0) < 0 ? "danger" : "moss"}
+                  value={hours(selected.financials.remainingHours)}
+                  tone={selected.financials.remainingHours == null ? "" : selected.financials.remainingHours < 0 ? "danger" : "moss"}
                 />
                 <Metric
                   label="Overall completion"
@@ -675,9 +693,15 @@ export default function AdminProjectTracker({
                 />
               ) : null}
 
-              {["overview", "budget"].includes(detailView) && (selected.financials.historicalUsedHours > 0 || selected.financials.historicalChargeOutSpend > 0) ? (
+              {financialNotes(selected).map((note, index) => (
+                <p key={index} role="note" style={{ margin: "0 0 14px", fontSize: 12.5, color: "#f0c897", lineHeight: 1.5 }}>{note}</p>
+              ))}
+              {["overview", "budget", "timesheets"].includes(detailView) ? (
+                <p role="note" style={{ margin: "0 0 14px", fontSize: 12.5, color: "#cfe0c8", lineHeight: 1.5 }}>{financialScopeNote}</p>
+              ) : null}
+              {["overview", "budget"].includes(detailView) && (selected.financials.historicalActuals?.count > 0 || selected.financials.historicalUsedHours > 0) ? (
                 <p role="note" style={{ margin: "0 0 14px", fontSize: 12.5, color: "#cfe0c8", lineHeight: 1.5 }}>
-                  <strong>Historical work retained:</strong> {hours(selected.financials.historicalUsedHours)} and {money(selected.financials.historicalChargeOutSpend)} quote-rate spend on closed/non-current sources or allocations. Excluded from current accepted-scope budgets, spend and profit calculations. Recorded lifetime totals: {hours(selected.financials.lifetimeUsedHours)} and {money(selected.financials.lifetimeChargeOutSpend)}. Full entry history remains available in Timesheet Entries.
+                  <strong>Historical work included:</strong> {hours(selected.financials.historicalUsedHours)} and {money(selected.financials.historicalChargeOutSpend)} quote-rate spend on closed/non-current sources or allocations. This is a subset of project actuals, included once in spend, hours and profit calculations; it does not add to the approved budget. Full entry history remains available in Timesheet Entries.
                 </p>
               ) : null}
 
@@ -705,15 +729,15 @@ export default function AdminProjectTracker({
                   />
                   <Metric
                     label="Quote-rate spend"
-                    value={money(selected.financials.chargeOutSpend)}
-                    tone="moss"
+                    value={money(financialSpend(selected.financials))}
+                    tone={financialSpend(selected.financials) == null ? "" : "moss"}
                   />
                   <Metric
                     label="Internal spend (role & mileage)"
                     value={money(selected.financials.internalCost)}
                   />
                   <Metric
-                    label="Estimated profit"
+                    label="Estimated profit (budget less internal spend)"
                     value={money(selected.financials.estimatedProfit)}
                     tone={
                       selected.financials.estimatedProfit < 0 ? "danger" : "moss"
@@ -732,31 +756,29 @@ export default function AdminProjectTracker({
               ) : null}
 
               {detailView === "overview" ? (() => {
-                const budgetTotal = selected.financials.overallBudget || 0;
-                const budgetUsed = selected.financials.chargeOutSpend || 0;
-                const budgetPct = budgetTotal > 0 ? Math.min(100, Math.round((budgetUsed / budgetTotal) * 100)) : 0;
-                const hoursTotal = selected.financials.budgetHours || 0;
-                const hoursUsed = selected.financials.usedHours || 0;
-                const hoursPct = hoursTotal > 0 ? Math.min(100, Math.round((hoursUsed / hoursTotal) * 100)) : 0;
+                const budgetUsed = financialSpend(selected.financials);
+                const budgetPct = percent(budgetUsed, selected.financials.overallBudget);
+                const hoursUsed = financialNumber(selected.financials.usedHours);
+                const hoursPct = percent(hoursUsed, selected.financials.budgetHours);
                 return (
                   <div className="apt-card" style={{ marginBottom: 18 }}>
                     <div style={{ marginBottom: 12 }}>
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "#8a927c", marginBottom: 4 }}>
                         <span>Budget — {money(budgetUsed)} used</span>
-                        <span>{money(budgetTotal - budgetUsed)} remaining</span>
+                        <span>{money(financialRemaining(selected.financials))} remaining</span>
                       </div>
-                      <div style={{ background: "#2a3a2a", borderRadius: 6, height: 10, overflow: "hidden" }}>
+                      {budgetPct != null ? <div style={{ background: "#2a3a2a", borderRadius: 6, height: 10, overflow: "hidden" }}>
                         <div style={{ width: `${budgetPct}%`, background: budgetPct >= 90 ? "#a5342a" : "#2c6a34", height: "100%" }} />
-                      </div>
+                      </div> : null}
                     </div>
                     <div>
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "#8a927c", marginBottom: 4 }}>
-                        <span>Hours — {number(hoursUsed)} used</span>
-                        <span>{number(hoursTotal - hoursUsed)} remaining</span>
+                        <span>Hours — {hoursUsed == null ? "Unavailable" : number(hoursUsed)} used</span>
+                        <span>{selected.financials.remainingHours == null ? "Unavailable" : number(selected.financials.remainingHours)} remaining</span>
                       </div>
-                      <div style={{ background: "#2a3a2a", borderRadius: 6, height: 10, overflow: "hidden" }}>
+                      {hoursPct != null ? <div style={{ background: "#2a3a2a", borderRadius: 6, height: 10, overflow: "hidden" }}>
                         <div style={{ width: `${hoursPct}%`, background: hoursPct >= 90 ? "#a5342a" : "#2c6a34", height: "100%" }} />
-                      </div>
+                      </div> : null}
                     </div>
                     <div style={{ marginTop: 12 }}>
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "#8a927c", marginBottom: 4 }}>
@@ -773,7 +795,7 @@ export default function AdminProjectTracker({
 
               {["overview", "budget", "timesheets"].includes(detailView) ? (
                 <p role="note" style={{ margin: "0 0 14px", fontSize: 12.5, color: "#cfe0c8", lineHeight: 1.5 }}>
-                  <strong>No budget assignment:</strong> {selected.financials.unassigned?.count || 0} entries · {hours(selected.financials.unassigned?.hours || 0)} · {money(selected.financials.unassigned?.chargeOutSpend || 0)} charge-out spend · {money(selected.financials.unassigned?.internalCost || 0)} internal spend. Included once in overall and lifetime actuals; individual allocation balances are unchanged.
+                  <strong>No budget assignment:</strong> {selected.financials.unassigned?.count ?? 0} entries · {hours(selected.financials.unassigned?.hours)} · {money(selected.financials.unassigned?.chargeOutSpend)} charge-out spend · {money(selected.financials.unassigned?.internalCost)} internal spend. Included once in project actuals; individual allocation balances are unchanged.
                 </p>
               ) : null}
 
@@ -799,15 +821,16 @@ export default function AdminProjectTracker({
                       <Plus size={14} /> New allocation
                     </button>
                   </div>
+                  <p role="note">Allocation spend, consumed hours and status are cached reconciliation figures and may be manual or stale; they are not added to project actuals.</p>
                   {selected.sources.length ? (
                     <div className="apt-allocation-table">
                       <div className="apt-row apt-table-head">
                         <span>Allocation</span>
                         <span>Approved</span>
-                        <span>Spend</span>
+                        <span>Cached spend</span>
                         <span>Hours</span>
-                        <span>Consumed</span>
-                        <span>Status</span>
+                        <span>Cached consumed</span>
+                        <span>Cached status</span>
                         <span />
                       </div>
                       {selected.sources.map((source) => (
@@ -875,24 +898,10 @@ export default function AdminProjectTracker({
                                   {number(allocation.allocation_hours)} h
                                 </span>
                                 <span>
-                                  <i>
-                                    <b
-                                      style={{
-                                        width: `${Math.max(percent(allocation.hours_consumed, allocation.allocation_hours), percent(allocation.charge_out_spend, allocation.allocation_value))}%`,
-                                      }}
-                                    />
-                                  </i>
-                                  {Math.max(
-                                    percent(
-                                      allocation.hours_consumed,
-                                      allocation.allocation_hours,
-                                    ),
-                                    percent(
-                                      allocation.charge_out_spend,
-                                      allocation.allocation_value,
-                                    ),
-                                  )}
-                                  %
+                                  {financialSpend(selected.financials) == null || percent(allocation.hours_consumed, allocation.allocation_hours) == null || percent(allocation.charge_out_spend, allocation.allocation_value) == null ? "Unavailable" : <>
+                                    <i><b style={{ width: `${Math.max(percent(allocation.hours_consumed, allocation.allocation_hours), percent(allocation.charge_out_spend, allocation.allocation_value))}%` }} /></i>
+                                    {Math.max(percent(allocation.hours_consumed, allocation.allocation_hours), percent(allocation.charge_out_spend, allocation.allocation_value))}%
+                                  </>}
                                 </span>
                                 <span>
                                   <em
@@ -1111,7 +1120,7 @@ export default function AdminProjectTracker({
                                   <input type="date" value={missedEntryForm.workDate} onChange={(e) => setMissedEntryForm((f) => ({ ...f, workDate: e.target.value }))} />
                                   <select value={missedEntryForm.activityCategory} onChange={(e) => setMissedEntryForm((f) => ({ ...f, activityCategory: e.target.value }))}>
                                     <option value="">Activity category…</option>
-                                    {missedEntryCategoryOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+                                    {STANDARD_WORK_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                                   </select>
                                   <input type="number" min="0" step="0.25" placeholder="Hours" value={missedEntryForm.hours} onChange={(e) => setMissedEntryForm((f) => ({ ...f, hours: e.target.value }))} />
                                 </div>
@@ -1149,7 +1158,10 @@ export default function AdminProjectTracker({
                             {allEntries.find((entry) => entry.id === entryEditor.id)?.custom_data?.budget_assignment === "unassigned" ? <p className="apt-entry-editor__help">No budget assignment. Correction retains the original assignment and historical charge snapshot.</p> : null}
                             <div className="apt-entry-editor__grid">
                               <label>Work date<input type="date" value={entryEditor.workDate} onChange={(event) => setEntryEditor((current) => ({ ...current, workDate: event.target.value }))} /></label>
-                              <label>Activity category<input value={entryEditor.activityCategory} onChange={(event) => setEntryEditor((current) => ({ ...current, activityCategory: event.target.value }))} /></label>
+                              <label>Activity category<select value={entryEditor.activityCategory} onChange={(event) => setEntryEditor((current) => ({ ...current, activityCategory: event.target.value }))}>
+                                {!STANDARD_WORK_CATEGORIES.includes(entryEditor.originalCategory) ? <option value={entryEditor.originalCategory}>{entryEditor.originalCategory || "Uncategorised"} (original)</option> : null}
+                                {STANDARD_WORK_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
+                              </select></label>
                               <label>Hours<input type="number" min="0" max="24" step="0.25" value={entryEditor.hours} onChange={(event) => setEntryEditor((current) => ({ ...current, hours: event.target.value }))} /></label>
                               <label>Status<select value={entryEditor.status} onChange={(event) => setEntryEditor((current) => ({ ...current, status: event.target.value }))}>
                                 <option value="not_commenced">Not commenced</option><option value="active">Active</option><option value="need_info">Information required</option><option value="paused_other">Paused</option><option value="qa_review">QA review</option><option value="completed">Completed</option>
@@ -1159,7 +1171,7 @@ export default function AdminProjectTracker({
                               <label className="apt-entry-editor__wide">Correction note <span className="apt-entry-editor__requirement">Optional — recorded in the audit trail if supplied</span><textarea rows={2} value={entryEditor.correctionReason} aria-describedby="tracker-correction-reason-help" placeholder="Optional context for this correction." onChange={(event) => setEntryEditor((current) => ({ ...current, correctionReason: event.target.value }))} /></label>
                             </div>
                             <p id="tracker-correction-reason-help" className="apt-entry-editor__help">The original entry and the correction are retained in the audit trail. If no note is added, the system records that this was an administrator correction.</p>
-                            <button type="button" className="aps-primary" disabled={Boolean(entryMutationBusy) || !entryEditor.workDate || !entryEditor.activityCategory.trim() || !entryEditor.activityInformation.trim() || entryEditor.hours === ""} onClick={saveEntryEdit}>
+                            <button type="button" className="aps-primary" disabled={Boolean(entryMutationBusy) || !entryEditor.workDate || (entryEditor.activityCategory !== entryEditor.originalCategory && !STANDARD_WORK_CATEGORIES.includes(entryEditor.activityCategory)) || !entryEditor.activityInformation.trim() || entryEditor.hours === ""} onClick={saveEntryEdit}>
                               <CheckCircle2 size={14} /> {entryMutationBusy ? "Saving correction…" : "Save corrected entry"}
                             </button>
                           </div>
@@ -1612,7 +1624,7 @@ function AllocationEditor({
             />
           </label>
           <label>
-            Hours consumed
+            Cached hours consumed (reconciliation only)
             <input
               inputMode="decimal"
               value={allocation.hoursConsumed}
@@ -1620,19 +1632,19 @@ function AllocationEditor({
             />
           </label>
           <label>
-            Quote-rate spend (calculated from tracker entries)
+            Cached quote-rate spend (reconciliation only)
             <input
               inputMode="decimal"
-              value={allocation.chargeOutSpend}
+              value={allocation.chargeOutSpend ?? ""}
               readOnly
               aria-readonly="true"
             />
           </label>
           <label>
-            Internal spend (recorded role hours & mileage)
+            Allocation internal spend (reconciliation only)
             <input
               inputMode="decimal"
-              value={allocation.internalCost}
+              value={allocation.internalCost ?? ""}
               readOnly
               aria-readonly="true"
             />

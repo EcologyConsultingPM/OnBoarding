@@ -3,20 +3,14 @@ import { requirePortalResource } from "../../../../lib/portalVisibility";
 import { createHash, randomUUID } from "node:crypto";
 import { loadTrackerChargeRates, trackerChargeRole } from "../../../../lib/projectTrackerChargeRates";
 import { reconcileTimesheetRows, timesheetWeekEnd, timesheetWeekStart } from "../../../../lib/projectTimesheetReconciliation";
-import {
-  allocationMatchesCategory,
-  budgetSourceMatchesDate,
-  hasBudgetPeriod,
-  validBudgetDate,
-} from "../../../../lib/projectBudgetPeriods";
+import { validBudgetDate } from "../../../../lib/projectBudgetPeriods";
 import {
   inferTimesheetColumnMap,
   normaliseImportNumber,
   normaliseImportText,
   normaliseWorkDate,
   resolveTimesheetImportCategory,
-  timesheetImportCategoryOptions,
-  TIMESHEET_IMPORT_CANONICAL_CATEGORIES,
+  timesheetImportStandardOptions,
   timesheetDuplicateKey,
 } from "../../../../lib/projectTimesheetImport";
 import * as XLSX from "xlsx";
@@ -107,37 +101,13 @@ async function loadImportContext(admin) {
   const ids = projects.map((project) => project.id);
   if (!ids.length) return { projects: [], staff: [], projectOptions: [], staffOptions: [], rateByProject: new Map() };
 
-  const [sourcesResult, allocationsResult, templatesResult, usersResult] = await Promise.all([
-    admin.from("project_budget_sources")
-      .select("id, project_id, source_code, source_name, source_type, approval_status, approved_value, approved_hours, service_period_start, service_period_end")
-      .in("project_id", ids),
-    admin.from("project_budget_allocations")
-      .select("id, project_id, budget_source_id, allocation_code, allocation_name, allocation_hours, allocation_value, status, staff_visible")
-      .in("project_id", ids),
-    admin.from("project_tracker_templates")
-      .select("project_id, category_options, column_definitions, locked")
-      .in("project_id", ids),
-    admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
-  ]);
-  const failed = [sourcesResult, allocationsResult, templatesResult].find((result) => result.error);
-  if (failed?.error) {
-    if (tableUnavailable(failed.error)) throw new Error("Project Tracker budget sources and allocations are not ready for import. Configure the active project tracker first.");
-    throw new Error(failed.error.message);
-  }
+  const usersResult = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
   if (usersResult.error) throw new Error(usersResult.error.message);
 
   const [projectNumbers, rateByProject] = await Promise.all([readProjectNumbers(admin, ids), loadTrackerChargeRates(admin, ids)]);
-  const sourcesByProject = new Map(ids.map((id) => [id, []]));
-  for (const source of sourcesResult.data || []) if (sourcesByProject.has(source.project_id)) sourcesByProject.get(source.project_id).push(source);
-  const allocationsByProject = new Map(ids.map((id) => [id, []]));
-  for (const allocation of allocationsResult.data || []) if (allocationsByProject.has(allocation.project_id)) allocationsByProject.get(allocation.project_id).push(allocation);
-  const templateByProject = new Map((templatesResult.data || []).map((template) => [template.project_id, template]));
   const projectsWithContext = projects.map((project) => ({
     ...project,
     projectNumbers: projectNumbers.get(project.id) || [],
-    sources: sourcesByProject.get(project.id) || [],
-    allocations: allocationsByProject.get(project.id) || [],
-    template: templateByProject.get(project.id) || { category_options: [], column_definitions: [] },
   }));
   const staff = (usersResult.data?.users || []).filter((user) => {
     if (user.deleted_at) return false;
@@ -154,7 +124,7 @@ async function loadImportContext(admin) {
       name: project.name,
       clientName: project.client_name || "",
       projectNumbers: project.projectNumbers,
-      categoryOptions: projectConfiguredCategories(project),
+      categoryOptions: timesheetImportStandardOptions(),
     })),
     staffOptions: staff,
   };
@@ -213,38 +183,21 @@ function staffMatches(row, context) {
   return context.staff.filter((person) => normaliseImportText(person.name) === query || normaliseImportText(person.email) === query);
 }
 
-// The project's own categories (template + active visible allocations): the list shown to the admin.
-function projectConfiguredCategories(project) {
-  return [...new Set([
-    ...(Array.isArray(project?.template?.category_options) ? project.template.category_options : []),
-    ...(project?.allocations || []).filter((allocation) => allocation.status === "active" && allocation.staff_visible).map((allocation) => allocation.allocation_name),
-  ].filter(Boolean))];
-}
-
-// Matching also accepts the approved Task-mapping targets.
-function projectCategories(project) {
-  return timesheetImportCategoryOptions(projectConfiguredCategories(project));
-}
-
-function findBudgetAllocations(project, workDate, category) {
-  const sources = (project.sources || []).filter((source) =>
-    source.approval_status === "approved" && ["original", "variation"].includes(source.source_type),
-  );
-  const hasMonthlySources = sources.some(hasBudgetPeriod);
-  const dateSources = sources.filter((source) => budgetSourceMatchesDate(source, workDate) && (!hasMonthlySources || hasBudgetPeriod(source)));
-  const choices = dateSources.flatMap((source) => (project.allocations || [])
-    .filter((allocation) => allocation.budget_source_id === source.id && allocation.status === "active" && allocation.staff_visible)
-    .map((allocation) => ({ source, allocation })));
-  const matched = choices.filter(({ allocation }) => allocationMatchesCategory(allocation, category));
-  if (matched.length) return matched;
-  const approvedTarget = TIMESHEET_IMPORT_CANONICAL_CATEGORIES.some((target) => normaliseImportText(target) === normaliseImportText(category));
-  // Preserve legacy single-allocation behavior, but never charge a canonical target to another category.
-  if (!approvedTarget && !hasMonthlySources && choices.length === 1) return choices;
-  return [];
-}
-
 function issue(code, message) {
   return { code, message };
+}
+
+// Check the original payload before normalisation or any import data reads.
+// Old clients must not be allowed to attach budgets, even to skipped rows or
+// rows that also say "unassigned". Missing/blank fields mean no assignment.
+function unassignedRowsError(inputRows) {
+  if (!Array.isArray(inputRows)) return "";
+  const index = inputRows.findIndex((input) => {
+    const row = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+    const mode = cleanText(row.budgetAssignment, 40);
+    return (mode !== "" && mode !== "unassigned") || cleanText(row.budgetSourceId, 100) !== "" || cleanText(row.budgetAllocationId, 100) !== "";
+  });
+  return index < 0 ? "" : `Row ${index + 1}: Timesheet imports must be unassigned. Remove any budget source/allocation IDs, set budgetAssignment to unassigned, and refresh the importer before retrying.`;
 }
 
 function normaliseRow(input, index) {
@@ -253,7 +206,6 @@ function normaliseRow(input, index) {
   const kmValue = normaliseImportNumber(row.km, { allowBlank: true, maximum: 100000 });
   const expensesInput = cleanText(row.expenses, 100).replace(/^(?:AUD\s*)?\$\s*/i, "");
   const expensesValue = normaliseImportNumber(expensesInput, { allowBlank: true, maximum: 1000000 });
-  const budgetAssignment = cleanText(row.budgetAssignment, 40);
   return {
     sourceRow: Number.isInteger(Number(row.sourceRow)) && Number(row.sourceRow) > 0 ? Number(row.sourceRow) : index + 1,
     workDate: normaliseDateValue(row.workDate),
@@ -263,10 +215,9 @@ function normaliseRow(input, index) {
     projectName: cleanText(row.projectName, 200),
     projectNumber: cleanText(row.projectNumber, 80),
     projectId: validId(row.projectId) ? row.projectId : "",
-    budgetAssignment,
-    // Preserve invalid/stale choices for validation instead of silently turning them into defaults.
-    budgetSourceId: budgetAssignment === "unassigned" ? null : cleanText(row.budgetSourceId, 100),
-    budgetAllocationId: budgetAssignment === "unassigned" ? null : cleanText(row.budgetAllocationId, 100),
+    budgetAssignment: "unassigned",
+    budgetSourceId: null,
+    budgetAllocationId: null,
     hours: Number.isFinite(hoursValue) ? Math.round(hoursValue * 100) / 100 : null,
     expenses: expensesValue === null || Number.isFinite(expensesValue) ? expensesValue : cleanText(row.expenses, 100),
     invalidExpenses: !(expensesValue === null || Number.isFinite(expensesValue)),
@@ -320,6 +271,8 @@ async function findExistingDuplicates(admin, rows) {
 async function buildPreview(admin, inputRows, { forImport = false } = {}) {
   if (!Array.isArray(inputRows) || !inputRows.length) throw new Error("Map at least one timesheet row before previewing.");
   if (inputRows.length > MAX_IMPORT_ROWS) throw new Error(`Upload no more than ${MAX_IMPORT_ROWS} timesheet rows at a time.`);
+  const assignmentError = unassignedRowsError(inputRows);
+  if (assignmentError) throw new Error(assignmentError);
   const context = await loadImportContext(admin);
   const rows = inputRows.map((input, index) => {
     const row = normaliseRow(input, index);
@@ -332,8 +285,6 @@ async function buildPreview(admin, inputRows, { forImport = false } = {}) {
     if (row.invalidExpenses) issues.push(issue("invalid_expenses", "Expenses must be a non-negative amount, or left blank. They are retained for reference, not charged."));
     if (!row.activityCategory) issues.push(issue("missing_category", "Activity category is required."));
     if (!row.projectName && !row.projectNumber && !row.projectId) issues.push(issue("missing_project", "Provide a project name or project number."));
-    if (!["", "assigned", "unassigned"].includes(row.budgetAssignment)) issues.push(issue("invalid_budget_assignment", "Choose a valid budget allocation or explicitly choose No budget assignment."));
-
     const projectResult = projectMatches(row, context);
     let project = projectResult.matches.length === 1 ? projectResult.matches[0] : null;
     if (projectResult.conflict) issues.push(issue("project_conflict", "The supplied project name and number point to different projects."));
@@ -348,40 +299,21 @@ async function buildPreview(admin, inputRows, { forImport = false } = {}) {
 
     let resolvedCategory = row.activityCategory;
     let categoryResolved = false;
-    let allocationChoice = null;
     row.allocationOptions = [];
-    if (project && row.activityCategory) {
-      const categories = projectCategories(project);
-      const exactCategory = resolveTimesheetImportCategory(row.activityCategory, categories);
+    if (row.activityCategory) {
+      const exactCategory = resolveTimesheetImportCategory(row.activityCategory);
       if (exactCategory) {
         resolvedCategory = exactCategory;
         categoryResolved = true;
       }
-      else issues.push(issue("unmatched_category", "This category is not configured for the selected project; map it to a project category."));
-      if (exactCategory && row.workDate && validBudgetDate(row.workDate)) {
-        const choices = findBudgetAllocations(project, row.workDate, resolvedCategory);
-        row.allocationOptions = choices.map(({ source, allocation }) => ({ id: allocation.id, sourceId: source.id, label: `${source.source_name} · ${allocation.allocation_name}${source.service_period_start ? ` · ${source.service_period_start} to ${source.service_period_end}` : ""}` }));
-        if (["", "assigned"].includes(row.budgetAssignment)) {
-          allocationChoice = row.budgetAllocationId ? choices.find(({ allocation }) => allocation.id === row.budgetAllocationId) : !row.budgetSourceId && row.budgetAssignment === "" && choices.length === 1 ? choices[0] : null;
-          if (row.budgetSourceId && allocationChoice?.source.id !== row.budgetSourceId) allocationChoice = null;
-          if (!allocationChoice) {
-            if (row.budgetAllocationId || row.budgetSourceId) issues.push(issue("invalid_budget_allocation", "The selected source/allocation is invalid or no longer eligible for this project, date and category. Choose a valid allocation or explicitly choose No budget assignment."));
-            else issues.push(issue(choices.length > 1 ? "ambiguous_budget_allocation" : "no_budget_allocation", choices.length > 1 ? "More than one approved budget allocation matches; choose an allocation or explicitly choose No budget assignment." : "No approved, active allocation is selected for this project, work date and category. Choose a valid allocation or explicitly choose No budget assignment."));
-          }
-        }
-      }
-    }
-    if (allocationChoice) {
-      row.budgetAssignment = "assigned";
-      row.budgetSourceId = allocationChoice.source.id;
-      row.budgetAllocationId = allocationChoice.allocation.id;
+      else issues.push(issue("unmatched_category", "This category is not in the standard list; choose a standard category. The original value is retained for review."));
     }
     row.activityCategory = resolvedCategory;
     row.duplicateIdentityResolved = Boolean(project && staffPerson && categoryResolved && row.workDate && validBudgetDate(row.workDate)
       && !row.invalidHours && row.hours !== null && row.hours > 0);
     row.projectLabel = project?.name || row.projectName || row.projectNumber || "Unmatched project";
     row.staffLabel = staffPerson?.name || row.staffName || "Unmatched staff";
-    row.categoryOptions = project ? projectConfiguredCategories(project) : [];
+    row.categoryOptions = timesheetImportStandardOptions();
     row.chargeRole = staffPerson ? trackerChargeRole(staffPerson.id) : "";
     const projectRates = project ? context.rateByProject.get(project.id) : null;
     row.chargeRate = projectRates?.get(row.chargeRole) ?? null;
@@ -483,6 +415,8 @@ async function handleUpload(request) {
 }
 
 async function handleImport(access, body) {
+  const assignmentError = unassignedRowsError(body.rows);
+  if (assignmentError) return jsonError(assignmentError);
   const fileName = safeFileName(body.fileName);
   const preview = await buildPreview(access.admin, body.rows, { forImport: true });
   const blocked = preview.rows.filter((row) => !row.isImportable && !row.isSkipped);
@@ -566,6 +500,8 @@ async function handleImportRequest(request) {
     if ((request.headers.get("content-type") || "").includes("multipart/form-data")) return await handleUpload(request);
     const body = await request.json();
     if (body?.action === "preview") {
+      const assignmentError = unassignedRowsError(body.rows);
+      if (assignmentError) return jsonError(assignmentError);
       const preview = await buildPreview(access.admin, body.rows);
       return Response.json(preview, { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
     }

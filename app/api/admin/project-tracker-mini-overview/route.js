@@ -1,6 +1,7 @@
 import { requireSession, serverError } from "../../../../lib/serverAuth";
 import { requirePortalResource } from "../../../../lib/portalVisibility";
 import { buildProjectMiniOverview } from "../../../../lib/projectTrackerMiniOverview";
+import { loadCurrentTrackerRoleRates } from "../../../../lib/projectTrackerAllTimesheetTotals";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,11 +25,19 @@ function json(body, status = 200) {
 
 async function pages(query) {
   const rows = [];
-  for (let offset = 0; ; offset += PAGE_SIZE) {
-    const result = await query().order("id", { ascending: true }).range(offset, offset + PAGE_SIZE - 1);
-    if (result.error || !Array.isArray(result.data)) return { data: [], available: false };
-    rows.push(...result.data);
-    if (result.data.length < PAGE_SIZE) return { data: rows, available: true };
+  const seen = new Set();
+  let expected = null;
+  for (;;) {
+    const { data, error, count } = await query().order("id", { ascending: true }).range(rows.length, rows.length + PAGE_SIZE - 1);
+    if (error || !Array.isArray(data) || !Number.isSafeInteger(count) || count < 0 ||
+        (expected !== null && count !== expected) || (!data.length && rows.length < count) || rows.length + data.length > count) return { data: [], available: false };
+    expected = count;
+    for (const row of data) {
+      if (row.id == null || seen.has(row.id)) return { data: [], available: false };
+      seen.add(row.id);
+    }
+    rows.push(...data);
+    if (rows.length === count) return { data: rows, available: true };
   }
 }
 
@@ -37,7 +46,7 @@ async function projectRows(admin, table, columns, ids, activeOnly = false) {
   for (let start = 0; start < ids.length; start += BATCH_SIZE) {
     const batch = ids.slice(start, start + BATCH_SIZE);
     const result = await pages(() => {
-      let query = admin.from(table).select(columns).in("project_id", batch);
+      let query = admin.from(table).select(columns, { count: "exact" }).in("project_id", batch);
       if (activeOnly) query = query.eq("is_active", true);
       return query;
     });
@@ -52,26 +61,27 @@ export async function GET(request) {
     const access = await requireSession(request);
     if (access.error) return privateResponse(access.error);
     if (access.isAdmin !== true) return json({ error: "Administrator access is required." }, 403);
-    const denied = await requirePortalResource(access, "admin.projects.tracker");
+    const portfolioView = new URL(request.url).searchParams.get("view") === "portfolio";
+    const denied = await requirePortalResource(access, portfolioView ? "admin.projects.portfolio" : "admin.projects.tracker");
     if (denied) return privateResponse(denied);
 
     // Match the tracker portfolio: non-deleted active projects only.
     const projects = await pages(() => access.admin.from("projects")
-      .select("id, name, client_name, default_hourly_rate")
+      .select("id, name, client_name", { count: "exact" })
       .is("deleted_at", null).eq("status", "active"));
     if (!projects.available) return json({ error: "Could not load active projects." }, 503);
     const ids = projects.data.map((project) => project.id);
-    const [activities, sources, allocations, entries, staffAllocations] = await Promise.all([
+    const [activities, entries] = await Promise.all([
       projectRows(access.admin, "project_activities", "id, project_id, title, status, sort_order, created_at", ids, true),
-      projectRows(access.admin, "project_budget_sources", "id, project_id, source_type, approval_status", ids),
-      projectRows(access.admin, "project_budget_allocations", "id, project_id, budget_source_id, status, charge_out_spend", ids),
       projectRows(access.admin, "project_tracker_entries", "id, project_id, staff_user_id, budget_source_id, budget_allocation_id, hours, custom_data", ids),
-      projectRows(access.admin, "project_allocations", "id, project_id, staff_user_id, hourly_rate", ids),
     ]);
+    const rateProjectIds = entries.available ? entries.data
+      .filter((entry) => Number(entry.hours) > 0 && entry.custom_data?.charge_rate_stamped !== true)
+      .map((entry) => entry.project_id) : [];
+    const ratesByProject = await loadCurrentTrackerRoleRates(access.admin, rateProjectIds);
     const overview = buildProjectMiniOverview({
-      projects: projects.data, activities: activities.data, sources: sources.data,
-      allocations: allocations.data, entries: entries.data, staffAllocations: staffAllocations.data,
-      availability: { activities: activities.available, sources: sources.available, allocations: allocations.available, entries: entries.available, staffAllocations: staffAllocations.available },
+      projects: projects.data, activities: activities.data, entries: entries.data, ratesByProject,
+      availability: { activities: activities.available, entries: entries.available },
     });
     return json({ projects: overview });
   } catch (error) {

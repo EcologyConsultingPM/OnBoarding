@@ -16,6 +16,8 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
+import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories";
+import { staffAllocationMatchesCategory, staffBudgetEntryPeriodError, budgetSourceMatchesDate, hasBudgetPeriod, selectStaffBudgetForDate, staffMissingBudgetMessage } from "../lib/projectBudgetPeriods";
 
 const STATUS = {
   not_commenced: { label: "Not commenced", tone: "not-commenced" },
@@ -68,21 +70,35 @@ function clearFormDraft() {
 }
 
 function blankForm(project) {
-  const source = project?.sources?.[0];
-  const allocation = source?.allocations?.[0];
-  return {
+  return selectStaffBudgetForDate(project, {
     id: null, // set when editing an existing pending row
     projectId: project?.id || "",
     activityId: "",
-    sourceId: source?.id || "",
-    allocationId: allocation?.id || "",
+    sourceId: "",
+    allocationId: "",
     workDate: localToday(),
-    category: project?.template?.category_options?.[0] || "",
+    category: "",
     information: "",
     hours: "",
     status: "not_commenced",
     notableIssues: "",
     customData: {},
+  });
+}
+
+// The draft write API returns database column names; the GET endpoint projects
+// those names for the table. Keep the same projection immediately after saving.
+function savedDraftRow(row, project) {
+  const source = project?.sources?.find((item) => item.id === row.budget_source_id);
+  const allocation = source?.allocations?.find((item) => item.id === row.budget_allocation_id);
+  return {
+    id: row.id, projectId: row.project_id, projectName: project?.name || "Project no longer available",
+    sourceId: row.budget_source_id, allocationId: row.budget_allocation_id,
+    allocationLabel: allocation ? `${allocation.allocation_code} · ${allocation.allocation_name}` : "",
+    activityId: row.activity_id, workDate: row.work_date, category: row.activity_category,
+    information: row.activity_information, hours: row.hours, status: row.status,
+    notableIssues: row.notable_issues || "", customData: row.custom_data || {},
+    errorMessage: row.error_message, createdAt: row.created_at,
   };
 }
 
@@ -112,6 +128,12 @@ export default function StaffDailyTimesheet({ embedded = false }) {
 
   const selected = useMemo(() => projects.find((project) => project.id === form.projectId) || null, [projects, form.projectId]);
   const selectedSource = useMemo(() => selected?.sources?.find((source) => source.id === form.sourceId) || null, [selected, form.sourceId]);
+  const selectedAllocation = selectedSource?.allocations?.find((allocation) => allocation.id === form.allocationId);
+  const originalDraft = form.id ? pending.find((row) => row.id === form.id) : null;
+  const originalCategory = originalDraft?.category || (!form.id && form.category && !STANDARD_WORK_CATEGORIES.includes(form.category) ? form.category : "");
+  const selectionError = !selected ? "" : !selectedSource || !selectedAllocation
+    ? staffMissingBudgetMessage(selected, form.workDate, selectedSource, form.category)
+    : staffBudgetEntryPeriodError(selectedSource, form.workDate, selectedAllocation, form.category);
   const projectActivities = useMemo(() => assignedActivities.filter((activity) => activity.projectId === form.projectId), [assignedActivities, form.projectId]);
 
   const load = useCallback(async () => {
@@ -158,11 +180,10 @@ export default function StaffDailyTimesheet({ embedded = false }) {
 
   const setProject = (projectId) => {
     const project = projects.find((item) => item.id === projectId);
-    setForm((current) => ({ ...blankForm(project), id: current.id, workDate: current.workDate }));
+    setForm((current) => selectStaffBudgetForDate(project, { ...blankForm(project), id: current.id, workDate: current.workDate }));
   };
   const setSource = (sourceId) => {
-    const source = selected?.sources?.find((item) => item.id === sourceId);
-    setForm((current) => ({ ...current, sourceId, allocationId: source?.allocations?.[0]?.id || "" }));
+    setForm((current) => selectStaffBudgetForDate(selected, { ...current, sourceId, allocationId: "" }, { preferredSourceId: sourceId }));
   };
   const setField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
 
@@ -209,6 +230,10 @@ export default function StaffDailyTimesheet({ embedded = false }) {
       setError("Choose a work date.");
       return;
     }
+    if (!form.id && form.category && !STANDARD_WORK_CATEGORIES.includes(form.category)) {
+      setError("Choose a standard activity category for this restored draft before adding it.");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -230,11 +255,12 @@ export default function StaffDailyTimesheet({ embedded = false }) {
         : await fetch("/api/staff-timesheet-drafts", { method: "POST", headers: headers(), body: JSON.stringify(payload) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Could not save the entry.");
+      const savedRow = savedDraftRow(body.draft, selected);
       if (form.id) {
-        setPending((current) => current.map((row) => (row.id === form.id ? body.draft : row)));
+        setPending((current) => current.map((row) => (row.id === form.id ? savedRow : row)));
         setMessage("Entry updated on today's sheet.");
       } else {
-        setPending((current) => [...current, body.draft]);
+        setPending((current) => [...current, savedRow]);
         setMessage("Added to today's sheet.");
       }
       resetForm();
@@ -316,7 +342,7 @@ export default function StaffDailyTimesheet({ embedded = false }) {
             {form.id ? <button type="button" className="st-secondary" onClick={resetForm}><X size={13} /> Cancel edit</button> : null}
           </div>
           <div className="st-form-grid">
-            <label>Work date<input type="date" value={form.workDate} onChange={(event) => setField("workDate", event.target.value)} /></label>
+            <label>Work date<input type="date" value={form.workDate} onChange={(event) => setForm((current) => selectStaffBudgetForDate(selected, { ...current, workDate: event.target.value }))} /></label>
             <label>Staff member<span className="st-readonly"><UserRound size={13} /> {staffName}</span></label>
             <label>
               Project
@@ -328,10 +354,11 @@ export default function StaffDailyTimesheet({ embedded = false }) {
               Assigned project activity
               <select value={form.activityId || ""} onChange={(event) => {
                 const activity = projectActivities.find((item) => item.id === event.target.value);
-                setForm((current) => ({
+                setForm((current) => selectStaffBudgetForDate(selected, {
                   ...current,
                   activityId: event.target.value,
-                  category: activity?.taskCategory || current.category,
+                  category: activity ? (STANDARD_WORK_CATEGORIES.includes(activity.taskCategory) ? activity.taskCategory : "") : current.category,
+                  allocationId: activity ? "" : current.allocationId,
                   information: activity ? (current.information || activity.title) : current.information,
                   status: activity?.status || current.status,
                 }));
@@ -339,23 +366,32 @@ export default function StaffDailyTimesheet({ embedded = false }) {
                 <option value="">General project work (not linked to an activity)</option>
                 {projectActivities.map((activity) => <option key={activity.id} value={activity.id}>{activity.title}{activity.dueDate ? ` · Due ${formatDate(activity.dueDate)}` : ""}</option>)}
               </select>
+              <small className="st-activity-hint">Select a standard category when an assigned activity uses an older category.</small>
             </label>
             <label>
               Budget source
               <select value={form.sourceId} onChange={(event) => setSource(event.target.value)}>
-                {selected?.sources?.map((source) => <option key={source.id} value={source.id}>{source.source_name} · {source.source_code}</option>)}
+                <option value="">Choose the work-date budget</option>
+                {selected?.sources?.filter((source) => budgetSourceMatchesDate(source, form.workDate)).map((source) => <option key={source.id} value={source.id}>{source.source_name} · {source.source_code}</option>)}
               </select>
             </label>
             <label>
               Allocation
               <select value={form.allocationId} onChange={(event) => setField("allocationId", event.target.value)}>
-                {selectedSource?.allocations?.map((allocation) => <option key={allocation.id} value={allocation.id}>{allocation.allocation_name} · {allocation.allocation_code}</option>)}
+                <option value="">Choose matching allocation</option>
+                {selectedSource?.allocations?.filter((allocation) => (originalDraft && allocation.id === originalDraft.allocationId && form.category === originalDraft.category) || !hasBudgetPeriod(selectedSource) || staffAllocationMatchesCategory(allocation, form.category)).map((allocation) => <option key={allocation.id} value={allocation.id}>{allocation.allocation_name} · {allocation.allocation_code}</option>)}
               </select>
             </label>
             <label>
               Activity category
-              <select value={form.category} onChange={(event) => setField("category", event.target.value)}>
-                {selected?.template?.category_options?.map((category) => <option key={category} value={category}>{category}</option>)}
+              <select value={form.category} onChange={(event) => setForm((current) => {
+                const category = event.target.value;
+                if (originalDraft && category === originalDraft.category && current.projectId === originalDraft.projectId && current.sourceId === originalDraft.sourceId) return { ...current, category, allocationId: originalDraft.allocationId };
+                return selectStaffBudgetForDate(selected, { ...current, category, allocationId: "" });
+              })}>
+                <option value="">Choose a category</option>
+                {originalCategory && !STANDARD_WORK_CATEGORIES.includes(originalCategory) ? <option value={originalCategory}>{originalCategory} · {form.id ? "Original draft category" : "Restored draft — choose a standard category"}</option> : null}
+                {STANDARD_WORK_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
               </select>
             </label>
             <label>
@@ -377,6 +413,7 @@ export default function StaffDailyTimesheet({ embedded = false }) {
               <textarea rows={2} value={form.notableIssues} onChange={(event) => setField("notableIssues", event.target.value)} placeholder="Leave blank if there are no notable issues." />
             </label>
           </div>
+          {selectionError ? <div className="st-notice"><AlertCircle size={16} /> {selectionError}</div> : null}
           <div className="st-entry-actions">
             <span className={`st-status-preview ${STATUS[form.status]?.tone || ""}`}>
               {form.status === "completed" ? <CheckCircle2 size={15} /> : form.status === "active" ? <PlayCircle size={15} /> : form.status === "paused_other" ? <PauseCircle size={15} /> : <Clock3 size={15} />} {STATUS[form.status]?.label}

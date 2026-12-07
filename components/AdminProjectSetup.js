@@ -31,9 +31,8 @@ import {
   retireSelectedWorkActivities,
 } from "../lib/workActivitySelection";
 
-// Activities are detailed WBS steps; staff record time only against these ten
-// consistent categories. This keeps the tracker usable across projects while
-// the generated activity title tells a worker exactly what the time relates to.
+// Activities are detailed WBS steps; the generated title supplies detail while
+// new category choices use the shared tracker work categories.
 const TASK_CATEGORIES = TIME_CATEGORIES;
 const MANUAL_ACTIVITY_DELIVERABLE = "__manual_work_activities__";
 const ACKNOWLEDGED_ASSIGNEE_STATUSES = new Set(["accepted", "actioned"]);
@@ -1686,6 +1685,9 @@ function ProjectDetail({
               }
             >
               <option value="">Task category…</option>
+              {row.taskCategory && !TASK_CATEGORIES.includes(row.taskCategory) ? (
+                <option value={row.taskCategory}>{row.taskCategory} (legacy)</option>
+              ) : null}
               {TASK_CATEGORIES.map((t) => (
                 <option key={t} value={t}>
                   {t}

@@ -5,6 +5,7 @@ import { compactAuditRecord, recordAudit } from "../../../../lib/auditLog";
 import { resolveHoursInput, confirmedHours, selectWithHoursFlags } from "../../../../lib/workActivityHours";
 import { calendarDayPolicy, scheduledDaysInRange } from "../../../../lib/staffCalendarScheduling";
 import { PATCH as patchWorkActivity } from "../../projects/[projectId]/activities/[activityId]/route";
+import { STANDARD_WORK_CATEGORIES } from "../../../../lib/projectWorkCategories";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -597,7 +598,6 @@ export async function POST(request) {
       if (!startDate || !dueDate) return Response.json({ error: "Give the scheduled work a valid start and due date." }, { status: 400 });
       const title = typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 500) : item.title;
       const detail = typeof body.detail === "string" ? body.detail.trim().slice(0, 5000) || null : item.detail;
-      const taskCategory = typeof body.taskCategory === "string" ? body.taskCategory.trim().slice(0, 200) || null : null;
       // Reuse the fast edit endpoint for linked activities: scalar reassignment
       // retains its existing replacement policy and per-recipient history diff.
       const edit = { staffUserId, title, detail, startDate, dueDate };
@@ -622,6 +622,7 @@ export async function POST(request) {
         }
       }
       if (!activityId) {
+        if (!STANDARD_WORK_CATEGORIES.includes(body.taskCategory)) return Response.json({ error: "Choose a standard work category in the calendar editor before assigning this schedule item." }, { status: 400 });
         // Validate membership before materialising a new row, not after it.
         let allocation = await access.admin.from("project_allocations").select("staff_user_id").eq("project_id", project.id).eq("staff_user_id", staffUserId).neq("active", false).limit(1);
         if (allocation.error && /active/i.test(String(allocation.error.message || ""))) allocation = await access.admin.from("project_allocations").select("staff_user_id").eq("project_id", project.id).eq("staff_user_id", staffUserId).limit(1);
@@ -634,7 +635,7 @@ export async function POST(request) {
         if (!budget.tbc && !allocationHours.tbc && allocationHours.value > budget.value) return Response.json({ error: "Total allocated staff hours cannot exceed this activity's budget hours." }, { status: 400 });
         const now = new Date().toISOString();
         const { data: activity, error: activityError } = await access.admin.from("project_activities")
-          .insert({ project_id: project.id, created_by: access.user.id, staff_user_id: null, title, detail, task_category: taskCategory, budget_hours: budget.value, budget_hours_tbc: budget.tbc, start_date: startDate, due_date: dueDate, milestone: body.milestone === true || item.milestone === true, status: item.status || "not_commenced", progress_percent: number(item.progress_percent), schedule_item_id: item.id, acceptance_status: "accepted", sort_order: 0, is_active: true, updated_at: now })
+          .insert({ project_id: project.id, created_by: access.user.id, staff_user_id: null, title, detail, task_category: body.taskCategory, budget_hours: budget.value, budget_hours_tbc: budget.tbc, start_date: startDate, due_date: dueDate, milestone: body.milestone === true || item.milestone === true, status: item.status || "not_commenced", progress_percent: number(item.progress_percent), schedule_item_id: item.id, acceptance_status: "accepted", sort_order: 0, is_active: true, updated_at: now })
           .select("id").single();
         if (activityError) return Response.json({ error: activityError.message }, { status: 400 });
         activityId = activity.id;

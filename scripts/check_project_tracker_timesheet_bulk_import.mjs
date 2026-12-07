@@ -114,7 +114,9 @@ assert.match(importRoute, /import_source_task: row\.sourceTask/, "The original X
 assert.match(importMigration, /hours_consumed=round\(consumed,2\)/, "Imports must recalculate affected allocation consumption and spend.");
 assert.match(importMigration, /'project_tracker_entry_on_behalf'/, "Affected staff must receive a committed import notification.");
 assert.match(importMigration, /project_tracker_import_fingerprint_unique/, "Concurrent duplicate submissions must be rejected by a unique database index.");
-assert.match(importRoute, /ambiguous_budget_allocation/, "Multiple matching original or variation sources must require explicit resolution.");
+assert.match(importRoute, /unassignedRowsError\(body\.rows\)/, "Old assignment payloads must be rejected before preview or import data access.");
+assert.match(importRoute, /budgetAssignment: "unassigned"/, "Imports must always normalise to unassigned.");
+assert.doesNotMatch(importRoute, /findBudgetAllocations/, "Imports must not auto-select a matching allocation.");
 assert.match(importRoute, /MAX_IMPORT_ROWS = 1000/, "The upload must enforce a bounded import size.");
 
 assert.match(trackerRoute, /notable_issues, custom_data, created_at/, "The admin tracker response must return custom data for imported km values.");

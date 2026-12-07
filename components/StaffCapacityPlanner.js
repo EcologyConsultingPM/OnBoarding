@@ -5,6 +5,7 @@ import { AlertTriangle, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, E
 import { useAuth } from "../lib/AuthProvider";
 import useUnsavedGuard from "../lib/useUnsavedGuard";
 import { calendarDayPolicy, eventFallsOnWorkDay, isNonWorkingDay } from "../lib/staffCalendarScheduling";
+import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories";
 
 const STATUS = {
   available: { label: "Available", color: "#469b69" },
@@ -345,10 +346,14 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
   const saveUnassignedAssignment = async () => {
     if (!unassignedModal) return;
     if (!unassignedModal.staffUserId) { setModalError("Choose a staff member, or use Delete if this activity is no longer needed."); return; }
+    const scheduleAssignment = Boolean(unassignedModal.scheduleItemId);
+    const unchangedCategory = !scheduleAssignment && unassignedModal.taskCategory === (modalInitialRef.current?.taskCategory ?? "");
+    if (!unchangedCategory && !STANDARD_WORK_CATEGORIES.includes(unassignedModal.taskCategory)) {
+      setModalError("Choose a standard work category before saving this activity."); return;
+    }
     setModalBusy(true);
     setModalError("");
     try {
-      const scheduleAssignment = Boolean(unassignedModal.scheduleItemId);
       const response = await fetch(scheduleAssignment ? endpoint : `/api/projects/${unassignedModal.projectId}/activities/${unassignedModal.activityId}`, {
         method: scheduleAssignment ? "POST" : "PATCH",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
@@ -359,7 +364,7 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
           title: unassignedModal.title,
           startDate: unassignedModal.startDate || undefined,
           dueDate: unassignedModal.dueDate || undefined,
-          taskCategory: unassignedModal.taskCategory || undefined,
+          taskCategory: unassignedModal.taskCategory,
           detail: unassignedModal.detail || undefined,
           budgetHours: unassignedModal.budgetHours,
           milestone: unassignedModal.milestone,
@@ -368,7 +373,7 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
           title: unassignedModal.title,
           startDate: unassignedModal.startDate || undefined,
           dueDate: unassignedModal.dueDate || undefined,
-          taskCategory: unassignedModal.taskCategory || undefined,
+          taskCategory: unassignedModal.taskCategory,
           detail: unassignedModal.detail || undefined,
           budgetHours: unassignedModal.budgetHours,
           milestone: unassignedModal.milestone,
@@ -495,6 +500,11 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
       return;
     }
     const scheduleAssignment = ["schedule", "milestone"].includes(activity.type);
+    if (!String(activity.taskCategory || "").trim() || (scheduleAssignment && !STANDARD_WORK_CATEGORIES.includes(activity.taskCategory))) {
+      setDraggedActivity(null);
+      setError("This item has no category for creating or moving work. Open it and choose a work category before dragging.");
+      return;
+    }
     const activityId = String(activity.id || "").replace(/^activity-/, "");
     const priorStart = activity.startDate || activity.endDate || startDate;
     const priorEnd = activity.endDate || priorStart;
@@ -792,7 +802,11 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
                       </select>
                     </label>
                     <div className="scp-modal-row">
-                      <label className="scp-modal-field">Work category<input value={unassignedModal.taskCategory} onChange={(event) => setUnassignedModal({ ...unassignedModal, taskCategory: event.target.value })} placeholder="e.g. Fieldwork & Travel" /></label>
+                      <label className="scp-modal-field">Work category<select value={unassignedModal.taskCategory} onChange={(event) => setUnassignedModal({ ...unassignedModal, taskCategory: event.target.value })}>
+                        <option value="">Select a category…</option>
+                        {!unassignedModal.scheduleItemId && modalInitialRef.current?.taskCategory && !STANDARD_WORK_CATEGORIES.includes(modalInitialRef.current.taskCategory) ? <option value={modalInitialRef.current.taskCategory}>{modalInitialRef.current.taskCategory} (original)</option> : null}
+                        {STANDARD_WORK_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
+                      </select></label>
                       <label className="scp-modal-field">Budgeted hours<input type="number" min="0" step="0.25" value={unassignedModal.budgetHours} onChange={(event) => setUnassignedModal({ ...unassignedModal, budgetHours: event.target.value })} /></label>
                     </div>
                     <label className="scp-modal-field">Activity details<textarea rows={3} value={unassignedModal.detail} onChange={(event) => setUnassignedModal({ ...unassignedModal, detail: event.target.value })} placeholder="Scope, fieldwork instructions, handover requirements or dependencies" /></label>

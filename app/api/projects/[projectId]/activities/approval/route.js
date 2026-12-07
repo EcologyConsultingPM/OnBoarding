@@ -1,6 +1,6 @@
 import { requireSession, serverError } from "../../../../../../lib/serverAuth";
 import { generateTrackerFromActivities } from "../../tracker/auto-generate/route";
-import { TIME_CATEGORIES } from "../../../../../../lib/ecologicalWbs";
+import { STANDARD_WORK_CATEGORIES } from "../../../../../../lib/projectWorkCategories";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -130,7 +130,6 @@ export async function POST(request, { params }) {
     if (approvalAuditError) return Response.json({ error: `Project activated but the required approval audit record could not be written: ${approvalAuditError.message}` }, { status: 400 });
 
     let trackerWarning = null;
-    const STANDARD_TRACKER_CATEGORIES = TIME_CATEGORIES;
     try {
       const generated = await generateTrackerFromActivities(access, projectId);
       if (generated.error && !generated.skipped) trackerWarning = generated.error;
@@ -138,11 +137,11 @@ export async function POST(request, { params }) {
       const { data: existingTemplate, error: templateError } = await access.admin.from("project_tracker_templates").select("id, category_options, locked").eq("project_id", projectId).maybeSingle();
       if (templateError) throw new Error(templateError.message);
       if (!existingTemplate) {
-        const { error } = await access.admin.from("project_tracker_templates").insert({ project_id: projectId, template_name: "Project Tracker", instructions: "Record project activity accurately and identify issues requiring project-lead review.", category_options: STANDARD_TRACKER_CATEGORIES, column_definitions: [], guidance_rows: [], locked: true, locked_by: access.user.id, locked_at: now, created_by: access.user.id, updated_by: access.user.id });
+        const { error } = await access.admin.from("project_tracker_templates").insert({ project_id: projectId, template_name: "Project Tracker", instructions: "Record project activity accurately and identify issues requiring project-lead review.", category_options: STANDARD_WORK_CATEGORIES, column_definitions: [], guidance_rows: [], locked: true, locked_by: access.user.id, locked_at: now, created_by: access.user.id, updated_by: access.user.id });
         if (error) throw new Error(error.message);
       } else if (!existingTemplate.locked) {
-        const categories = Array.isArray(existingTemplate.category_options) && existingTemplate.category_options.length ? existingTemplate.category_options : STANDARD_TRACKER_CATEGORIES;
-        const { error } = await access.admin.from("project_tracker_templates").update({ category_options: categories, locked: true, locked_by: access.user.id, locked_at: now, updated_by: access.user.id, updated_at: now }).eq("id", existingTemplate.id);
+        if (!Array.isArray(existingTemplate.category_options) || !existingTemplate.category_options.length) throw new Error("Add at least one activity category to the existing tracker template before enabling staff timesheets.");
+        const { error } = await access.admin.from("project_tracker_templates").update({ locked: true, locked_by: access.user.id, locked_at: now, updated_by: access.user.id, updated_at: now }).eq("id", existingTemplate.id);
         if (error) throw new Error(error.message);
       }
       const { data: currentSettings } = await access.admin.from("project_tracker_settings").select("*").eq("project_id", projectId).maybeSingle();

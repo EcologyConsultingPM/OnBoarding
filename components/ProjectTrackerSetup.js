@@ -19,6 +19,7 @@ import {
   Users2,
 } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
+import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories";
 
 const READINESS_ITEMS = [
   {
@@ -73,24 +74,21 @@ function stateFor(project) {
     whsChecked: Boolean(project?.settings?.whsChecked),
   };
 }
-const TRACKER_CATEGORY_MAP = {
-  "desktop field plan": "Desktop / field plan",
-  "desktop field plan work": "Desktop / field plan",
-  preparation: "Preparation",
-  "fieldwork travel": "Fieldwork & travel",
-  "fieldwork and travel": "Fieldwork & travel",
-  "data management": "Data management",
-  reporting: "Reporting",
-  "gis mapping": "GIS / mapping",
-  "qa review": "QA review",
-  "client consultation": "Client consultation",
-  "general project management": "General project management",
-  other: "Other",
+const TRACKER_CATEGORY_ALIASES = {
+  "desktop field plan": "Desktop Research / Assessment",
+  "desktop field plan work": "Desktop Research / Assessment",
+  "desktop assessment": "Desktop Research / Assessment",
+  "field plan": "WHS/Field plan",
+  "preparation pre fieldwork pre report set up": "Preparation",
+  "fieldwork and travel": "Fieldwork & Travel",
 };
 
+const categoryKey = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const STANDARD_CATEGORY_BY_KEY = new Map(STANDARD_WORK_CATEGORIES.map((category) => [categoryKey(category), category]));
+
 function normaliseTrackerCategory(value) {
-  const key = String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  return TRACKER_CATEGORY_MAP[key] || "";
+  const key = categoryKey(value);
+  return STANDARD_CATEGORY_BY_KEY.get(key) || TRACKER_CATEGORY_ALIASES[key] || "";
 }
 
 function blankTemplate() {
@@ -98,7 +96,7 @@ function blankTemplate() {
     templateName: "Project Tracker",
     instructions:
       "Record your project activity accurately and highlight issues that require project-lead review.",
-    categories: [],
+    categories: [...STANDARD_WORK_CATEGORIES],
     coreColumns: [],
     customColumns: [],
     guidanceRows: [],
@@ -282,7 +280,7 @@ export default function ProjectTrackerSetup({ onToast }) {
       if (!response.ok) throw new Error(data.error || "Could not enable staff timesheets.");
       setSettings(data.settings);
       setProjects((current) => current.map((project) => project.id === selectedProject.id ? { ...project, settings: data.settings } : project));
-      setTemplate((current) => current ? { ...current, locked: true, categories: current.categories?.length ? current.categories : ["Desktop / field plan", "Preparation", "Fieldwork & travel", "Data management", "Reporting", "GIS / mapping", "QA review", "Client consultation", "General project management", "Other"] } : blankTemplate());
+      setTemplate((current) => current ? { ...current, locked: true, categories: current.id ? current.categories : [...STANDARD_WORK_CATEGORIES] } : { ...blankTemplate(), locked: true });
       await load();
       onToast?.("Staff Project Tracker enabled. Allocated staff can now enter project timesheet records.");
     } catch (activationError) {
@@ -370,7 +368,6 @@ export default function ProjectTrackerSetup({ onToast }) {
       const current = template || blankTemplate();
       setTemplate({
         ...current,
-        categories: categories.length ? categories : current.categories,
         guidanceRows: guidanceRows.length ? guidanceRows : current.guidanceRows,
       });
       setQuoteImport({ fileName: file.name, categories: categories.length, deliveryRows: guidanceRows.length });
@@ -821,10 +818,10 @@ export default function ProjectTrackerSetup({ onToast }) {
                     {!template?.locked ? <div className="pts-quote-import">
                       <label>
                         <strong>Import quoted project baseline</strong>
-                        <span>Upload the approved Excel quote tracker. Its task categories are mapped to the same Work Activities categories, and quoted delivery rows are loaded as reviewable tracker guidance.</span>
+                        <span>Upload the approved Excel quote tracker. Recognised task categories are checked against the shared work categories; quoted delivery rows are loaded as reviewable tracker guidance. Existing template categories are not replaced.</span>
                         <input type="file" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" disabled={templateDisabled || importingQuote} onChange={importQuoteTracker} />
                       </label>
-                      {quoteImport ? <small><CheckCircle2 size={13} /> {quoteImport.fileName}: {quoteImport.categories} shared categories and {quoteImport.deliveryRows} quoted delivery rows loaded. Save this template to apply the baseline.</small> : null}
+                      {quoteImport ? <small><CheckCircle2 size={13} /> {quoteImport.fileName}: {quoteImport.categories} recognised work categories and {quoteImport.deliveryRows} quoted delivery rows found. Save this template to apply the guidance.</small> : null}
                     </div> : null}
                   </div>
                   <span

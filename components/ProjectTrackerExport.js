@@ -7,8 +7,45 @@ import * as XLSX from "xlsx";
 import { Download, FileSpreadsheet, FileText, FileType2, Loader2, X } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
 
-function money(value) {
-  return new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 }).format(Number(value || 0));
+export function financialNumber(value) {
+  if ((typeof value !== "number" && typeof value !== "string") || (typeof value === "string" && !value.trim())) return null;
+  const result = Number(value);
+  return Number.isFinite(result) ? result : null;
+}
+export function money(value) {
+  const amount = financialNumber(value);
+  return amount == null ? "Unavailable" : new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 }).format(amount);
+}
+export function financialSpend(financials) {
+  return financials?.chargeOutSpendComplete === false ? null : financialNumber(financials?.chargeOutSpend);
+}
+export function financialRemaining(financials) {
+  return financialSpend(financials) == null ? null : financialNumber(financials?.remainingBudget);
+}
+export const financialScopeNote = "All recorded timesheet hours and costs, including historical and unassigned work, are included once in project totals. Stored allocation amounts are reconciliation-only and excluded from project totals. Recorded charge-rate snapshots take priority; a current confirmed project role rate is used only when no labour rate was recorded.";
+export function financialNotes(project) {
+  const financials = project?.financials || {};
+  const actuals = financials.timesheetActuals || {};
+  const notes = [];
+  if (financialSpend(financials) == null) {
+    const labour = financialNumber(actuals.unpricedLabourCount);
+    const mileage = financialNumber(actuals.invalidMileageCount);
+    const known = financialNumber(financials.chargeOutSpendKnown);
+    const labourText = labour == null ? "Unpriced labour count unavailable" : `${labour} unpriced labour ${labour === 1 ? "entry" : "entries"}`;
+    const mileageText = mileage == null ? "invalid mileage count unavailable" : `${mileage} ${mileage === 1 ? "entry has" : "entries have"} invalid recorded mileage rates`;
+    notes.push(`${project?.name || "Project"}: charge-out spend and remaining budget are unavailable. ${labourText}; ${mileageText}. Confirm Charge-out Rates in Project Operations for missing rates and review invalid recorded labour or mileage snapshots.${known == null ? "" : ` Known subtotal (incomplete): ${money(known)}.`}`);
+  }
+  const fallback = financialNumber(actuals.currentRateFallbackCount);
+  if (fallback > 0) {
+    const fallbackHours = financialNumber(actuals.currentRateFallbackHours);
+    notes.push(`${project?.name || "Project"}: ${fallback} ${fallback === 1 ? "entry uses" : "entries use"} the current confirmed project role rate because no labour rate was recorded${fallbackHours == null ? "" : ` (${new Intl.NumberFormat("en-AU", { maximumFractionDigits: 1 }).format(fallbackHours)} hours)`}. These are not historical rate snapshots.`);
+  }
+  if (financials.budgetBasis === "legacy_unverified") notes.push(`${project?.name || "Project"}: the project-register budget is unverified; no tracker budget sources are recorded. Confirm the budget and hours in Project Operations.`);
+  if (financials.budgetBasis === "unavailable" || financials.budgetBasis === "approved_sources_incomplete") notes.push(`${project?.name || "Project"}: approved budget or hours are unavailable or incomplete. Confirm tracker budget sources before relying on balances.`);
+  return notes;
+}
+function exportNumber(value) {
+  return financialNumber(value) ?? "Unavailable";
 }
 function safeName(value) {
   return String(value || "project-tracker").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
@@ -23,13 +60,13 @@ function flattenAllocations(project) {
   return (project.sources || []).flatMap((source) => (source.allocations || []).map((allocation) => ({
     Source: `${source.source_code} · ${source.source_name}`,
     Allocation: `${allocation.allocation_code} · ${allocation.allocation_name}`,
-    "Approved Budget (AUD)": Number(allocation.allocation_value || 0),
-    "Charge-out Spend (AUD)": Number(allocation.charge_out_spend || 0),
-    "Internal Cost (AUD)": Number(allocation.internal_cost || 0),
-    "Approved Hours": Number(allocation.allocation_hours || 0),
-    "Hours Consumed": Number(allocation.hours_consumed || 0),
-    Threshold: `${allocation.threshold_percent || 80}%`,
-    Status: allocation.health?.replace("_", " ") || "On track",
+    "Approved Budget (AUD)": exportNumber(allocation.allocation_value),
+    "Cached Charge-out Spend (AUD)": exportNumber(allocation.charge_out_spend),
+    "Allocation Internal Cost (AUD)": exportNumber(allocation.internal_cost),
+    "Approved Hours": exportNumber(allocation.allocation_hours),
+    "Cached Hours Consumed": exportNumber(allocation.hours_consumed),
+    Threshold: financialNumber(allocation.threshold_percent) == null ? "Unavailable" : `${allocation.threshold_percent}%`,
+    "Cached Status": allocation.health?.replace("_", " ") || "Unavailable",
   })));
 }
 function overviewRows(projects) {
@@ -39,14 +76,18 @@ function overviewRows(projects) {
     Status: project.status,
     Health: project.health,
     "Task Completion": `${project.taskCompletion}%`,
-    "Original Budget (AUD)": Number(project.financials?.originalBudget || 0),
-    "Approved Variations (AUD)": Number(project.financials?.variationBudget || 0),
-    "Overall Budget (AUD)": Number(project.financials?.overallBudget || 0),
-    "Charge-out Spend (AUD)": Number(project.financials?.chargeOutSpend || 0),
-    "Internal Cost (AUD)": Number(project.financials?.internalCost || 0),
-    "Estimated Profit (AUD)": Number(project.financials?.estimatedProfit || 0),
-    "Remaining Hours": project.financials?.remainingHours ?? "",
-    "Remaining Budget (AUD)": project.financials?.remainingBudget ?? "",
+    "Original Budget (AUD)": exportNumber(project.financials?.originalBudget),
+    "Approved Variations (AUD)": exportNumber(project.financials?.variationBudget),
+    "Overall Budget (AUD)": exportNumber(project.financials?.overallBudget),
+    "Charge-out Spend (AUD)": exportNumber(financialSpend(project.financials)),
+    "Known Charge-out Subtotal (incomplete) (AUD)": financialSpend(project.financials) == null ? exportNumber(project.financials?.chargeOutSpendKnown) : "Not applicable",
+    "Internal Cost (AUD)": exportNumber(project.financials?.internalCost),
+    "Estimated Profit (AUD)": exportNumber(project.financials?.estimatedProfit),
+    "Recorded Hours": exportNumber(project.financials?.usedHours),
+    "Remaining Hours": exportNumber(project.financials?.remainingHours),
+    "Remaining Budget (AUD)": exportNumber(financialRemaining(project.financials)),
+    "Financial Notes": financialNotes(project).join(" "),
+    "Actuals Basis": financialScopeNote,
   }));
 }
 async function createExcel(projects, fileStem) {
@@ -69,6 +110,7 @@ async function createWord(projects, fileStem) {
     new Paragraph({ text: "Ecology Consulting", heading: HeadingLevel.HEADING_2 }),
     new Paragraph({ text: projects.length === 1 ? `Project Tracker · ${projects[0].name}` : "Project Health Report · Active Project Portfolio", heading: HeadingLevel.TITLE }),
     new Paragraph({ text: `Generated ${new Date().toLocaleDateString("en-AU")}. Financial values are controlled tracker entries and do not replace the official finance system.` }),
+    new Paragraph({ text: financialScopeNote }),
     new Paragraph({ text: "Portfolio overview", heading: HeadingLevel.HEADING_1 }),
     new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [
       new TableRow({ children: [cell("Project", true), cell("Health", true), cell("Completion", true), cell("Budget", true)] }),
@@ -78,9 +120,10 @@ async function createWord(projects, fileStem) {
   projects.forEach((project) => {
     children.push(new Paragraph({ text: project.name, heading: HeadingLevel.HEADING_1 }));
     children.push(new Paragraph({ text: `${project.clientName} · ${project.health} · ${project.taskCompletion}% task completion` }));
-    children.push(new Paragraph({ text: `Original budget ${money(project.financials?.originalBudget)} · Approved variations ${money(project.financials?.variationBudget)} · Charge-out spend ${money(project.financials?.chargeOutSpend)} · Estimated profit ${money(project.financials?.estimatedProfit)}` }));
+    children.push(new Paragraph({ text: `Original budget ${money(project.financials?.originalBudget)} · Approved variations ${money(project.financials?.variationBudget)} · Charge-out spend ${money(financialSpend(project.financials))} · Remaining budget ${money(financialRemaining(project.financials))} · Estimated profit ${money(project.financials?.estimatedProfit)} · Recorded hours ${exportNumber(project.financials?.usedHours)}` }));
+    financialNotes(project).forEach((note) => children.push(new Paragraph({ text: note })));
     const allocations = flattenAllocations(project);
-    if (allocations.length) children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [new TableRow({ children: [cell("Allocation", true), cell("Approved", true), cell("Spend", true), cell("Hours", true)] }), ...allocations.map((allocation) => new TableRow({ children: [cell(allocation.Allocation), cell(money(allocation["Approved Budget (AUD)"])), cell(money(allocation["Charge-out Spend (AUD)"])), cell(`${allocation["Hours Consumed"]} / ${allocation["Approved Hours"]}`)] }))] }));
+    if (allocations.length) children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [new TableRow({ children: [cell("Allocation", true), cell("Approved", true), cell("Cached spend", true), cell("Cached / approved hours", true)] }), ...allocations.map((allocation) => new TableRow({ children: [cell(allocation.Allocation), cell(money(allocation["Approved Budget (AUD)"])), cell(money(allocation["Cached Charge-out Spend (AUD)"])), cell(`${allocation["Cached Hours Consumed"]} / ${allocation["Approved Hours"]}`)] }))] }));
   });
   const document = new Document({ sections: [{ properties: {}, children }] });
   download(await Packer.toBlob(document), `${fileStem}.docx`);
@@ -100,13 +143,25 @@ async function createPdf(projects, fileStem) {
     page.drawText("Controlled internal report · Entries remain subject to project and finance review.", { x: 42, y: 24, size: 7, font: regular, color: rgb(.4, .48, .4) });
   };
   newPage();
-  const line = (text, font = regular, size = 10, colour = ink) => { if (y < 48) newPage(true); page.drawText(String(text).slice(0, 125), { x: 42, y, size, font, color: colour }); y -= size + 8; };
+  const line = (text, font = regular, size = 10, colour = ink) => {
+    const words = String(text).split(/\s+/);
+    let current = "";
+    const draw = (value) => { if (y < 48) newPage(true); page.drawText(value, { x: 42, y, size, font, color: colour }); y -= size + 8; };
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (current && font.widthOfTextAtSize(candidate, size) > width - 84) { draw(current); current = word; }
+      else current = candidate;
+    }
+    if (current) draw(current);
+  };
+  line(financialScopeNote, regular, 8);
   projects.forEach((project) => {
     if (y < 105) newPage(true);
     line(project.name, bold, 14, dark);
     line(`${project.clientName} · ${project.health} · ${project.taskCompletion}% task completion`, regular, 9, rgb(.25, .34, .26));
-    line(`Original ${money(project.financials?.originalBudget)}    Variations ${money(project.financials?.variationBudget)}    Overall ${money(project.financials?.overallBudget)}    Spend ${money(project.financials?.chargeOutSpend)}    Profit ${money(project.financials?.estimatedProfit)}`, regular, 9);
-    flattenAllocations(project).forEach((allocation) => line(`• ${allocation.Allocation}: ${money(allocation["Approved Budget (AUD)"])} approved · ${money(allocation["Charge-out Spend (AUD)"])} spend · ${allocation["Hours Consumed"]}/${allocation["Approved Hours"]}h · ${allocation.Status}`, regular, 8, rgb(.20, .30, .22)));
+    line(`Original ${money(project.financials?.originalBudget)}    Variations ${money(project.financials?.variationBudget)}    Overall ${money(project.financials?.overallBudget)}    Spend ${money(financialSpend(project.financials))}    Remaining ${money(financialRemaining(project.financials))}    Profit ${money(project.financials?.estimatedProfit)}    Recorded hours ${exportNumber(project.financials?.usedHours)}`, regular, 9);
+    financialNotes(project).forEach((note) => line(note, regular, 8));
+    flattenAllocations(project).forEach((allocation) => line(`• ${allocation.Allocation}: ${money(allocation["Approved Budget (AUD)"])} approved · ${money(allocation["Cached Charge-out Spend (AUD)"])} cached spend · ${allocation["Cached Hours Consumed"]}/${allocation["Approved Hours"]} cached/approved hours · ${allocation["Cached Status"]}`, regular, 8, rgb(.20, .30, .22)));
     y -= 8;
   });
   download(new Blob([await pdf.save()], { type: "application/pdf" }), `${fileStem}.pdf`);
