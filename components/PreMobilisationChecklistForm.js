@@ -171,7 +171,7 @@ function ChecklistTable({ section, checks, onRowChange, error, outcomes = CHECK_
   );
 }
 
-export default function PreMobilisationChecklistForm({ authFetch, userId, onBack, onSubmitted, onToast }) {
+export default function PreMobilisationChecklistForm({ authFetch, userId, onBack, onSubmitted, onToast, blankPrint = false }) {
   const [form, setForm] = useState(createEmptyPreMobilisationForm);
   const [restoredDraft, setRestoredDraft] = useState(false);
   const [loadedDraftKey, setLoadedDraftKey] = useState(null);
@@ -279,7 +279,7 @@ export default function PreMobilisationChecklistForm({ authFetch, userId, onBack
     setSignaturePadKey((current) => current + 1);
   };
 
-  if (loadedDraftKey !== draftKey(userId)) {
+  if (!blankPrint && loadedDraftKey !== draftKey(userId)) {
     return <div className="pmc"><style>{PMC_CSS}{PMC_RESPONSIVE_CSS}</style><p className="pmc-hint" role="status">Loading your saved checklist draft…</p></div>;
   }
 

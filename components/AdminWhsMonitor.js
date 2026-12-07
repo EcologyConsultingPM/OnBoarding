@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ShieldCheck, Clock, FileWarning, Users, AlertCircle } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
 import WhsComplianceDashboard from "./WhsComplianceDashboard";
+import CompletedWhsPrintButton from "./CompletedWhsPrintButton";
 
 export default function AdminWhsMonitor() {
   const { session } = useAuth();
@@ -31,6 +32,7 @@ export default function AdminWhsMonitor() {
 
   const kinds = ["all", ...Array.from(new Set(awaiting.map((a) => a.kind)))];
   const visibleAwaiting = kindFilter === "all" ? awaiting : awaiting.filter((a) => a.kind === kindFilter);
+  const queuePrintKind = { "First aid kit check": "first_aid", "Incident report": "incident", "SWMS draft": "draft", "Psychosocial RA": "draft" };
   const sortedPeople = [...people].sort((a, b) => {
     if (personSort === "name") return (a.email || "").localeCompare(b.email || "");
     if (personSort === "approved") return b.approved - a.approved;
@@ -39,6 +41,7 @@ export default function AdminWhsMonitor() {
 
   return (
     <div className="wm">
+      <style>{`@media (min-width: 861px) { .wm .wm-print-queue-row { grid-template-columns: 130px minmax(120px,1fr) minmax(100px,160px) 90px auto; } }`}</style>
       <header className="wm-hero">
         <span><ShieldCheck size={17} /> Safety & governance · Admin</span>
         <h1>WHS monitoring</h1>
@@ -66,15 +69,29 @@ export default function AdminWhsMonitor() {
         {visibleAwaiting.length ? (
           <div className="wm-queue">
             {visibleAwaiting.map((a) => (
-              <div key={a.id} className="wm-queue-row">
+              <div key={a.id} className="wm-queue-row wm-print-queue-row">
                 <span className="wm-kind">{a.kind}</span>
                 <span className="wm-title">{a.title}</span>
                 <span className="wm-author">{a.author}</span>
                 <span className="wm-date">{a.updated_at ? new Date(a.updated_at).toLocaleDateString("en-AU") : "—"}</span>
+                {queuePrintKind[a.kind] ? <CompletedWhsPrintButton token={session.access_token} recordUrl={`/api/whs-monitor/record?kind=${queuePrintKind[a.kind]}&id=${encodeURIComponent(a.id)}`} /> : <span title="No authorised complete-record reader is available for this queue source.">Full print unavailable</span>}
               </div>
             ))}
           </div>
         ) : <p className="wm-empty">Nothing awaiting review. All submitted WHS records have been actioned.</p>}
+      </section>
+
+      <section className="wm-card">
+        <h2>First aid kit checks</h2>
+        <p>Most recent 200 checks shown. Print includes the saved inventory, actions, notes and signature where recorded.</p>
+        {data.firstAidUnavailable ? <p role="alert">First aid checks could not be loaded. Refresh the dashboard.</p> : (data.firstAid || []).length ? <div className="wm-queue">
+          {data.firstAid.map(check => <div key={check.id} className="wm-queue-row">
+            <span className="wm-kind">First aid kit check</span>
+            <span className="wm-author">{check.checked_by_name || "Unknown"}</span>
+            <span className="wm-date">{check.check_date || "Date not recorded"}</span>
+            <CompletedWhsPrintButton token={session.access_token} recordUrl={`/api/whs-monitor/record?kind=first_aid&id=${encodeURIComponent(check.id)}`} />
+          </div>)}
+        </div> : <p className="wm-empty">No first aid kit checks available.</p>}
       </section>
 
       {/* Status breakdown */}

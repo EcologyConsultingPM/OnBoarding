@@ -85,10 +85,10 @@ function Choice({ checked, label, onClick, tone }) {
   );
 }
 
-export default function OfficeRiskAssessmentForm({ authFetch, userId, onBack, onSubmitted, onToast }) {
+export default function OfficeRiskAssessmentForm({ authFetch, userId, onBack, onSubmitted, onToast, blankPrint = false }) {
   const [form, setForm] = useState(initialForm);
   const [restoredDraft, setRestoredDraft] = useState(false);
-  const [expanded, setExpanded] = useState(() => new Set(["A"]));
+  const [expanded, setExpanded] = useState(() => new Set(blankPrint ? OFFICE_RISK_CHECKLIST.map(category => category.id) : ["A"]));
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(null);

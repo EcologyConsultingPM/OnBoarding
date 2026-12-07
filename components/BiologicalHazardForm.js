@@ -139,7 +139,7 @@ function Field({ field, form, onChange, disabled }) {
   </div>;
 }
 
-export default function BiologicalHazardForm({ authFetch, userId, onBack, onSubmitted, onToast }) {
+export default function BiologicalHazardForm({ authFetch, userId, onBack, onSubmitted, onToast, blankPrint = false }) {
   const [form, setForm] = useState(createEmptyBiologicalHazardForm);
   const [submissionKey, setSubmissionKey] = useState("");
   const [loadedUser, setLoadedUser] = useState(null);
@@ -359,7 +359,7 @@ export default function BiologicalHazardForm({ authFetch, userId, onBack, onSubm
     onBack?.();
   };
   const medicalTreatment = form.category === "inj" && !!form.fields.bio_med && form.fields.bio_med !== "Not required";
-  const visibleSections = BIOLOGICAL_FIELD_SECTIONS.filter((section) => applies(section, form.category) && ![1, 9, 12].includes(sectionNumber(section)));
+  const visibleSections = BIOLOGICAL_FIELD_SECTIONS.filter((section) => (blankPrint || applies(section, form.category)) && ![1, 9, 12].includes(sectionNumber(section)));
   const disabled = submitting || preparing || !!savedEvent;
   const renderSection = (section) => <section className={styles.card} key={section.id} aria-labelledby={`bio-section-${section.id}`}>
     <header className={styles.sectionHeader}><h2 id={`bio-section-${section.id}`}>{sectionTitle(section)}</h2>{[2, 3].includes(sectionNumber(section)) && <span className={styles.badge}>Mandatory</span>}</header>
@@ -386,7 +386,7 @@ export default function BiologicalHazardForm({ authFetch, userId, onBack, onSubm
         <p className={styles.hint}>{savedEvent ? `The signed report ${savedEvent.register_number || ""} is already saved and cannot be edited here. Complete or retry the remaining photograph uploads below.` : "Sensitive working draft: saved only in this browser tab’s session storage, scoped to your account, for up to 8 hours without edits. Nothing is saved to the server until you submit. Photograph bytes are kept in memory only; reselect them after leaving or reloading."}{restored && " Your temporary draft has been restored."}</p>
         {storageWarning && <div className={styles.notice} role="status">{storageWarning}</div>}
         {(error || errors.length > 0) && <div className={styles.error} role="alert" ref={errorRef} tabIndex={-1}>{error && <p>{error}</p>}{errors.length > 0 && <><strong>Please complete the following:</strong><ul>{errors.map((message, index) => <li key={index}>{message}</li>)}</ul></>}</div>}
-        {!userId || loadedUser !== userId ? <p className={styles.hint}>{userId ? "Loading your private working draft…" : "Sign in to complete and submit a biological hazard report."}</p> : <form onSubmit={submit} noValidate autoComplete="off" className={styles.form}>
+        {!blankPrint && (!userId || loadedUser !== userId) ? <p className={styles.hint}>{userId ? "Loading your private working draft…" : "Sign in to complete and submit a biological hazard report."}</p> : <form onSubmit={submit} noValidate autoComplete="off" className={styles.form}>
           <section className={styles.card} aria-labelledby="bio-category-title">
             <header className={styles.sectionHeader}><h2 id="bio-category-title">1. Register category</h2><span className={styles.badge}>Mandatory</span></header>
             <div className={styles.cardBody}><p className={styles.hint}><strong>How to complete — </strong>Choose the one category that best describes what happened. If you are unsure between two, choose the more serious.</p>
@@ -421,7 +421,7 @@ export default function BiologicalHazardForm({ authFetch, userId, onBack, onSubm
           <div className={styles.submitBar}><p>{savedEvent ? "Retry photographs only — no second report will be created." : "Submit securely to the WHS register. Keep this page open until all selected uploads are confirmed."}</p><button type="submit" className={styles.primary} disabled={submitting || preparing}>{submitting ? (savedEvent ? "Completing uploads…" : "Submitting report…") : savedEvent ? "Retry pending photographs / finish" : "Sign & submit report"}</button></div>
         </form>}
       </>}
-      <details className={styles.history}><summary>My previous biological hazard reports</summary><BiologicalHazardRegister audience="staff" onToast={onToast} /></details>
+      {!blankPrint && <details className={styles.history}><summary>My previous biological hazard reports</summary><BiologicalHazardRegister audience="staff" onToast={onToast} /></details>}
       <footer className={styles.footer}>Ecology Consulting · Evidence you can stand behind<br />{BIOLOGICAL_DOCUMENT_CODE} · Rev {BIOLOGICAL_DOCUMENT_REVISION} · Controlled internal document. Request revisions through the admin portal.</footer>
     </div>
   </div>;

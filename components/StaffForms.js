@@ -37,6 +37,7 @@ import WorkspaceNav from "./WorkspaceNav";
 import BiologicalHazardForm from "./BiologicalHazardForm";
 import BiologicalHazardRegister from "./BiologicalHazardRegister";
 import GeneralEcologicalSwmsRecord from "./GeneralEcologicalSwmsRecord";
+import BlankWhsFormPrint from "./BlankWhsFormPrint";
 const ICONS = {
   leave: CalendarDays,
   training: GraduationCap,
@@ -576,19 +577,19 @@ export default function StaffForms() {
   }
 
   if (view === "form" && activeKey === "biological_hazard_register") {
-    return <BiologicalHazardForm authFetch={biologicalAuthFetch} userId={session?.user?.id} onBack={backToHub} onToast={notify} onSubmitted={() => { setView("biological-history"); setActiveKey(null); }} />;
+    return <><BlankWhsFormPrint formKey={activeKey} /><BiologicalHazardForm authFetch={biologicalAuthFetch} userId={session?.user?.id} onBack={backToHub} onToast={notify} onSubmitted={() => { setView("biological-history"); setActiveKey(null); }} /></>;
   }
 
 // ---------- Daily Risk Assessment & Toolbox Talk (bespoke form) ----------
  if (view === "form" && activeKey === "daily_risk_assessment") {
-   return (
-     <DailyRiskAssessmentForm
-       authFetch={authFetch}
-       onBack={backToHub}
-       onSubmitted={loadHistory}
-       onToast={notify}
-     />
-   );
+	   return (
+	     <><BlankWhsFormPrint formKey={activeKey} /><DailyRiskAssessmentForm
+	       authFetch={authFetch}
+	       onBack={backToHub}
+	       onSubmitted={loadHistory}
+	       onToast={notify}
+	     /></>
+	   );
  }
 
   if (view === "form" && activeKey === "ecological_field_swms") {
@@ -607,13 +608,13 @@ export default function StaffForms() {
  // ---------- Psychosocial Self Risk Assessment (bespoke form) ----------
   if (view === "form" && activeKey === "pre_mobilisation") {
     return (
-      <PreMobilisationChecklistForm
+      <><BlankWhsFormPrint formKey={activeKey} /><PreMobilisationChecklistForm
         authFetch={authFetch}
         userId={session?.user?.id}
         onBack={backToHub}
         onSubmitted={loadHistory}
         onToast={notify}
-      />
+      /></>
     );
   }
 
@@ -621,6 +622,7 @@ export default function StaffForms() {
   if (view === "form" && activeKey === "psychosocial_self_risk_assessment") {
     return (
       <div>
+        <BlankWhsFormPrint formKey={activeKey} />
         <button type="button" className="sf-back" onClick={backToHub}>← Back</button>
         <PsychosocialSelfRiskAssessment />
       </div>
@@ -631,6 +633,7 @@ export default function StaffForms() {
   if (view === "form" && activeKey === "first_aid_kit") {
     return (
       <div>
+        <BlankWhsFormPrint formKey={activeKey} />
         <button type="button" className="sf-back" onClick={backToHub}>← Back</button>
         <FirstAidKitChecks onSubmitted={loadHistory} />
       </div>
@@ -640,13 +643,13 @@ export default function StaffForms() {
   // ---------- Office Risk Assessment (dedicated plain-language checklist) ----------
   if (view === "form" && activeKey === "office_risk_assessment") {
     return (
-      <OfficeRiskAssessmentForm
+      <><BlankWhsFormPrint formKey={activeKey} /><OfficeRiskAssessmentForm
         authFetch={authFetch}
         userId={session?.user?.id}
         onBack={backToHub}
         onSubmitted={loadHistory}
         onToast={notify}
-      />
+      /></>
     );
   }
 
@@ -656,6 +659,7 @@ export default function StaffForms() {
     const sourceDocuments = FORM_REFERENCE_DOCS[activeKey] || [];
     return (
       <div className={`sf sf-theme-${theme}${activeKey === "site_erp" ? " sf-erp-form" : ""}`}>
+        <BlankWhsFormPrint formKey={activeKey} />
         <header className="sf-hero">
           <div className="sf-hero-topline">
             <span>Ecology Consulting - WHS field form</span>
@@ -775,6 +779,7 @@ export default function StaffForms() {
           <History size={15} /> My biological reports
         </button>
       </div>
+      <BlankWhsFormPrint />
 
       {byGroup.map((g) => (
         <section key={g.label} className="sf-group">

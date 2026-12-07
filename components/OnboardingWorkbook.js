@@ -59,6 +59,7 @@ import StaffLearningLibrary from "./StaffLearningLibrary";
 import SaasDomainVideos from "./SaasDomainVideos";
 import PortalManagement from "./PortalManagement";
 import { DraftOnboarding, MyOnboarding } from "./AssignedOnboarding";
+import BlankInductionPrintButton from "./BlankInductionPrintButton";
 import AdminOnboardingAssignments from "./AdminOnboardingAssignments";
 import StaffPortalTaskCalendar from "./StaffPortalTaskCalendar";
 import Noticeboard from "./Noticeboard";
@@ -5266,6 +5267,7 @@ export default function OnboardingWorkbook() {
               onToast={showToast}
               onboardingContent={
                 <div className="pm-onboarding-content">
+                  <BlankInductionPrintButton phases={data.phases} />
                   <StaffProgress onToast={showToast} />
                   <DraftOnboarding
                     onToast={showToast}
@@ -5442,6 +5444,7 @@ export default function OnboardingWorkbook() {
               onToast={showToast}
               onboardingContent={
                 <div className="pm-onboarding-content">
+                  <BlankInductionPrintButton phases={data.phases} />
                   <StaffProgress onToast={showToast} />
                   <DraftOnboarding
                     onToast={showToast}

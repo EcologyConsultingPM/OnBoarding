@@ -25,7 +25,7 @@ assert.match(firstAidRoute, /if \(personalHistory \|\| !access\.isAdmin\) query 
 assert.match(staffForms, /\/api\/whs-forms\?scope=mine/, "The staff history view must explicitly request its own WHS forms.");
 assert.match(staffForms, /\/api\/first-aid-kit-checks\?scope=mine/, "The staff history view must include the user’s first-aid checks.");
 assert.match(staffForms, /<FirstAidKitChecks onSubmitted=\{loadHistory\}/, "Submitting a first-aid check must refresh personal history.");
-assert.match(firstAidComponent, /export default function FirstAidKitChecks\(\{ onSubmitted \}\)/, "The first-aid form must accept a history-refresh callback.");
+assert.match(firstAidComponent, /export default function FirstAidKitChecks\(\{ onSubmitted(?:, blankPrint = false)? \}\)/, "The first-aid form must accept a history-refresh callback, with optional blank-print mode.");
 assert.match(firstAidComponent, /setSaved\(data\.check \|\| \{ check_date: checkDate \}\); onSubmitted\?\.\(\);/, "A saved first-aid check must refresh the form-history source.");
 
 assert.match(trackerRoute, /const auditReason = correctionReason \|\| "Administrative correction recorded without an additional note\.";/, "Timesheet corrections without a note must retain automatic audit provenance.");

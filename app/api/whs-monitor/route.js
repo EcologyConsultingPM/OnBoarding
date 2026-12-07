@@ -71,6 +71,8 @@ export async function GET(request) {
       byStatus: { drafts: draftCounts, talks: talkCounts, incidents: incidentCounts },
       awaiting,
       people: Array.from(people.values()).sort((a, b) => (b.drafts + b.talks + b.incidents + b.firstAid) - (a.drafts + a.talks + a.incidents + a.firstAid)),
+      firstAid: firstAidChecks.map((check) => ({ id: check.id, check_date: check.check_date, checked_by_name: check.checked_by_name || nameFrom(check.checked_by) })),
+      firstAidUnavailable: Boolean(firstAidResult.error),
     });
   } catch (error) {
     return serverError(error);

@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import { DRAFT_INDUCTION_PHASES } from '../lib/blankInductionDraft.mjs';
+import { blankInductionContent, buildBlankInductionHtml } from '../lib/blankInductionPrint.mjs';
+
+const phases = DRAFT_INDUCTION_PHASES.map(p => ({ label:p.label, subtitle:p.subtitle, sections:p.sections.map(s => ({ title:s.title, items:[], mentor:'PRIVATE-MENTOR', note:'PRIVATE-SECTION-NOTE' })) }));
+const draft = blankInductionContent(phases);
+assert.equal(draft.isDraft, true);
+assert.equal(draft.phases.length, 5);
+assert.equal(draft.phases.flatMap(p => p.sections).length, 14);
+assert.equal(draft.phases.flatMap(p => p.sections).flatMap(s => s.items).length, 38);
+const draftHtml = buildBlankInductionHtml(phases, 'https://example.invalid/logo.png');
+assert.match(draftHtml, /DRAFT FOR REVIEW/);
+assert.match(draftHtml, /no configured steps/);
+for (const p of DRAFT_INDUCTION_PHASES) for (const s of p.sections) for (const i of s.items) assert.ok(draftHtml.includes(i), i);
+assert.ok(!draftHtml.includes('PRIVATE-MENTOR'));
+assert.ok(!draftHtml.includes('PRIVATE-SECTION-NOTE'));
+assert.equal((draftHtml.match(/class="box"/g) || []).length, 38);
+
+const live = [{ label:'<Live>', subtitle:'Live subtitle', sections:[{ title:'Current section', mentor:'PRIVATE-MENTOR', items:[{ title:'Current <step> & review', done:true, date:'PRIVATE-DATE', notes:'PRIVATE-NOTES', comment:'PRIVATE-COMMENT', links:[{url:'PRIVATE-URL'}] }] }, { title:'Empty section', items:[] }] }];
+const copy = blankInductionContent(live);
+assert.equal(copy.isDraft, false);
+assert.deepEqual(copy.phases[0].sections[0].items, ['Current <step> & review']);
+const html = buildBlankInductionHtml(live,'https://example.invalid/logo.png');
+assert.match(html, /BLANK CHECKLIST/);
+assert.match(html, /Current &lt;step&gt; &amp; review/);
+assert.match(html, /&lt;Live&gt;/);
+assert.match(html, /No checklist steps are currently configured for this section/);
+assert.ok(!html.includes('DRAFT FOR REVIEW'));
+assert.ok(!html.includes('Record employee name, role and commencement date.'));
+for (const secret of ['PRIVATE-MENTOR','PRIVATE-DATE','PRIVATE-NOTES','PRIVATE-COMMENT','PRIVATE-URL']) assert.ok(!html.includes(secret), secret);
+assert.equal((html.match(/class="box"/g) || []).length,1);
+console.log('PASS: 5 phases, 14 sections, 38 draft steps; live items, empty sections, escaping and personal-data exclusion.');

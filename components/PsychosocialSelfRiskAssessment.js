@@ -116,8 +116,8 @@ function meetingDefaults(record) {
   };
 }
 
-export default function PsychosocialSelfRiskAssessment({ assessmentId = null }) {
-  const { session, isAdmin } = useAuth();
+export default function PsychosocialSelfRiskAssessment({ assessmentId = null, blankPrint = false }) {
+  const { session, isAdmin } = useAuth(blankPrint);
   const [assessment, setAssessment] = useState(null);
   const [assessments, setAssessments] = useState([]);
   const [form, setForm] = useState(emptyForm);
@@ -218,7 +218,7 @@ export default function PsychosocialSelfRiskAssessment({ assessmentId = null }) 
   const workerPayload = (action) => ({ id: assessment?.id, action, ...form });
   const displayDate = (value) => value ? new Date(`${value}T00:00:00`).toLocaleDateString("en-AU") : "—";
 
-  if (loading) return <p className="psa-loading" role="status">Loading confidential assessment…</p>;
+  if (loading && !blankPrint) return <p className="psa-loading" role="status">Loading confidential assessment…</p>;
 
   return (
     <section className="psa" aria-labelledby="psa-title">
@@ -283,6 +283,7 @@ export default function PsychosocialSelfRiskAssessment({ assessmentId = null }) 
               {HAZARD_CATEGORIES.map((category) => <label key={category} className={`psa-choice ${form.hazard_categories.includes(category) ? "active" : ""}`}><input type="checkbox" checked={form.hazard_categories.includes(category)} onChange={() => toggle("hazard_categories", category)} />{category}</label>)}
             </div></fieldset>
             {form.hazard_categories.map((category) => <label className="psa-field" key={category}><span>Category note · {category}</span><textarea rows={2} value={form.category_notes[category] || ""} onChange={(event) => setForm({ ...form, category_notes: { ...form.category_notes, [category]: event.target.value } })} placeholder="What is occurring, where or when?" /></label>)}
+            {blankPrint && <label className="psa-field"><span>Category notes — identify each category and describe what is occurring</span><textarea rows={4} readOnly value="" /></label>}
           </div></section>
 
           <section className="psa-section" aria-labelledby="psa-activities"><h3 id="psa-activities">Work activities and risk assessment</h3><div className="psa-body">

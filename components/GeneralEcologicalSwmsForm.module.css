@@ -29,6 +29,13 @@
 .root :global(.sig-clear) { position:absolute; right:2px; top:2px; padding:3px; width:auto; border:0; background:white; color:#5b6b76; }
 .root :global(.gswms__toolbar) { display:flex; flex-wrap:wrap; align-items:center; gap:8px; max-width:1122px; margin:0 auto 12px; }
 .root :global(.gswms__toolbar) button, .root :global(.gswms__source-links) button { font:inherit; padding:7px 10px; border:1px solid #adc2b2; border-radius:3px; color:#2f7d3f; background:#fff; cursor:pointer; }
+.root :global(.gswms__activity-select) { display:flex; flex-wrap:wrap; align-items:center; gap:8px; max-width:1122px; margin:0 auto 12px; font-weight:700; }
+.root :global(.gswms__activity-select) select { min-height:36px; max-width:100%; padding:6px; font:inherit; background:#fff; color:#243038; border:1px solid #a7b9ab; }
+.root :global(.gswms__activity) h2 { padding:9px 13px; background:#2f7d3f; color:white; font-size:16px; }
+.root :global(.gswms__activity) p { margin:8px 0; }
+.root :global(.gswms__activity) table { width:100%; border-collapse:collapse; }
+.root :global(.gswms__activity) th, .root :global(.gswms__activity) td { border:1px solid #cdd5db; padding:7px; text-align:left; vertical-align:top; }
+.root :global(.gswms__activity) th { color:white; background:#2f7d3f; }
 .root :global(.gswms__notice), .root :global(.gswms__error) { max-width:1122px; margin:0 auto 12px; padding:9px 12px; border-left:3px solid #2f7d3f; background:#f4f7f2; }
 .root :global(.gswms__error) { color:#8b3029; border-color:#8b3029; }
 .root :global(.gswms__source-links) { padding:8px 0; font-size:9px; }

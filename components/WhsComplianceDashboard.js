@@ -5,12 +5,13 @@ import { ShieldCheck, AlertTriangle, Clock, ClipboardCheck, FileText, X, CheckCi
 import { useAuth } from "../lib/AuthProvider";
 import PreMobilisationBiologicalRecord from "./PreMobilisationBiologicalRecord";
 import GeneralEcologicalSwmsRecord from "./GeneralEcologicalSwmsRecord";
+import CompletedWhsPrintButton from "./CompletedWhsPrintButton";
 
 const TYPE_LABEL = {
   daily_risk_assessment: "Daily Risk Assessment", office_risk_assessment: "Office Risk Assessment",
   injury_incident: "Injury / Incident", near_miss: "Near Miss", site_erp: "Site ERP",
   journey_plan: "Journey Plan", pre_mobilisation: "Pre-Mobilisation", toolbox_talk: "Toolbox Talk",
-  hazard_report: "Hazard Report",
+  hazard_report: "Hazard Report", job_safety_analysis: "Job Safety Analysis", first_aid_kit: "First Aid Kit Check", ecological_field_swms: "Ecological Field Survey SWMS",
 };
 
 // Default compliance checks offered when auditing a submission.
@@ -176,6 +177,7 @@ export default function WhsComplianceDashboard() {
       ]);
       const cData = await cRes.json(); const fData = await fRes.json();
       if (!cRes.ok) throw new Error(cData.error);
+      if (!fRes.ok) throw new Error(fData.error || "Could not load submitted forms.");
       setData(cData); setForms(fData.forms || []);
     } catch (e) { setError(e.message); }
   }, [authFetch]);
@@ -287,6 +289,7 @@ export default function WhsComplianceDashboard() {
       {/* Submitted forms register */}
       <div className="wcd-panel">
         <h3><FileText size={15} /> Submitted forms register</h3>
+        <p className="wcd-empty">Print / Save PDF opens the selected saved record only, without recording an audit. Choose Save as PDF in the print dialog. Treat printed and saved copies as confidential; use A4 landscape for the controlled SWMS.</p>
         {forms.length ? (
           <div className="wcd-register">
             {forms.map((f) => {
@@ -306,6 +309,7 @@ export default function WhsComplianceDashboard() {
                   </div>
                   <span className={`wcd-reg-status ${f.status}`}>{f.status}</span>
                   {currentAudit ? <span className={`wcd-audit-state ${currentAudit.corrective_status === "open" ? "open" : currentAudit.outcome}`}>{auditLabel}</span> : null}
+                  <CompletedWhsPrintButton record={f} />
                   <button className="wcd-audit-btn" disabled={Boolean(currentAudit)} title={currentAudit ? "This submission already has a recorded audit." : "Audit this submission"} onClick={() => openAudit(f)}><ClipboardCheck size={13} /> {currentAudit ? "Audited" : "Audit"}</button>
                 </div>
               );

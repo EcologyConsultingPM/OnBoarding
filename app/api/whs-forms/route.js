@@ -201,7 +201,9 @@ export async function POST(request) {
       if (details.templateVersion === 2 && !await generalSwmsSignaturesDecode(details)) {
         return Response.json({ error: "Every listed crew member must provide a valid PNG signature before submission." }, { status: 400 });
       }
-      const activity = details.templateVersion === 2 ? "General ecological survey work" : details.activity;
+      const activity = details.templateVersion === 2
+        ? (details.activityId === "flora-vegetation-weed-assessments-v1" ? "Flora, vegetation and weed assessments" : "General ecological survey work")
+        : details.activity;
       title = `Generic SWMS — Ecological Field Surveys: ${details.project} — ${activity}`;
       site = details.site;
       formDate = details.date;

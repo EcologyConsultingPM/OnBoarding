@@ -8,6 +8,7 @@ import {
   GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL, GENERAL_ECOLOGICAL_SWMS_HIGH_RISK,
   createBlankGeneralEcologicalSwmsDetails, normaliseGeneralEcologicalSwmsDetails,
   buildGeneralEcologicalSwmsHtml, isGeneralEcologicalSwmsDate,
+  FLORA_SWMS_ACTIVITY_ID, FLORA_SWMS_ACTIVITY_TITLE, FLORA_SWMS_ACTIVITY_ROWS,
 } from "../lib/generalEcologicalSwmsTemplate";
 
 const styleObject = value => Object.fromEntries(String(value || "").split(";").filter(Boolean).map(part => {
@@ -39,6 +40,7 @@ export default function GeneralEcologicalSwmsForm({
   const createdAt = useRef(Date.now());
   const submissionLock = useRef(false);
   const pendingPayload = useRef(null);
+  const signatureRevision = useRef(0);
   const activeUser = useRef(userId);
   useEffect(() => {
     activeUser.current=userId;
@@ -54,7 +56,7 @@ export default function GeneralEcologicalSwmsForm({
         } else window.sessionStorage.removeItem(key);
       } catch { try { window.sessionStorage.removeItem(key); } catch {} }
     }
-    pendingPayload.current=null; submissionLock.current=false;
+    pendingPayload.current=null; submissionLock.current=false; signatureRevision.current++;
     setForm(restored); setSubmitted(false); setBusy(false); setError(''); setMessage(''); setLoadedUser(userId); setDraftEpoch(n=>n+1);
   }, [userId]); // One draft identity per authenticated user, never shared localStorage.
   useEffect(() => {
@@ -95,8 +97,9 @@ export default function GeneralEcologicalSwmsForm({
     // stroke. Require visible dark pixels instead of treating that as a signature.
     const image=new Image();
     const signatureUser=userId;
+    const revision=signatureRevision.current;
     image.onload=()=>{
-      if(activeUser.current!==signatureUser) return;
+      if(activeUser.current!==signatureUser || signatureRevision.current!==revision) return;
       const canvas=document.createElement('canvas'); canvas.width=image.width; canvas.height=image.height;
       const ctx=canvas.getContext('2d'); ctx.drawImage(image,0,0);
       const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
@@ -105,7 +108,7 @@ export default function GeneralEcologicalSwmsForm({
       setTeam(index,'signature',ink>=12 ? value:'');
       if(ink<12) setError(`Draw a visible signature in crew row ${index+1}; an empty tap is not a signature.`);
     };
-    image.onerror=()=>setTeam(index,'signature',''); image.src=value;
+    image.onerror=()=>{ if(activeUser.current===signatureUser && signatureRevision.current===revision) setTeam(index,'signature',''); }; image.src=value;
   };
   const setFlag = (group,id,value) => edit(current => ({...current,[group]:{...current[group],[id]:value}}));
   const setRisk = (id,answer,isChecked) => edit(current => ({
@@ -169,8 +172,7 @@ export default function GeneralEcologicalSwmsForm({
     if(result.errors.length) { setError(result.errors.join(' ')); return null; }
     setError(''); return result.details;
   };
-  const printLandscape = async () => {
-    const details=complete(); if(!details) return;
+  const openPrint = async details => {
     const popup=window.open('', '_blank');
     if(!popup) { setError('Allow pop-ups to open the isolated landscape print document.'); return; }
     popup.opener=null;
@@ -178,6 +180,22 @@ export default function GeneralEcologicalSwmsForm({
     await Promise.all(Array.from(popup.document.images).map(img => img.complete ? Promise.resolve() : new Promise(resolve=>{img.onload=resolve;img.onerror=resolve;})));
     if(popup.document.fonts?.ready) await popup.document.fonts.ready;
     popup.focus(); popup.print();
+  };
+  const printLandscape = () => {
+    const details=complete(); if(details) openPrint(details);
+  };
+  const printBlank = () => {
+    const blank=createBlankGeneralEcologicalSwmsDetails();
+    blank.team=blank.team.map(() => ({name:'',role:'',signature:'',date:''}));
+    if(form.activityId === FLORA_SWMS_ACTIVITY_ID) blank.activityId=FLORA_SWMS_ACTIVITY_ID;
+    setError('');
+    openPrint(blank);
+  };
+  const selectActivity = value => {
+    if(form.team.some(member => member.signature) && !window.confirm('Changing the activity invalidates existing crew signatures. Continue and ask the crew to sign again?')) return;
+    signatureRevision.current++;
+    edit(current => ({...current, activityId:value || undefined, team:current.team.map(member => member.signature ? {...member,signature:'',date:''} : member)}));
+    setDraftEpoch(epoch => epoch + 1);
   };
   const downloadHtml = () => {
     const details=complete(); if(!details) return;
@@ -219,11 +237,12 @@ export default function GeneralEcologicalSwmsForm({
   };
   return <section className={`${styles.root} gswms`}>
     {/* @page must not affect the app's other forms; it is emitted only by the isolated exporter. */}
-    <div className="gswms__toolbar"><button type="button" onClick={onBack}>Back to forms</button><button type="button" onClick={printLandscape}>Print / Save landscape PDF</button><button type="button" onClick={downloadHtml}>Download completed HTML</button><button type="button" disabled={(!onSubmitDetails && !authFetch) || busy || submitted} onClick={submit}>{busy?'Submitting…':submitted?'Submitted':'Submit completed SWMS'}</button></div>
-    <p className="gswms__notice">Only blank cells and ticks can be changed. Drawn signatures are required for every listed worker, including a Field Lead. Select Yes or No in all 19 applicability rows. A tick is not authorisation to undertake high risk work. For PDF: choose Save as PDF, A4, Landscape, background graphics on, and browser headers/footers off.</p>
+    <div className="gswms__toolbar"><button type="button" onClick={onBack}>Back to forms</button><button type="button" onClick={printBlank}>Print / Save blank PDF</button><button type="button" onClick={printLandscape}>Print / Save completed PDF</button><button type="button" onClick={downloadHtml}>Download completed HTML</button><button type="button" disabled={(!onSubmitDetails && !authFetch) || busy || submitted} onClick={submit}>{busy?'Submitting…':submitted?'Submitted':'Submit completed SWMS'}</button></div>
+    <label className="gswms__activity-select">Activity addendum <select value={form.activityId || ''} disabled={busy || submitted} onChange={event => selectActivity(event.target.value)}><option value="">General ecological survey work only</option><option value={FLORA_SWMS_ACTIVITY_ID}>{FLORA_SWMS_ACTIVITY_TITLE}</option></select></label>
+    <p className="gswms__notice">The blank copy excludes your entries and signatures; it includes the selected activity addendum. Changing the activity invalidates existing crew signatures and their signing dates. Drawn signatures are required for every listed worker, including a Field Lead. Select Yes or No in all 19 applicability rows. A tick is not authorisation to undertake high risk work. For PDF: choose Save as PDF, A4, Landscape, background graphics on, and browser headers/footers off.</p>
     {error ? <p className="gswms__error" role="alert">{error}</p>:null}
     {message ? <p className="gswms__notice" role="status">{message}</p>:null}
-    <div className="gswms__viewport"><fieldset className={styles.sheetFieldset} disabled={submitted || busy} style={busy?{pointerEvents:'none'}:undefined}>{render(GENERAL_ECOLOGICAL_SWMS_TREE)}</fieldset></div>
+    <div className="gswms__viewport"><fieldset className={styles.sheetFieldset} disabled={submitted || busy} style={busy?{pointerEvents:'none'}:undefined}>{render(GENERAL_ECOLOGICAL_SWMS_TREE)}{form.activityId === FLORA_SWMS_ACTIVITY_ID && <section className="gswms__paper gswms__activity"><h2>Activity addendum — {FLORA_SWMS_ACTIVITY_TITLE}</h2><p>Apply these measures alongside the base SWMS and all applicable task-specific controls. Where requirements differ, follow the stricter applicable control. Assess and brief the site-specific risks before work.</p><table><thead><tr><th>Activity</th><th>Hazard</th><th>Risk</th><th>Control Measures</th></tr></thead><tbody>{FLORA_SWMS_ACTIVITY_ROWS.map(row=><tr key={row[0]}>{row.map((cell,index)=><td key={index}>{cell}</td>)}</tr>)}</tbody></table></section>}</fieldset></div>
     {checked.warnings.length ? <div className="gswms__notice">{checked.warnings.map(w=><p key={w}>{w}</p>)}</div>:null}
   </section>;
 }

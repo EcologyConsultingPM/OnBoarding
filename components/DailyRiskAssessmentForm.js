@@ -250,8 +250,8 @@ function SectionHead({ n, title, mandatory }) {
 /* ---------------------------------------------------------------
    Main component
 ----------------------------------------------------------------- */
-export default function DailyRiskAssessmentForm({ authFetch, onBack, onSubmitted, onToast }) {
-  const { user } = useAuth();
+export default function DailyRiskAssessmentForm({ authFetch, onBack, onSubmitted, onToast, blankPrint = false }) {
+  const { user } = useAuth(blankPrint);
   const [form, setForm] = useState(initialForm);
   const [restoredDraft, setRestoredDraft] = useState(false);
   const [errors, setErrors] = useState({});
