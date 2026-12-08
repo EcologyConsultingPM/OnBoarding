@@ -4,6 +4,7 @@ import AdminWhsMonitor from "./AdminWhsMonitor";
 import AdminStaffInduction from "./AdminStaffInduction";
 import InternalGovernance from "./InternalGovernance";
 import BiologicalHazardRegister from "./BiologicalHazardRegister";
+import AdminWhsMasterCatalogue from "./AdminWhsMasterCatalogue";
 
 // EC WHS & Forms contains safety monitoring, induction and internal governance.
 // Regulatory Watch is deliberately a separate Admin Portal domain.
@@ -30,7 +31,7 @@ export default function AdminWhsGovernance({ onToast, initialSubdomain = "monito
         <button role="tab" aria-selected={subdomain === "governance"} className={subdomain === "governance" ? "selected" : ""} onClick={() => changeSubdomain("governance")}><FileCheck2 size={14} /> Internal Governance</button>
         <button role="tab" aria-selected={subdomain === "biological"} className={subdomain === "biological" ? "selected" : ""} onClick={() => changeSubdomain("biological")}><ShieldCheck size={14} /> Biological Register</button>
       </div>
-      {subdomain === "induction" ? <AdminStaffInduction onDirtyChange={setInductionDirty} /> : subdomain === "biological" ? <BiologicalHazardRegister audience="admin" onToast={onToast} /> : subdomain === "governance" ? <InternalGovernance isAdmin={true} onToast={onToast} /> : <AdminWhsMonitor />}
+      {subdomain === "induction" ? <><AdminWhsMasterCatalogue /><AdminStaffInduction onDirtyChange={setInductionDirty} /></> : subdomain === "biological" ? <BiologicalHazardRegister audience="admin" onToast={onToast} /> : subdomain === "governance" ? <InternalGovernance isAdmin={true} onToast={onToast} /> : <AdminWhsMonitor />}
     </section>
   );
 }
