@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, ChevronLeft, Plus, Send, ShieldAlert, Trash2 } from "lucide-react";
 import SignaturePad from "./SignaturePad";
 import { useAuth } from "../lib/AuthProvider";
+import { WhsCorporateHeader, WhsCorporateFooter } from "./WhsCorporateBrand";
 
 /* ---------------------------------------------------------------
    Draft autosave — same device-local mechanism StaffForms already
@@ -160,7 +161,7 @@ function ChecklistTable({ title, rows, onChange, refWidth = 44, commentPlacehold
     <div className="dra-tbl-wrap">
       {title ? <div className="dra-tbl-label">{title}</div> : null}
       <div className="dra-tbl-scroll">
-        <table className="dra-table">
+        <table className="dra-table dra-checklist">
           <thead>
             <tr>
               {rows[0]?.ref ? <th style={{ width: refWidth }}>Ref</th> : null}
@@ -208,7 +209,7 @@ function EditableTable({ label, columns, rows, onChange, onAdd, onRemove, minRow
     <div className="dra-tbl-wrap">
       {label ? <div className="dra-tbl-label">{label}</div> : null}
       <div className="dra-tbl-scroll">
-        <table className="dra-table">
+        <table className="dra-table dra-editable">
           <thead>
             <tr>
               {columns.map((c) => <th key={c.key} style={c.width ? { width: c.width } : undefined}>{c.label}</th>)}
@@ -361,7 +362,7 @@ export default function DailyRiskAssessmentForm({ authFetch, onBack, onSubmitted
   if (submitted) {
     return (
       <div className="dra dra-confirm">
-        <style>{DRA_CSS}</style>
+        <style dangerouslySetInnerHTML={{ __html: DRA_CSS }} />
         <div className="dra-confirm-card">
           <div className="dra-confirm-icon"><CheckCircle2 size={30} /></div>
           <div className="dra-confirm-eyebrow">Submitted</div>
@@ -383,9 +384,10 @@ export default function DailyRiskAssessmentForm({ authFetch, onBack, onSubmitted
 
   return (
     <div className="dra">
-      <style>{DRA_CSS}</style>
+      <style dangerouslySetInnerHTML={{ __html: DRA_CSS }} />
       <button type="button" className="dra-back" onClick={onBack}><ChevronLeft size={15} /> Back to forms</button>
 
+      <div className="dra-brand-header"><WhsCorporateHeader /></div>
       <header className="dra-hero">
         <span className="dra-hero-code">EC-WHS-DRA-001 · Rev 2</span>
         <h1>Daily Risk Assessment &amp; Toolbox Talk</h1>
@@ -486,7 +488,7 @@ export default function DailyRiskAssessmentForm({ authFetch, onBack, onSubmitted
           <Field label="Applicable Standard Operating Procedures (SOPs) — select all that apply" full>
             <div className="dra-ppe-grid" style={{ marginTop: 6 }}>
               {SOP_LIST.map((item) => (
-                <label key={item} className="dra-tick" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 400, textTransform: "none", letterSpacing: 0, fontFamily: "'Archivo', sans-serif", color: "#3a4740" }}>
+                <label key={item} className="dra-tick" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 400, textTransform: "none", letterSpacing: 0, fontFamily: "Arial, Helvetica, sans-serif", color: "#3a4740" }}>
                   <input type="checkbox" checked={!!form.swmsRef[item]} onChange={(e) => setSwmsRef(item, e.target.checked)} /> {item}
                 </label>
               ))}
@@ -729,24 +731,29 @@ export default function DailyRiskAssessmentForm({ authFetch, onBack, onSubmitted
         </button>
         <p className="dra-submit-note">Submitting locks a copy of this form — including signatures — into your submission history and the WHS Monitoring register for review.</p>
       </div>
+      <div className="dra-brand-footer"><WhsCorporateFooter /></div>
     </div>
   );
 }
 
 /* ---------------------------------------------------------------
-   Scoped styles. Self-contained on purpose: this component doesn't
-   depend on the state of app/globals.css, which has been edited by
-   multiple parties this project. Colours match the approved
-   EC-WHS-DRA-001 mockup and the app's established type system
-   (Newsreader / Archivo / IBM Plex Mono).
+   Scoped styles. The document uses the Generic SWMS typography and
+   colours without depending on app/globals.css. Brand layout is also
+   specified here for the isolated static blank-print render.
 ----------------------------------------------------------------- */
 const DRA_CSS = `
-.dra { max-width: 900px; margin: 0 auto; padding: 24px 18px 80px; font-family: 'Archivo', -apple-system, Helvetica, Arial, sans-serif; color: #12211a; }
+.dra { max-width: 900px; margin: 0 auto; padding: 24px 18px 80px; font-family: Arial, 'Helvetica Neue', Helvetica, sans-serif; color: #243038; line-height: 1.45; }
+.dra *, .dra *::before, .dra *::after { box-sizing: border-box; }
+.dra-brand-header > header { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 12px 14px; border-bottom: 3px solid #2f7d3f; background: #fff; color: #244c32; font: 700 13px/1.4 Arial, Helvetica, sans-serif; }
+.dra-brand-header img { display: block; width: 170px; max-width: 42%; max-height: 65px; object-fit: contain; object-position: left center; }
+.dra-brand-header header > div { text-align: right; }
+.dra-brand-header header > div span { font-size: 11px; font-weight: 500; }
+.dra-brand-footer footer { margin-top: 18px; padding: 9px 0; border-top: 1px solid #aebeb2; color: #385723; font: 11px/1.4 Arial, Helvetica, sans-serif; }
 .dra-back { display: inline-flex; align-items: center; gap: 6px; background: none; border: none; color: #1f5a34; font-size: 13.5px; font-weight: 700; cursor: pointer; padding: 8px 0 14px; }
-.dra-hero { background: #eef3e4; border: 1px solid #d7e2c8; border-top: 5px solid #3f8f5f; border-radius: 12px 12px 0 0; padding: 20px 22px 16px; }
-.dra-hero-code { font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: #5a6b57; }
-.dra-hero h1 { font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: 30px; line-height: 1.08; margin: 8px 0 6px; color: #12211a; }
-.dra-hero p { margin: 0; font-size: 13.5px; color: #5c6b58; }
+.dra-hero { background: #f4f7f2; border: 1px solid #dbe2de; border-top: 0; padding: 20px 22px 16px; }
+.dra-hero-code { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #4b6052; }
+.dra-hero h1 { font-family: inherit; font-weight: 700; font-size: 27px; line-height: 1.2; margin: 8px 0 6px; color: #243038; }
+.dra-hero p { margin: 0; font-size: 13.5px; color: #4b6052; }
 .dra-notice { display: flex; align-items: flex-start; gap: 9px; margin: 12px 0 0; padding: 11px 14px; border-radius: 9px; font-size: 13px; line-height: 1.5; }
 .dra-notice-info { background: rgba(29,125,140,.08); border: 1px solid rgba(29,125,140,.24); color: #134a52; }
 .dra-notice-error { background: rgba(196,69,58,.08); border: 1px solid rgba(196,69,58,.3); color: #8a2f26; }
@@ -754,36 +761,35 @@ const DRA_CSS = `
 .dra-alert-info { background: rgba(29,125,140,.08); border: 1px solid rgba(29,125,140,.26); border-left: 3px solid #1d7d8c; color: #134a52; }
 .dra-alert-warn { background: rgba(201,138,30,.09); border: 1px solid rgba(201,138,30,.3); border-left: 3px solid #c98a1e; color: #7a5510; }
 .dra-alert-stop { background: rgba(196,69,58,.08); border: 1px solid rgba(196,69,58,.28); border-left: 3px solid #c4453a; color: #8a2f26; }
-.dra-section { border: 1px solid #e3ded2; border-top: none; background: #fdfbf6; }
+.dra-section { border: 1px solid #dbe2de; border-top: none; background: #fff; }
 .dra-section:first-of-type { border-top: 1px solid #e3ded2; }
-.dra-section-head { display: flex; align-items: center; gap: 11px; padding: 12px 18px; background: #f2f8f3; border-bottom: 1px solid #e3ded2; border-left: 4px solid #3f8f5f; }
+.dra-section-head { display: flex; align-items: center; gap: 11px; padding: 12px 18px; background: #2f7d3f; border-bottom: 1px solid #dbe2de; border-left: 4px solid #2f7d3f; }
 .dra-section-head.mandatory { border-left-color: #c4453a; }
-.dra-section-title { flex: 1; font-family: 'IBM Plex Mono', monospace; font-weight: 500; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: #2b6141; }
-.dra-section-head.mandatory .dra-section-title { color: #c4453a; }
-.dra-mand { font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; background: #c4453a; color: #fff; border-radius: 4px; padding: 3px 7px; }
+.dra-section-title { flex: 1; font-weight: 700; font-size: 14px; color: #fff; }
+.dra-mand { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; background: #a5342a; color: #fff; border-radius: 4px; padding: 3px 7px; }
 .dra-section-body { padding: 16px 18px 18px; }
 .dra-hint { background: rgba(63,143,95,.1); border: 1px solid rgba(63,143,95,.34); border-left: 3px solid #3f8f5f; border-radius: 8px; padding: 9px 12px; font-size: 12.5px; line-height: 1.5; color: #2b6141; margin: 0 0 14px; }
 .dra-lead { font-size: 13px; line-height: 1.6; color: #3a4740; margin: 0 0 12px; }
 .dra-row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px; }
 .dra-row2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 12px; }
-.dra-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 700; color: #3a4740; }
+.dra-field { display: flex; flex-direction: column; min-width: 0; gap: 5px; font-size: 12px; font-weight: 700; color: #3a4740; }
 .dra-field.dra-full { grid-column: 1 / -1; }
-.dra-field input, .dra-field select, .dra-field textarea { font-family: 'Archivo', sans-serif; font-weight: 400; font-size: 13.5px; color: #12211a; border: 1px solid #cdd8c6; border-radius: 8px; padding: 9px 11px; background: #fff; }
+.dra-field input, .dra-field select, .dra-field textarea { min-width: 0; max-width: 100%; font-family: inherit; font-weight: 400; font-size: 13.5px; color: #12211a; border: 1px solid #cdd8c6; border-radius: 8px; padding: 9px 11px; background: #fff; }
 .dra-field textarea { min-height: 64px; resize: vertical; }
 .dra-field.dra-invalid input, .dra-field.dra-invalid select, .dra-field.dra-invalid textarea { border-color: #c4453a; background: #fef4f2; }
 .dra-field-error { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: #c4453a; }
 .dra-table-error { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: #c4453a; background: #fef4f2; border: 1px solid rgba(196,69,58,.3); border-radius: 8px; padding: 8px 12px; margin: 0 0 12px; }
 .dra-tbl-wrap { margin-bottom: 14px; }
-.dra-tbl-label { font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: #6b7770; margin-bottom: 7px; }
+.dra-tbl-label { font-size: 12px; font-weight: 700; color: #385723; margin-bottom: 7px; }
 .dra-tbl-scroll { overflow-x: auto; border: 1px solid #e3ded2; border-radius: 9px; }
 .dra-table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 560px; }
-.dra-table th { text-align: left; font-family: 'IBM Plex Mono', monospace; font-size: 11px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: #6b7770; padding: 8px 10px; background: #f2f8f3; border-bottom: 1px solid #e3ded2; white-space: nowrap; }
+.dra-table th { text-align: left; font-size: 11.5px; font-weight: 700; color: #fff; padding: 8px 10px; background: #2f7d3f; border-bottom: 1px solid #dbe2de; white-space: normal; overflow-wrap: anywhere; }
 .dra-table td { padding: 7px 9px; border-bottom: 1px solid #eee9dd; vertical-align: middle; }
 .dra-table tr.dra-alt td { background: #faf8f2; }
-.dra-table .dra-ref { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6b7770; }
+.dra-table .dra-ref { font-size: 11px; font-weight: 700; color: #506157; }
 .dra-table .dra-desc { font-size: 12.5px; color: #3a4740; }
 .dra-table .dra-c { text-align: center; padding: 6px 10px; }
-.dra-table input[type=text] { width: 100%; border: 1px solid #dfe4d5; border-radius: 6px; padding: 6px 8px; font-size: 12.5px; font-family: inherit; }
+.dra-table input[type=text] { width: 100%; min-width: 0; border: 1px solid #dfe4d5; border-radius: 6px; padding: 6px 8px; font-size: 12.5px; font-family: inherit; }
 .dra-table input[type=checkbox] { width: 22px; height: 22px; cursor: pointer; }
 .dra-row-remove { background: none; border: none; color: #a5342a; cursor: pointer; padding: 4px; display: inline-flex; align-items: center; }
 .dra-add-row { display: inline-flex; align-items: center; gap: 6px; background: #eef3e4; border: 1px dashed #9cbf7a; border-radius: 8px; padding: 7px 13px; font-size: 12px; font-weight: 700; color: #2c6a34; cursor: pointer; font-family: inherit; }
@@ -792,29 +798,30 @@ const DRA_CSS = `
 .dra-tick input { width: 16px; height: 16px; }
 .dra-hoc { display: flex; flex-direction: column; gap: 9px; margin-bottom: 14px; }
 .dra-hoc-row { display: flex; border: 1px solid #e3ded2; border-radius: 9px; overflow: hidden; }
-.dra-hoc-rank { flex: 0 0 150px; padding: 12px 14px; color: #fff; font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; display: flex; flex-direction: column; gap: 4px; }
+.dra-hoc-rank { flex: 0 0 150px; padding: 12px 14px; color: #fff; font-size: 11px; font-weight: 700; text-transform: uppercase; display: flex; flex-direction: column; gap: 4px; }
 .dra-hoc-rank span { font-size: 9px; opacity: .85; font-weight: 400; letter-spacing: .04em; }
 .dra-hoc-desc { flex: 1; padding: 12px 14px; font-size: 12.5px; line-height: 1.5; color: #3a4740; background: #fff; }
 .dra-crew-list { display: flex; flex-direction: column; gap: 16px; margin-bottom: 12px; }
 .dra-crew-row { border: 1px solid #e3ded2; border-radius: 10px; padding: 14px; background: #fff; position: relative; }
 .dra-crew-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 10px; }
+.dra .sig-label { font-family: inherit; }
 .dra-crew-remove { display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; font-size: 11.5px; font-weight: 700; }
 .dra-submit-bar { margin-top: 22px; padding: 20px; border-radius: 12px; border: 1px solid rgba(31,90,52,.28); background: #fffdf8; text-align: center; }
 .dra-submit-warning { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: #a5772b; margin: 0 0 12px; }
 .dra-submit-ready { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: #2c6a34; margin: 0 0 12px; }
-.dra-btn-primary { display: inline-flex; align-items: center; gap: 8px; background: #1f5a34; color: #fff; border: none; border-radius: 10px; padding: 13px 26px; font-size: 14.5px; font-weight: 600; cursor: pointer; font-family: 'Archivo', sans-serif; }
+.dra-btn-primary { display: inline-flex; align-items: center; gap: 8px; background: #1f5a34; color: #fff; border: none; border-radius: 10px; padding: 13px 26px; font-size: 14.5px; font-weight: 600; cursor: pointer; font-family: inherit; }
 .dra-btn-primary:hover { background: #164426; }
 .dra-btn-primary:disabled { background: #9aa69c; cursor: not-allowed; }
 .dra-submit-note { margin: 12px 0 0; font-size: 12px; color: #6b7770; line-height: 1.5; }
 .dra-confirm { display: flex; align-items: center; justify-content: center; min-height: 70vh; padding: 24px 18px; }
 .dra-confirm-card { max-width: 480px; text-align: center; background: #0b2016; color: #f2f6ef; border-radius: 18px; padding: 40px 32px; box-shadow: 0 26px 60px -24px rgba(6,18,12,.6); }
 .dra-confirm-icon { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 50%; background: rgba(233,201,121,.16); color: #e7c979; margin-bottom: 16px; }
-.dra-confirm-eyebrow { font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #e7c979; margin-bottom: 10px; }
-.dra-confirm-card h1 { font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: 26px; margin: 0 0 12px; }
+.dra-confirm-eyebrow { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #e7c979; margin-bottom: 10px; }
+.dra-confirm-card h1 { font-family: inherit; font-weight: 700; font-size: 26px; margin: 0 0 12px; }
 .dra-confirm-card p { font-size: 13.5px; line-height: 1.6; color: rgba(242,246,239,.85); margin: 0 0 8px; }
 .dra-confirm-sub { font-size: 12.5px !important; color: rgba(242,246,239,.6) !important; }
 .dra-confirm-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 22px; }
-.dra-btn-ghost { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.24); color: #eaf1e8; border-radius: 10px; padding: 11px 20px; font-size: 13.5px; font-weight: 600; cursor: pointer; font-family: 'Archivo', sans-serif; }
+.dra-btn-ghost { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.24); color: #eaf1e8; border-radius: 10px; padding: 11px 20px; font-size: 13.5px; font-weight: 600; cursor: pointer; font-family: inherit; }
 @media (max-width: 720px) {
   .dra-row3, .dra-row2, .dra-crew-grid { grid-template-columns: 1fr; }
   .dra-ppe-grid { grid-template-columns: 1fr 1fr; }
@@ -822,5 +829,29 @@ const DRA_CSS = `
 }
 @media (max-width: 640px) {
   .dra-ppe-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .dra-brand-header > header { align-items: flex-start; flex-direction: column; gap: 7px; }
+  .dra-brand-header img { max-width: 65%; }
+  .dra-brand-header header > div { text-align: left; }
+  .dra-hoc-row { flex-direction: column; }
+  .dra-hoc-rank { flex-basis: auto; }
+}
+/* The isolated blank copy contains no draft data or live submission actions. */
+.blank-copy .dra { max-width: none; margin: 0; padding: 0; }
+.blank-copy .dra-notice, .blank-copy .dra-submit-bar { display: none; }
+.blank-copy .dra-tbl-scroll { overflow: visible; }
+.blank-copy .dra-table { width: 100%; min-width: 0; table-layout: fixed; }
+.blank-copy .dra-table th, .blank-copy .dra-table td { padding: 5px 4px; overflow-wrap: anywhere; }
+.blank-copy .dra-checklist th:nth-last-child(2), .blank-copy .dra-checklist th:nth-last-child(3), .blank-copy .dra-checklist th:nth-last-child(4) { width: 32px !important; }
+.blank-copy .dra-editable th { width: auto !important; }
+.blank-copy .dra-editable th:last-child, .blank-copy .dra-editable td:last-child { display: none; }
+.blank-copy .dra-table input[type=text] { width: 100%; min-width: 0; }
+.blank-copy .dra-section-head { break-after: avoid; }
+.blank-copy .dra-row3, .blank-copy .dra-row2, .blank-copy .dra-field { break-inside: avoid; }
+.blank-copy .dra-table tr, .blank-copy .dra-crew-row, .blank-copy .dra-hoc-row { break-inside: avoid; }
+@media print {
+  .blank-copy .dra { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .blank-copy .dra-crew-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 `;

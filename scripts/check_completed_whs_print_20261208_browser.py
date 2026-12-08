@@ -40,7 +40,10 @@ export default function Page(){return <AdminWhsMonitor/>}''')
             except Exception: time.sleep(.5)
         else: raise RuntimeError('fixture did not start')
         with sync_playwright() as p:
-            browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']);ctx=browser.new_context(viewport={'width':1600,'height':1000})
+            # Playwright expressions need eval, which the print CSP rightly
+            # forbids. Bypass it in this synthetic browser only and assert
+            # that the rendered production HTML still contains the CSP.
+            browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']);ctx=browser.new_context(viewport={'width':1600,'height':1000},bypass_csp=True)
             ctx.add_init_script('window.print=()=>{window.__printed=true}')
             calls=[]
             def intercept(route):
@@ -72,6 +75,7 @@ export default function Page(){return <AdminWhsMonitor/>}''')
                 row=page.locator('.wcd-reg-row').filter(has_text=f'Fixture {t}')
                 assert row.count()==1,t
                 pop=open_print(row.get_by_role('button',name='Print / Save PDF'))
+                assert pop.locator('meta[http-equiv="Content-Security-Policy"]').count()==1
                 txt=pop.locator('body').inner_text()
                 for part in [f'COMMENT_SENTINEL_{i}','FIRST_ACTION','SECOND_CHECK','LATER_ROW_FIELD','DEEP_NESTED_VALUE','No (false)','SECOND_LINE','REVIEW_NOTE']:
                     assert part in txt,(t,part)

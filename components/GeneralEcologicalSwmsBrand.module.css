@@ -1,0 +1,32 @@
+.root :global(.gswms__toolbar),
+.root :global(.gswms__activity-select),
+.root :global(.gswms__notice),
+.root :global(.gswms__error) {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.root :global(.gswms__toolbar) button,
+.root :global(.gswms__activity-select) select {
+  min-height: 40px;
+}
+.root :global(.gswms__identity) label { font-size: 12px; }
+.root :global(.gswms__source-links) { font-size: 11px; }
+.root :global(.gswms__source-links) button { font-size: 11px; min-height: 32px; }
+.scrollHint {
+  display: none;
+  max-width: 1122px;
+  margin: 0 auto 8px;
+  color: #385723;
+  font: 12px/1.4 Arial, Helvetica, sans-serif;
+}
+@media screen {
+  .root :global(.gswms__paper) table { font-size: 12px !important; }
+  .root :global(.gswms__paper) input:not([type="checkbox"]) { font-size: 14px; min-height: 34px; }
+}
+@media screen and (max-width: 1020px) {
+  .scrollHint { display: block; }
+  .root :global(.gswms__viewport) { padding: 8px; }
+}
+@media print {
+  .scrollHint { display: none; }
+}

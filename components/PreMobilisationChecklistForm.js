@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, ChevronLeft, Printer, Send, ShieldAlert } from "lucide-react";
 import SignaturePad from "./SignaturePad";
+import { WhsCorporateHeader, WhsCorporateFooter } from "./WhsCorporateBrand";
 import {
   BIOLOGICAL_CHECK_OUTCOMES,
   CHECK_OUTCOMES,
@@ -96,10 +97,13 @@ function mergeDraft(draft) {
 }
 
 function FormField({ label, required, error, children, help, full = false }) {
+  // Native text inputs can clip long saved values in print; blank copies keep their writable controls.
+  const printValue = children?.type === "input" || children?.type === "select";
   return (
     <label className={`pmc-field${full ? " pmc-field--full" : ""}${error ? " pmc-field--invalid" : ""}`}>
       <span className="pmc-label">{label}{required ? <abbr title="required"> *</abbr> : null}</span>
       {children}
+      {printValue ? <span className="pmc-print-only pmc-print-value">{children.props.value || "—"}</span> : null}
       {help ? <small>{help}</small> : null}
       {error ? <em><AlertCircle size={13} /> {error}</em> : null}
     </label>
@@ -280,13 +284,13 @@ export default function PreMobilisationChecklistForm({ authFetch, userId, onBack
   };
 
   if (!blankPrint && loadedDraftKey !== draftKey(userId)) {
-    return <div className="pmc"><style>{PMC_CSS}{PMC_RESPONSIVE_CSS}</style><p className="pmc-hint" role="status">Loading your saved checklist draft…</p></div>;
+    return <div className="pmc"><style dangerouslySetInnerHTML={{ __html: PMC_CSS + PMC_RESPONSIVE_CSS }} /><p className="pmc-hint" role="status">Loading your saved checklist draft…</p></div>;
   }
 
   if (submitted) {
     return (
       <div className="pmc pmc-confirm">
-        <style>{PMC_CSS}{PMC_RESPONSIVE_CSS}</style>
+        <style dangerouslySetInnerHTML={{ __html: PMC_CSS + PMC_RESPONSIVE_CSS }} />
         <main className="pmc-confirm-card">
           <CheckCircle2 size={36} aria-hidden="true" />
           <p className="pmc-kicker">{PRE_MOBILISATION_DOCUMENT_LABEL}</p>
@@ -312,7 +316,8 @@ export default function PreMobilisationChecklistForm({ authFetch, userId, onBack
 
   return (
     <div className="pmc">
-      <style>{PMC_CSS}{PMC_RESPONSIVE_CSS}</style>
+      <style dangerouslySetInnerHTML={{ __html: PMC_CSS + PMC_RESPONSIVE_CSS }} />
+      <WhsCorporateHeader />
       <header className="pmc-masthead">
         <div>
           <p className="pmc-kicker">Operations · Vehicle pre-start</p>
@@ -433,6 +438,7 @@ export default function PreMobilisationChecklistForm({ authFetch, userId, onBack
         </form>
       </main>
       <footer className="pmc-footer">Ecology Consulting · {PRE_MOBILISATION_DOCUMENT_LABEL} · Controlled document · Complete, sign, print or save as PDF, then file to the project record.</footer>
+      <div className="pmc-brand-footer"><WhsCorporateFooter /></div>
     </div>
   );
 }
@@ -444,7 +450,12 @@ const PMC_CSS = `
 // Separate responsive layer to keep the controlled document CSS legible when
 // the checklist is completed on a tablet or phone.
 const PMC_RESPONSIVE_CSS = `
-.pmc { font-family: Inter, Arial, sans-serif; font-size: 14px; }
+.pmc { --ink: #243038; --muted: #52655a; --line: #dbe2de; --paper: #fff; --wash: #eef5ed; --accent: #2f7d3f; --accent-dark: #245e31; font-family: Arial, Helvetica, sans-serif; font-size: 14px; }
+.pmc h1 { font-family: Arial, Helvetica, sans-serif; }
+.pmc-masthead { border-top: 0; }
+.pmc-brand-footer { padding: 0 32px 12px; }
+.pmc-inspection-notes p { background: #f4f7f2; }
+.pmc-field input:focus, .pmc-field select:focus, .pmc-field textarea:focus, .pmc-table textarea:focus, .pmc-button:focus-visible { outline-color: #3f93cf; }
 .pmc h1, .pmc h2, .pmc h3 { letter-spacing: normal; }
 .pmc-table { min-width: 650px; font-size: 14px; }
 .pmc-table th, .pmc-table td { padding: 12px; }
@@ -459,7 +470,7 @@ const PMC_RESPONSIVE_CSS = `
 .pmc-outcome { min-height: 38px; padding: 8px 10px; font-size: 13px; font-weight: 700; }
 .pmc .pmc-outcome input[type="radio"] { appearance: auto !important; box-sizing: border-box; flex: 0 0 16px !important; width: 16px !important; min-width: 16px !important; max-width: 16px !important; height: 16px !important; min-height: 16px !important; max-height: 16px !important; margin: 0 !important; padding: 0 !important; box-shadow: none; accent-color: var(--accent); cursor: pointer; }
 .pmc .pmc-outcome input[type="radio"]:focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
-.pmc-outcome:has(input:checked) { border-color: var(--accent-dark); background: #ece8ff; color: #30276a; }
+.pmc-outcome:has(input:checked) { border-color: var(--accent-dark); background: #eaf5ea; color: #245e31; }
 .pmc-outcome--no { border-color: #d99d98; }
 .pmc-outcome--fail:has(input:checked), .pmc-outcome--no:has(input:checked) { border-color: #aa3b34; background: #fff0ee; color: #802a23; }
 .pmc-field input, .pmc-field select, .pmc-field textarea, .pmc-table textarea { min-height: 42px; font-size: 14px; line-height: 1.45; }
@@ -474,6 +485,7 @@ const PMC_RESPONSIVE_CSS = `
 @media (max-width: 760px) {
   .pmc-main { padding: 16px; }
   .pmc-toolbar, .pmc-footer { padding-left: 16px; padding-right: 16px; }
+  .pmc-brand-footer { padding-left: 16px; padding-right: 16px; }
   .pmc-toolbar .pmc-button { flex: 1 1 150px; min-height: 44px; }
   .pmc-section-head { align-items: flex-start; padding: 12px 14px; }
   .pmc-section-head h2 { font-size: 12px; line-height: 1.35; }
@@ -507,6 +519,8 @@ const PMC_RESPONSIVE_CSS = `
   .pmc-check-text { font-size: 10px; line-height: 1.35; }
   .pmc-outcomes, .pmc-table textarea, .pmc-field textarea, .pmc-signature-field .sig { display: none !important; }
   .pmc-print-only { display: block !important; }
+  body:not(.blank-copy) .pmc-field input, body:not(.blank-copy) .pmc-field select { display: none; }
+  .pmc-print-value { min-height: 22px; padding: 4px 6px; border: 1px solid #a7b9ab; white-space: pre-wrap; overflow-wrap: anywhere; }
   .pmc-print-outcome { margin: 4px 0 0; font-size: 9px; }
   .pmc-print-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .pmc-print-signature { width: 100%; max-width: 320px; max-height: 100px; object-fit: contain; object-position: left center; }
@@ -514,6 +528,7 @@ const PMC_RESPONSIVE_CSS = `
   .pmc-grid--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pmc-grid--two, .pmc-inspection-notes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pmc-hint, .pmc-proceed span { font-size: 10px; }
+  .pmc-brand-footer { padding: 0 12px 10px; }
 }
 `;
 

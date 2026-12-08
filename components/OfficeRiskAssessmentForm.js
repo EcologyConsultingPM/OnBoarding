@@ -3,12 +3,76 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, ChevronLeft, ClipboardCheck, Save, Send } from "lucide-react";
 import SignaturePad from "./SignaturePad";
+import { WhsCorporateHeader, WhsCorporateFooter } from "./WhsCorporateBrand";
 import { OFFICE_RISK_CHECKLIST, OFFICE_RISK_ITEM_IDS } from "../lib/officeRiskChecklist";
 import { OFFICE_RISK_STYLE } from "../lib/officeRiskStyles";
 
 const DRAFT_PREFIX = "ecology-consulting:whs-form:office_risk_assessment";
 const DRAFT_TTL = 1000 * 60 * 60 * 24 * 14;
 const ANSWERS = ["yes", "no"];
+
+// Scoped overrides keep this document aligned with the Generic SWMS and also
+// travel with the static blank-print render when app stylesheets are absent.
+// Both style strings are trusted constants; no form values are interpolated.
+const OFFICE_CORPORATE_STYLE = `
+  .ora { color:#243038; font-family:Arial,'Helvetica Neue',Helvetica,sans-serif; }
+  .ora .ora-brand > header { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:12px 14px; border-bottom:3px solid #2f7d3f; background:#fff; color:#244c32; font:700 13px/1.4 Arial,Helvetica,sans-serif; }
+  .ora .ora-brand > header img { display:block; width:170px; max-width:42%; max-height:65px; object-fit:contain; object-position:left center; }
+  .ora .ora-brand > header div { text-align:right; }
+  .ora .ora-brand > header span { font-size:11px; font-weight:500; }
+  .ora .ora-brand-footer > footer { margin-top:18px; padding:9px 0; border-top:1px solid #aebeb2; color:#385723; font:11px/1.4 Arial,Helvetica,sans-serif; text-align:left; }
+  .ora-back, .ora-section > header > span, .ora-section h2, .ora input, .ora textarea, .ora-choice, .ora-button, .ora-hero span, .ora-kicker, .ora-category-head > span, .ora-item-title > span { font-family:Arial,'Helvetica Neue',Helvetica,sans-serif; }
+  .ora-hero { margin-top:14px; padding:22px; border:1px solid #cdd5db; border-left:4px solid #2f7d3f; border-radius:3px; background:#f4f7f2; box-shadow:none; color:#243038; }
+  .ora-hero > svg, .ora-hero span, .ora-kicker { color:#2f7d3f; }
+  .ora h1 { color:#174b30; font:700 clamp(26px,4vw,34px)/1.15 Arial,'Helvetica Neue',Helvetica,sans-serif; letter-spacing:0; }
+  .ora-hero p { color:#46554b; }
+  .ora-section { border-color:#cdd5db; border-radius:3px; background:#fff; box-shadow:none; }
+  .ora-section > header { border-color:#cdd5db; background:#eaf2e8; }
+  .ora-section > header > span, .ora-category-head > span { border-radius:3px; background:#2f7d3f; box-shadow:none; }
+  .ora-section h2 { color:#174b30; }
+  .ora-progress { border-color:#b7ccb8; background:#f4f7f2; color:#385723; }
+  .ora-details-grid label, .ora-note, .ora-signed-date { min-width:0; color:#304c38; font-size:12px; letter-spacing:0; text-transform:none; }
+  .ora input, .ora textarea { min-width:0; border-color:#a7b9ab; border-radius:3px; color:#243038; }
+  .ora input:focus-visible, .ora textarea:focus-visible, .ora button:focus-visible { outline:2px solid #3f93cf; outline-offset:2px; }
+  .ora-guide { border-color:#c6d9c5; border-left-color:#2f7d3f; background:#f4f7f2; color:#304c38; }
+  .ora-guide b { color:#174b30; }
+  .ora-category { border-color:#cdd5db; border-radius:3px; }
+  .ora-category-head { background:#f4f7f2; color:#174b30; }
+  .ora-category-head[aria-expanded="true"] { border-left-color:#2f7d3f; background:#eaf2e8; }
+  .ora-category-body { border-color:#cdd5db; background:#fff; }
+  .ora-item-title > span { color:#2f7d3f; }
+  .ora-question b { color:#304c38; font-size:12px; }
+  .ora-submit { border-color:#cdd5db; border-radius:3px; background:#f4f7f2; box-shadow:none; }
+  .ora-submit p { color:#46554b; }
+  .ora-button { border-color:#2f7d3f; border-radius:3px; background:#2f7d3f; color:#fff; }
+  .ora-button:hover { border-color:#235f30; background:#235f30; color:#fff; }
+  .ora-button--secondary, .ora-confirm .ora-button--secondary { border-color:#2f7d3f; background:#fff; color:#2f7d3f; }
+  .ora-button--secondary:hover { border-color:#235f30; background:#eaf2e8; color:#174b30; }
+  .ora-confirm { border-color:#cdd5db; border-radius:3px; background:#fff; box-shadow:none; color:#243038; }
+  .ora-confirm > svg { margin-top:20px; color:#2f7d3f; }
+  .ora-confirm h1 { color:#174b30; }
+  .ora-confirm p { color:#46554b; }
+  @media (max-width:520px) {
+    .ora .ora-brand > header { align-items:flex-start; flex-direction:column; gap:7px; }
+    .ora .ora-brand > header img { max-width:65%; }
+    .ora .ora-brand > header div { text-align:left; }
+  }
+  @media print {
+    .ora { max-width:none; padding:0; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    .ora .ora-brand > header, .ora .ora-brand-footer > footer, .ora-item { break-inside:avoid; page-break-inside:avoid; }
+    .ora-section, .ora-category { overflow:visible; break-inside:auto; page-break-inside:auto; }
+    .ora-section > header, .ora-category-head { break-after:avoid; page-break-after:avoid; }
+    .ora-item { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+    .ora-item-title, .ora-note { grid-column:1 / -1; }
+    .ora-section.ora-signoff, .blank-copy .ora-section.ora-signoff { break-inside:avoid !important; page-break-inside:avoid !important; }
+    .blank-copy .ora-item { gap:7px; padding:8px 4px; }
+    .blank-copy .ora-question { gap:4px; }
+    .blank-copy .ora-choice { min-height:28px; }
+    .blank-copy .ora-note { display:block; }
+    .blank-copy .ora-note small { margin-left:4px; }
+    .blank-copy .ora-note textarea { display:block; height:44px; min-height:44px !important; margin-top:4px; }
+  }
+`;
 
 function draftKey(userId) {
   return `${DRAFT_PREFIX}:${userId || "anonymous"}`;
@@ -167,7 +231,8 @@ export default function OfficeRiskAssessmentForm({ authFetch, userId, onBack, on
   if (submitted) {
     return (
       <section className="ora ora-confirm" aria-live="polite">
-        <style>{OFFICE_RISK_STYLE}</style>
+        <style dangerouslySetInnerHTML={{ __html: `${OFFICE_RISK_STYLE}\n${OFFICE_CORPORATE_STYLE}` }} />
+        <div className="ora-brand"><WhsCorporateHeader /></div>
         <CheckCircle2 size={34} />
         <p className="ora-kicker">Submitted</p>
         <h1>Office Risk Assessment recorded</h1>
@@ -176,14 +241,16 @@ export default function OfficeRiskAssessmentForm({ authFetch, userId, onBack, on
           <button type="button" className="ora-button ora-button--secondary" onClick={onBack}><ChevronLeft size={16} /> Back to forms</button>
           <button type="button" className="ora-button" onClick={() => { setForm(initialForm()); setSubmitted(null); setErrors({}); }}>Start another assessment</button>
         </div>
+        <div className="ora-brand-footer"><WhsCorporateFooter /></div>
       </section>
     );
   }
 
   return (
     <section className="ora" aria-labelledby="ora-title">
-      <style>{OFFICE_RISK_STYLE}</style>
+      <style dangerouslySetInnerHTML={{ __html: `${OFFICE_RISK_STYLE}\n${OFFICE_CORPORATE_STYLE}` }} />
       <button type="button" className="ora-back" onClick={onBack}><ChevronLeft size={16} /> Back to WHS &amp; EC Forms</button>
+      <div className="ora-brand"><WhsCorporateHeader /></div>
       <header className="ora-hero">
         <div><span>EC-WHS-ORA-001 · Rev 2</span><h1 id="ora-title">Office Risk Assessment</h1><p>A plain-English check for office and home-work areas. Answer every item based on what you can see; no equipment or technical measurements are needed.</p></div>
         <ClipboardCheck aria-hidden="true" size={32} />
@@ -237,7 +304,7 @@ export default function OfficeRiskAssessmentForm({ authFetch, userId, onBack, on
         </div>
       </section>
 
-      <section className="ora-section">
+      <section className="ora-section ora-signoff">
         <header><span>3</span><div><h2>Sign-off</h2><p>Confirm this reflects what was checked today.</p></div></header>
         <div className="ora-body">
           <SignaturePad label="Assessor signature — sign with your finger or mouse" value={form.signature} onChange={(signature) => set("signature", signature)} />
@@ -251,6 +318,7 @@ export default function OfficeRiskAssessmentForm({ authFetch, userId, onBack, on
         <button type="button" className="ora-button ora-button--secondary" onClick={() => { writeDraft(userId, form); onToast?.("Office Risk Assessment draft saved on this device."); }}><Save size={16} /> Save draft</button>
         <button type="button" className="ora-button" disabled={submitting} onClick={submit}><Send size={16} /> {submitting ? "Submitting…" : "Submit assessment"}</button>
       </div>
+      <div className="ora-brand-footer"><WhsCorporateFooter /></div>
     </section>
   );
 }

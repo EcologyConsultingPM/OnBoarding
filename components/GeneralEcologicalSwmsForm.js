@@ -2,14 +2,44 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./GeneralEcologicalSwmsForm.module.css";
+import brandStyles from "./GeneralEcologicalSwmsBrand.module.css";
 import SignaturePad from "./SignaturePad";
 import {
   GENERAL_ECOLOGICAL_SWMS_TREE, GENERAL_ECOLOGICAL_SWMS_MANIFEST,
   GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL, GENERAL_ECOLOGICAL_SWMS_HIGH_RISK,
+  GENERAL_ECOLOGICAL_SWMS_HEADER_HTML, GENERAL_ECOLOGICAL_SWMS_FOOTER_HTML,
   createBlankGeneralEcologicalSwmsDetails, normaliseGeneralEcologicalSwmsDetails,
-  buildGeneralEcologicalSwmsHtml, isGeneralEcologicalSwmsDate,
+  buildGeneralEcologicalSwmsHtml, escapeGeneralEcologicalSwmsHtml, isGeneralEcologicalSwmsDate,
   FLORA_SWMS_ACTIVITY_ID, FLORA_SWMS_ACTIVITY_TITLE, FLORA_SWMS_ACTIVITY_ROWS,
 } from "../lib/generalEcologicalSwmsTemplate";
+
+const corporateIdentity = "Ecology Consulting Pty Ltd | ecologyconsulting.au | ABN 68 647 633 163";
+const corporateOffices = "34 Atchison St, Wollongong NSW 2500 | 42 Goulburn St, Crookwell NSW 2583 | 473 Townsend St, Albury NSW 2640";
+const headerStyle = {display:'flex',alignItems:'center',justifyContent:'space-between',gap:'12px',borderBottom:'2px solid #2f7d3f',background:'#f4f7f2',padding:'7px 10px',marginBottom:'2px'};
+const footerStyle = {display:'flex',flexWrap:'wrap',justifyContent:'space-between',gap:'3px 12px',borderTop:'1px solid #aebeb2',paddingTop:'5px',fontSize:'8.5px',color:'#385723'};
+
+// The exporter already supplies an offline, validated logo and escapes record data.
+// Decorate only its known, static branding fragments; leave the document body intact.
+const brandGeneralSwmsHtml = (details, options) => {
+  const logo = GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL;
+  const header = GENERAL_ECOLOGICAL_SWMS_HEADER_HTML.replaceAll('__GENERAL_SWMS_LOGO__', logo);
+  const footer = GENERAL_ECOLOGICAL_SWMS_FOOTER_HTML.replaceAll('__GENERAL_SWMS_LOGO__', logo);
+  const identity = escapeGeneralEcologicalSwmsHtml(corporateIdentity);
+  const offices = escapeGeneralEcologicalSwmsHtml(corporateOffices);
+  const brandedHeader = header
+    .replace('display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #2f7d3f;padding:4px 0 6px;margin-bottom:2px', 'display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:2px solid #2f7d3f;background:#f4f7f2;padding:7px 10px;margin-bottom:2px')
+    .replace('style="height:26px"', 'style="height:30px;max-width:40%;object-fit:contain"')
+    .replace('<div style="text-align:right;font-size:8.5px;color:#5b6b76;line-height:1.3">', `<div style="text-align:right;font-size:8.5px;color:#5b6b76;line-height:1.3"><div style="font-weight:700;color:#385723;margin-bottom:2px">${identity}</div>`);
+  const brandedFooter = footer
+    .replace('display:flex;justify-content:space-between;border-top:1px solid #cdd5db;padding-top:5px;font-size:8px;color:#82909b', 'display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 12px;border-top:1px solid #aebeb2;padding-top:5px;font-size:8.5px;color:#385723')
+    .replace('<span>Ecology Consulting Pty Ltd', `<span style="flex-basis:100%;font-weight:700">${offices}</span>\n<span>Ecology Consulting Pty Ltd`);
+  const coverLogo = `<img alt="Ecology Consulting" src="${logo}" style="height:64px;display:block;margin:0 auto 10px"/>`;
+  return buildGeneralEcologicalSwmsHtml(details, options)
+    .replace(header, brandedHeader)
+    .replace(footer, brandedFooter)
+    .replace(coverLogo, '')
+    .replace('<div style="text-align:center;padding:52px 0 6px">', '<div style="text-align:center;padding:18px 0 6px">');
+};
 
 const styleObject = value => Object.fromEntries(String(value || "").split(";").filter(Boolean).map(part => {
   const index = part.indexOf(":");
@@ -145,8 +175,24 @@ export default function GeneralEcologicalSwmsForm({
       return <input key={path} type="checkbox" aria-label={`${category.label}: ${answer}`} checked={form.highRiskAssessed[id] && (answer==='yes'?form.highRisk[id]:!form.highRisk[id])} onChange={e=>setRisk(id,answer,e.target.checked)} />;
     }
     const props={...attrsToProps(node.attrs),key:path};
-    if(node.tag === 'img') { props.src=GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL; return React.createElement('img',props); }
-    const children=node.children.map((child,i)=>render(child,`${path}.${i}`));
+    if(node.tag === 'img') {
+      // The existing top-left masthead logo replaces the redundant cover logo.
+      if(node.attrs.style === 'height:64px;display:block;margin:0 auto 10px') return null;
+      props.src=GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL;
+      if(node.attrs.style === 'height:26px') props.style={height:30,maxWidth:'40%',objectFit:'contain'};
+      return React.createElement('img',props);
+    }
+    if(node.attrs.style === 'text-align:center;padding:52px 0 6px') props.style={textAlign:'center',padding:'18px 0 6px'};
+    const isPaper=node.tag === 'article' && node.attrs.class === 'gswms__paper';
+    const footer=isPaper && node.children.find(child=>typeof child === 'object' && child.attrs.class === 'gswms__document-footer');
+    const nodes=footer ? [...node.children.filter(child=>child!==footer),footer] : node.children;
+    const children=nodes.map((child,i)=>render(child,`${path}.${i}`));
+    if(node.attrs.class === 'gswms__document-header') {
+      const logoIndex=node.children.findIndex(child=>typeof child === 'object' && child.tag === 'img');
+      const titleIndex=node.children.findIndex(child=>typeof child === 'object' && child.tag === 'div');
+      return <div {...props} style={headerStyle}>{children[logoIndex]}<div style={{textAlign:'right'}}><div style={{fontSize:'8.5px',fontWeight:700,color:'#385723',marginBottom:2}}>{corporateIdentity}</div>{children[titleIndex]}</div></div>;
+    }
+    if(node.attrs.class === 'gswms__document-footer') return <div {...props} style={footerStyle}><span style={{flexBasis:'100%',fontWeight:700}}>{corporateOffices}</span>{children}</div>;
     // Source table 10 is the exact five-column 19-category register. Add source
     // opening actions only in its existing EC SWMS cell, never editable controls text.
     if(node.tag==='tr' && node.children.some(child=>typeof child==='object' && child.tag==='td' && child.children.some(x=>typeof x==='string' && /^\d{2}$/.test(x)))) {
@@ -176,7 +222,7 @@ export default function GeneralEcologicalSwmsForm({
     const popup=window.open('', '_blank');
     if(!popup) { setError('Allow pop-ups to open the isolated landscape print document.'); return; }
     popup.opener=null;
-    popup.document.open(); popup.document.write(buildGeneralEcologicalSwmsHtml(details,{controlledDates})); popup.document.close();
+    popup.document.open(); popup.document.write(brandGeneralSwmsHtml(details,{controlledDates})); popup.document.close();
     await Promise.all(Array.from(popup.document.images).map(img => img.complete ? Promise.resolve() : new Promise(resolve=>{img.onload=resolve;img.onerror=resolve;})));
     if(popup.document.fonts?.ready) await popup.document.fonts.ready;
     popup.focus(); popup.print();
@@ -199,7 +245,7 @@ export default function GeneralEcologicalSwmsForm({
   };
   const downloadHtml = () => {
     const details=complete(); if(!details) return;
-    const url=URL.createObjectURL(new Blob([buildGeneralEcologicalSwmsHtml(details,{controlledDates})],{type:'text/html;charset=utf-8'}));
+    const url=URL.createObjectURL(new Blob([brandGeneralSwmsHtml(details,{controlledDates})],{type:'text/html;charset=utf-8'}));
     const link=document.createElement('a'); link.href=url; link.download='EC-SWMS00-completed.html'; link.click();
     window.setTimeout(()=>URL.revokeObjectURL(url),60000);
   };
@@ -235,11 +281,12 @@ export default function GeneralEcologicalSwmsForm({
     } catch(e) { if(activeUser.current===submittingUser) setError(e?.message || 'Submission failed.'); }
     finally { if(activeUser.current===submittingUser) { submissionLock.current=false; setBusy(false); } }
   };
-  return <section className={`${styles.root} gswms`}>
+  return <section className={`${styles.root} ${brandStyles.root} gswms`}>
     {/* @page must not affect the app's other forms; it is emitted only by the isolated exporter. */}
     <div className="gswms__toolbar"><button type="button" onClick={onBack}>Back to forms</button><button type="button" onClick={printBlank}>Print / Save blank PDF</button><button type="button" onClick={printLandscape}>Print / Save completed PDF</button><button type="button" onClick={downloadHtml}>Download completed HTML</button><button type="button" disabled={(!onSubmitDetails && !authFetch) || busy || submitted} onClick={submit}>{busy?'Submitting…':submitted?'Submitted':'Submit completed SWMS'}</button></div>
     <label className="gswms__activity-select">Activity addendum <select value={form.activityId || ''} disabled={busy || submitted} onChange={event => selectActivity(event.target.value)}><option value="">General ecological survey work only</option><option value={FLORA_SWMS_ACTIVITY_ID}>{FLORA_SWMS_ACTIVITY_TITLE}</option></select></label>
     <p className="gswms__notice">The blank copy excludes your entries and signatures; it includes the selected activity addendum. Changing the activity invalidates existing crew signatures and their signing dates. Drawn signatures are required for every listed worker, including a Field Lead. Select Yes or No in all 19 applicability rows. A tick is not authorisation to undertake high risk work. For PDF: choose Save as PDF, A4, Landscape, background graphics on, and browser headers/footers off.</p>
+    <p className={brandStyles.scrollHint}>On smaller screens, scroll horizontally to see the full SWMS table.</p>
     {error ? <p className="gswms__error" role="alert">{error}</p>:null}
     {message ? <p className="gswms__notice" role="status">{message}</p>:null}
     <div className="gswms__viewport"><fieldset className={styles.sheetFieldset} disabled={submitted || busy} style={busy?{pointerEvents:'none'}:undefined}>{render(GENERAL_ECOLOGICAL_SWMS_TREE)}{form.activityId === FLORA_SWMS_ACTIVITY_ID && <section className="gswms__paper gswms__activity"><h2>Activity addendum — {FLORA_SWMS_ACTIVITY_TITLE}</h2><p>Apply these measures alongside the base SWMS and all applicable task-specific controls. Where requirements differ, follow the stricter applicable control. Assess and brief the site-specific risks before work.</p><table><thead><tr><th>Activity</th><th>Hazard</th><th>Risk</th><th>Control Measures</th></tr></thead><tbody>{FLORA_SWMS_ACTIVITY_ROWS.map(row=><tr key={row[0]}>{row.map((cell,index)=><td key={index}>{cell}</td>)}</tr>)}</tbody></table></section>}</fieldset></div>

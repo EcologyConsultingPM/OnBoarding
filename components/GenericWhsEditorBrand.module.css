@@ -1,0 +1,127 @@
+/* This class is applied only to the schema-driven WHS editor, not the hub,
+   service requests, bespoke forms or isolated print documents. */
+.root:global(.sf) {
+  min-width: 0;
+  font-family: Arial, 'Helvetica Neue', Helvetica, sans-serif;
+  line-height: 1.45;
+}
+.root:global(.sf) :global(.sf-hero) {
+  background: #2f7d3f;
+}
+.root:global(.sf) :global(.sf-hero h1) {
+  color: #fff;
+  font-family: inherit;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.root:global(.sf) :global(.sf-hero p),
+.root:global(.sf) :global(.sf-hero-topline span) {
+  color: #fff;
+  font-family: inherit;
+}
+.root:global(.sf) :global(.sf-grid) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.root:global(.sf) :global(.sf-section-title) {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 3px;
+  background: #2f7d3f;
+  color: #fff;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1.35;
+  text-transform: none;
+}
+.root:global(.sf) :global(.sf-field) {
+  min-width: 0;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.root:global(.sf) :global(.sf-field > span) {
+  font-size: 14px;
+}
+.root:global(.sf) :global(.sf-field input:not([type='checkbox'])),
+.root:global(.sf) :global(.sf-field select),
+.root:global(.sf) :global(.sf-field textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  font-family: inherit;
+}
+.root:global(.sf) :global(.sf-check input) {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  accent-color: #2f7d3f;
+}
+.root:global(.sf) :global(.sf-check span) {
+  color: inherit;
+  font-family: Arial, 'Helvetica Neue', Helvetica, sans-serif !important;
+  font-size: 14px !important;
+}
+.root:global(.sf) :global(.sig-label) {
+  color: var(--sf-heading);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.root:global(.sf) :global(.sf-legis p) {
+  color: #4a3c18;
+}
+.root:global(.sf) :global(.sf-legis-note) {
+  color: #594921;
+  font-size: 13px;
+}
+.root:global(.sf) :global(.sf-reference-links a) {
+  color: #185b87;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.root:global(.sf) :global(.sf-error) {
+  color: #8d2119;
+}
+.root:global(.sf-theme-light) :global(.sf-back) {
+  color: #245b35;
+}
+.root:global(.sf-theme-light) :global(.sf-back:hover) {
+  color: #123c28;
+}
+.root:global(.sf-theme-dark) :global(.sf-field input[type='date']),
+.root:global(.sf-theme-dark) :global(.sf-field input[type='time']),
+.root:global(.sf-theme-dark) :global(.sf-field input[type='datetime-local']) {
+  color-scheme: dark;
+}
+/* ERP cards and image upload panels are pale by default, so dark-theme text
+   needs a matching dark surface. Preview images keep their white surface. */
+.root:global(.sf-theme-dark.sf-erp-form) :global(.sf-section),
+.root:global(.sf-theme-dark.sf-erp-form) :global(.sf-image-field) {
+  background: #113d2c;
+  border-color: #668c72;
+}
+.root:global(.sf-theme-dark.sf-erp-form) :global(.sf-image-help) {
+  color: #e0eadb;
+}
+/* Team sign-off cards are intentionally light in both themes. */
+.root:global(.sf) :global(.sf-team-signoff .sf-field),
+.root:global(.sf) :global(.sf-team-signoff .sig-label),
+.root:global(.sf) :global(.sf-team-signoff__head p) {
+  color: #243038;
+}
+.footer {
+  padding: 0 14px;
+  background: #fff;
+}
+@media (max-width: 760px) {
+  .root:global(.sf) :global(.sf-grid) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,58 @@
+/* Form-only visual alignment with the Generic SWMS; the register has its own styles. */
+.root {
+  --bio-ink: #243038;
+  --bio-green: #2f7d3f;
+  --bio-line: #dbe2de;
+  background: #f4f7f4;
+}
+
+.root > .hero {
+  background: #fff;
+}
+
+.root > .hero h1,
+.root > .body > section h2 {
+  color: #2f7d3f;
+  font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
+  font-weight: 700;
+}
+
+.root > .body > .form > section {
+  border-radius: 3px;
+}
+
+.root > .body > .form > section > header {
+  background: #2f7d3f;
+  border-color: #2f7d3f;
+  color: #fff;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.root > .body > .form > section > header h2 {
+  color: #fff;
+}
+
+.root > .body > .form > section > header > span {
+  background: #fff;
+  border-color: #fff;
+  color: #245e31;
+}
+
+@media print {
+  .root {
+    background: #fff;
+  }
+
+  /* Allow long sections to flow across pages instead of clipping their fields. */
+  .root > .body > .form > section {
+    overflow: visible;
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  .root > .body > .form > section > header {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+}

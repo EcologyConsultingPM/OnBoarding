@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import SignaturePad from "./SignaturePad";
 import BiologicalHazardRegister from "./BiologicalHazardRegister";
+import { WhsCorporateHeader, WhsCorporateFooter } from "./WhsCorporateBrand";
 import {
   BIOLOGICAL_CATEGORIES,
   BIOLOGICAL_DOCUMENT_CODE,
@@ -11,7 +12,47 @@ import {
   createEmptyBiologicalHazardForm,
   normaliseBiologicalHazardDetails,
 } from "../lib/biologicalHazardRegister";
+import { GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL } from "../lib/generalEcologicalSwmsTemplate";
 import styles from "./BiologicalHazardRegister.module.css";
+import formStyles from "./BiologicalHazardFormBrand.module.css";
+
+// Blank print is rendered into a fresh popup, where application stylesheets may
+// not be available. Only static, form-scoped styles and the controlled logo are
+// used here; no draft or submitted record is embedded.
+const BLANK_FORM_STYLES = `
+.${formStyles.root}{font:12px/1.45 Arial,Helvetica,sans-serif;color:#243038;width:100%;max-width:none;background:#fff;box-sizing:border-box;overflow-wrap:anywhere}
+.${formStyles.root} *, .${formStyles.root} *::before, .${formStyles.root} *::after{box-sizing:border-box}
+.${formStyles.root} > header:first-child{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:8px 0;border-bottom:3px solid #2f7d3f;color:#244c32;font-weight:700;break-inside:avoid}
+.${formStyles.root} > header:first-child img{display:block;width:170px;max-width:42%;max-height:65px;object-fit:contain;object-position:left center}
+.${formStyles.root} > header:first-child div{text-align:right}
+.${formStyles.root} > header:first-child span{font-size:11px;font-weight:400}
+.${formStyles.root} > .${formStyles.hero}{padding:12px 0;background:#fff}
+.${formStyles.root} > .${formStyles.hero} h1{font:700 22px/1.2 Arial,Helvetica,sans-serif;color:#2f7d3f;margin:8px 0}
+.${formStyles.root} p{margin:5px 0}
+.${formStyles.root} .${formStyles.body}, .${formStyles.root} .${formStyles.form}{display:block;padding:0}
+.${formStyles.root} .${formStyles.form} > section{border:1px solid #dbe2de;margin:12px 0;overflow:visible;break-inside:auto;page-break-inside:auto}
+.${formStyles.root} .${formStyles.form} > section > header{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#2f7d3f;color:#fff;padding:7px 10px;break-after:avoid;page-break-after:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.${formStyles.root} .${formStyles.form} > section > header h2{font:700 14px/1.3 Arial,Helvetica,sans-serif;color:#fff;margin:0}
+.${formStyles.root} .${formStyles.form} > section > header > span{color:#245e31;background:#fff;padding:2px 5px;font-size:10px}
+.${formStyles.root} .${styles.cardBody}{display:block;padding:10px}
+.${formStyles.root} .${styles.cardBody} > *{margin-bottom:8px}
+.${formStyles.root} .${styles.fieldGrid}{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.${formStyles.root} .${styles.field}{display:flex;flex-direction:column;gap:4px;min-width:0;break-inside:avoid;page-break-inside:avoid}
+.${formStyles.root} .${styles.wide}{grid-column:1/-1}
+.${formStyles.root} .${styles.field} > label, .${formStyles.root} legend{font-weight:700}
+.${formStyles.root} fieldset{min-width:0;margin:0;padding:0;border:0}
+.${formStyles.root} .${styles.categories}{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.${formStyles.root} .${styles.categoryCard}{display:flex;align-items:flex-start;gap:6px;padding:8px;border:1px solid #dbe2de;break-inside:avoid}
+.${formStyles.root} .${styles.categoryCard} strong, .${formStyles.root} .${styles.categoryHint}{display:block}
+.${formStyles.root} .${styles.categoryHint}{font-size:11px;line-height:1.4;margin-top:3px}
+.${formStyles.root} .${styles.chips}{display:flex;flex-wrap:wrap;gap:5px 10px}
+.${formStyles.root} .${styles.checkboxLabel}{display:flex;align-items:flex-start;gap:5px}
+.${formStyles.root} input:not([type=checkbox]):not([type=radio]), .${formStyles.root} textarea{width:100%;max-width:100%;font:inherit}
+.${formStyles.root} .${styles.hint}{font-size:11px;line-height:1.45}
+.${formStyles.root} .${styles.signature}{max-width:100%}
+.${formStyles.root} .${formStyles.body} > footer{margin-top:12px;padding-top:8px;border-top:1px solid #aebeb2;font:11px/1.4 Arial,Helvetica,sans-serif;color:#385723;break-inside:avoid}
+@media screen and (max-width:520px){.${formStyles.root} > header:first-child{align-items:flex-start;flex-direction:column;gap:7px}.${formStyles.root} > header:first-child img{max-width:65%}.${formStyles.root} > header:first-child div{text-align:left}.${formStyles.root} .${styles.fieldGrid},.${formStyles.root} .${styles.categories}{grid-template-columns:minmax(0,1fr)}}
+`;
 
 const API = "/api/biological-hazards";
 const DRAFT_TTL = 8 * 60 * 60 * 1000;
@@ -372,21 +413,23 @@ export default function BiologicalHazardForm({ authFetch, userId, onBack, onSubm
     </div>
   </section>;
 
-  return <div className={styles.root}>
-    <header className={styles.hero}>
+  return <div className={`${styles.root} ${formStyles.root}`}>
+    {blankPrint ? <header><img src={GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL} alt="Ecology Consulting" /><div>Ecology Consulting Pty Ltd<br /><span>ecologyconsulting.au &nbsp;|&nbsp; ABN 68 647 633 163</span></div></header> : <WhsCorporateHeader />}
+    {blankPrint && <style dangerouslySetInnerHTML={{ __html: BLANK_FORM_STYLES }} />}
+    <header className={`${styles.hero} ${formStyles.hero}`}>
       <div className={styles.toolbar}>{onBack && <button type="button" className={styles.secondary} onClick={back} disabled={submitting || preparing}>← WHS & Field forms</button>}<span className={styles.documentCode}>{BIOLOGICAL_DOCUMENT_CODE} · Rev {BIOLOGICAL_DOCUMENT_REVISION}</span></div>
       <p className={styles.eyebrow}>Biological hazards · field register</p>
       <h1>Biological Hazard and Hotspot Register</h1>
       <p>Record every biological hazard event — a sighting, a possible exposure, an actual contact, an injury or illness, or a control that failed. Complete it on site where you can, and always the same day.</p>
       <p className={styles.documentMeta}>Supports EC-WHS-BIO-001 · Ecology Consulting</p>
     </header>
-    <div className={styles.body}>
+    <div className={`${styles.body} ${formStyles.body}`}>
       {complete ? <section className={styles.success} aria-live="polite"><h2>Report submitted</h2><p><strong>{savedEvent?.register_number}</strong> has been saved to the private register, together with all {photos.length ? `${photos.length} selected photograph${photos.length === 1 ? "" : "s"}` : "selected evidence (no photographs)"}. Your temporary draft has been cleared.</p><p>Reviewers manage follow-up and closure. You can view your own record below.</p><button type="button" className={styles.primary} onClick={startAnother}>Start another report</button></section> : <>
         <div className={styles.notice}><strong>Purpose — </strong>One register for every biological hazard event in the field, from a sighting with no contact through to an illness needing medical care. Choosing the category shows only the fields that apply. Repeated reports contribute to location and project hotspot indicators.</div>
         <p className={styles.hint}>{savedEvent ? `The signed report ${savedEvent.register_number || ""} is already saved and cannot be edited here. Complete or retry the remaining photograph uploads below.` : "Sensitive working draft: saved only in this browser tab’s session storage, scoped to your account, for up to 8 hours without edits. Nothing is saved to the server until you submit. Photograph bytes are kept in memory only; reselect them after leaving or reloading."}{restored && " Your temporary draft has been restored."}</p>
         {storageWarning && <div className={styles.notice} role="status">{storageWarning}</div>}
         {(error || errors.length > 0) && <div className={styles.error} role="alert" ref={errorRef} tabIndex={-1}>{error && <p>{error}</p>}{errors.length > 0 && <><strong>Please complete the following:</strong><ul>{errors.map((message, index) => <li key={index}>{message}</li>)}</ul></>}</div>}
-        {!blankPrint && (!userId || loadedUser !== userId) ? <p className={styles.hint}>{userId ? "Loading your private working draft…" : "Sign in to complete and submit a biological hazard report."}</p> : <form onSubmit={submit} noValidate autoComplete="off" className={styles.form}>
+        {!blankPrint && (!userId || loadedUser !== userId) ? <p className={styles.hint}>{userId ? "Loading your private working draft…" : "Sign in to complete and submit a biological hazard report."}</p> : <form onSubmit={submit} noValidate autoComplete="off" className={`${styles.form} ${formStyles.form}`}>
           <section className={styles.card} aria-labelledby="bio-category-title">
             <header className={styles.sectionHeader}><h2 id="bio-category-title">1. Register category</h2><span className={styles.badge}>Mandatory</span></header>
             <div className={styles.cardBody}><p className={styles.hint}><strong>How to complete — </strong>Choose the one category that best describes what happened. If you are unsure between two, choose the more serious.</p>
@@ -423,6 +466,7 @@ export default function BiologicalHazardForm({ authFetch, userId, onBack, onSubm
       </>}
       {!blankPrint && <details className={styles.history}><summary>My previous biological hazard reports</summary><BiologicalHazardRegister audience="staff" onToast={onToast} /></details>}
       <footer className={styles.footer}>Ecology Consulting · Evidence you can stand behind<br />{BIOLOGICAL_DOCUMENT_CODE} · Rev {BIOLOGICAL_DOCUMENT_REVISION} · Controlled internal document. Request revisions through the admin portal.</footer>
+      <WhsCorporateFooter />
     </div>
   </div>;
 }

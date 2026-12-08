@@ -38,6 +38,8 @@ import BiologicalHazardForm from "./BiologicalHazardForm";
 import BiologicalHazardRegister from "./BiologicalHazardRegister";
 import GeneralEcologicalSwmsRecord from "./GeneralEcologicalSwmsRecord";
 import BlankWhsFormPrint from "./BlankWhsFormPrint";
+import { WhsCorporateHeader, WhsCorporateFooter } from "./WhsCorporateBrand";
+import whsEditorStyles from "./GenericWhsEditorBrand.module.css";
 const ICONS = {
   leave: CalendarDays,
   training: GraduationCap,
@@ -657,12 +659,14 @@ export default function StaffForms() {
   if (view === "form" && schema) {
     const def = WHS_DEFINITIONS[activeKey];
     const sourceDocuments = FORM_REFERENCE_DOCS[activeKey] || [];
+    const corporateWhs = schema.kind !== "request";
     return (
-      <div className={`sf sf-theme-${theme}${activeKey === "site_erp" ? " sf-erp-form" : ""}`}>
+      <div className={`sf sf-theme-${theme}${activeKey === "site_erp" ? " sf-erp-form" : ""}${corporateWhs ? ` ${whsEditorStyles.root}` : ""}`}>
+        {corporateWhs ? <WhsCorporateHeader /> : null}
         <BlankWhsFormPrint formKey={activeKey} />
         <header className="sf-hero">
           <div className="sf-hero-topline">
-            <span>Ecology Consulting - WHS field form</span>
+            <span>{corporateWhs ? "WHS field form" : "Ecology Consulting - WHS field form"}</span>
             <button className="sf-theme-toggle" type="button" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")} aria-label={`Use ${theme === "dark" ? "light" : "dark"} theme`}>
               {theme === "dark" ? "Light theme" : "Dark theme"}
             </button>
@@ -729,6 +733,7 @@ export default function StaffForms() {
             </button>
           </div>
         </div>
+        {corporateWhs ? <div className={whsEditorStyles.footer}><WhsCorporateFooter /></div> : null}
       </div>
     );
   }

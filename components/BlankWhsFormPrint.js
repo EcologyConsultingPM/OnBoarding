@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server.browser";
 import { FORM_SCHEMAS } from "../lib/formSchemas";
 import { SERVICE_REQUEST_TYPES } from "../lib/serviceRequestTypes";
 import { PSYCHOSOCIAL_CONTACT_PROMPT, PSYCHOSOCIAL_EMERGENCY_NOTICE, PSYCHOSOCIAL_PRIVACY_NOTICE, PSYCHOSOCIAL_SUMMARY_PROMPT, PSYCHOSOCIAL_URGENCY_OPTIONS } from "../lib/psychosocialSupportFields";
-import { buildGeneralEcologicalSwmsHtml, createBlankGeneralEcologicalSwmsDetails, GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL } from "../lib/generalEcologicalSwmsTemplate";
+import { buildGeneralEcologicalSwmsHtml, createBlankGeneralEcologicalSwmsDetails, escapeGeneralEcologicalSwmsHtml, GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL } from "../lib/generalEcologicalSwmsTemplate";
 import DailyRiskAssessmentForm from "./DailyRiskAssessmentForm";
 import PreMobilisationChecklistForm from "./PreMobilisationChecklistForm";
 import PsychosocialSelfRiskAssessment from "./PsychosocialSelfRiskAssessment";
@@ -85,12 +85,127 @@ html,body{margin:0;background:#fff;color:#17261c;font:12px/1.4 Arial,sans-serif;
 .blank-copy .pmc-outcomes{display:flex!important}.blank-copy .pmc-table textarea,.blank-copy .pmc-field textarea,.blank-copy .pmc-signature-field .sig{display:block!important}.blank-copy .pmc-section,.blank-copy .pmc-table-wrap,.blank-copy .fak-section,.blank-copy .psa-section,.blank-copy .ora-section{break-inside:auto!important;overflow:visible!important}.blank-copy .fak-scroll,.blank-copy .dra-tbl-scroll{overflow:visible!important}.blank-copy .fak table,.blank-copy .dra-table{min-width:0!important;width:100%!important}.blank-copy tr{break-inside:avoid}.blank-copy thead{display:table-header-group}.blank-copy .ora-category-body{display:block!important}.blank-copy .ora-choice{display:inline-block!important;border:1px solid #aaa;padding:3px 6px}.blank-copy .ora-category-head{display:block!important;background:#e7f2e7;padding:7px;font-weight:bold}.blank-copy .ora-category-head small,.blank-copy .ora-progress{display:none!important}.blank-copy .fak-alert{display:block!important}.blank-copy .fak-action{grid-template-columns:repeat(4,1fr)!important}.blank-copy .fak td input:not([type=checkbox]){min-width:0!important;width:100%!important}.blank-copy .fak-ok label{min-width:0!important;min-height:0!important}.blank-copy .fak-ok input{width:14px!important;height:14px!important}
 `;
 
+// Kept separate from the shared request styles: this popup also prints service
+// requests, which are not WHS forms. The SWMS has its own controlled template.
+const WHS_BRAND_CSS = `
+.blank-whs-document,.blank-whs-document main{height:auto;min-height:0}
+.blank-whs-document{color:#243038;font-family:Arial,'Helvetica Neue',Helvetica,sans-serif}
+.blank-whs-document .blank-whs-corporate-header{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:4px 0 8px;border-bottom:2px solid #2f7d3f;margin-bottom:12px;break-inside:avoid}
+.blank-whs-document .blank-whs-corporate-header img{display:block;width:170px;max-width:42%;height:auto;max-height:65px;object-fit:contain;object-position:left center}
+.blank-whs-document .blank-whs-corporate-identity{text-align:right;color:#244c32;font:700 13px/1.4 Arial,Helvetica,sans-serif}
+.blank-whs-document .blank-whs-corporate-identity span{font-size:11px;font-weight:400}
+.blank-whs-document .blank-whs-corporate-footer{margin-top:18px;padding:9px 0;border-top:1px solid #aebeb2;color:#385723;font:11px/1.4 Arial,Helvetica,sans-serif;break-inside:avoid}
+.blank-whs-document .blank-schema h1{color:#2f7d3f}
+.blank-whs-document .blank-schema h2{background:#2f7d3f;color:#fff;break-after:avoid}
+.blank-whs-document .blank-schema-grid>div{min-width:0;overflow-wrap:anywhere}
+.blank-whs-document .ora h1,.blank-whs-document .psa-header h2{font-family:Arial,'Helvetica Neue',Helvetica,sans-serif}
+.blank-copy input.blank-date-input::placeholder{color:#59665f!important}
+.blank-whs-document .pmc{--accent:#2f7d3f;--accent-dark:#245e31;--wash:#eef5ed;--paper:#fff;overflow:visible}
+.blank-whs-document .pmc-table-scroll{overflow:visible!important}
+.blank-whs-document .pmc-table{table-layout:fixed;min-width:0!important;width:100%!important}
+.blank-whs-document .pmc-table th:first-child{width:8%}.blank-whs-document .pmc-table th:nth-child(2){width:54%}.blank-whs-document .pmc-table th:nth-child(3){width:38%}
+.blank-whs-document .pmc-table td{overflow-wrap:anywhere}.blank-whs-document .pmc-table textarea{box-sizing:border-box;width:100%;min-width:0;min-height:44px!important}
+.blank-whs-document .pmc-outcomes{min-width:0;gap:3px;margin-top:5px}.blank-whs-document .pmc-outcome{min-height:0;padding:3px 5px;font-size:10px}.blank-whs-document .pmc .pmc-outcome input[type=radio]{width:12px!important;min-width:12px!important;max-width:12px!important;height:12px!important;min-height:12px!important;max-height:12px!important;flex-basis:12px!important}
+.blank-whs-document .pmc-section-head,.blank-whs-document .pmc-table-wrap h3{break-after:avoid}.blank-whs-document .pmc-field,.blank-whs-document .pmc-signature-field{break-inside:avoid}
+@media print{.blank-whs-document .blank-schema-grid>div,.blank-whs-document .psa-field,.blank-whs-document .psa-card,.blank-whs-document .psa-choices label{break-inside:avoid;page-break-inside:avoid}}
+@media screen and (max-width:600px){.blank-whs-document .blank-whs-corporate-header{align-items:flex-start;flex-direction:column;gap:7px}.blank-whs-document .blank-whs-corporate-header img{max-width:65%}.blank-whs-document .blank-whs-corporate-identity{text-align:left}.blank-whs-document .blank-schema-grid{grid-template-columns:minmax(0,1fr)}.blank-whs-document .blank-schema-grid .wide{grid-column:auto}}
+`;
+
+// Bespoke components supply static raw CSS rather than React-escaped style
+// children, so preserve it in the popup's head ahead of the print overrides.
+// The component is freshly rendered, never from a record or in-page draft.
+function restoreBlankComponentStyles(doc) {
+  for (const style of Array.from(doc.body.querySelectorAll("style"))) {
+    doc.head.appendChild(style);
+  }
+}
+
+function copyBlankAppStyles(source, target) {
+  const loads = [];
+  for (const node of source.head.querySelectorAll('link[rel~="stylesheet"]')) {
+    if (node.disabled) continue;
+    if (!node.sheet) throw new Error("A stylesheet is not loaded.");
+    try {
+      const rules = Array.from(node.sheet.cssRules);
+      if (!rules.length) throw new Error("A stylesheet is empty.");
+      const style = target.createElement("style");
+      if (node.media) style.media = node.media;
+      style.setAttribute("data-blank-source-href", node.href);
+      style.textContent = rules.map(rule => rule.cssText).join("\n").replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (whole, quote, value) => {
+        if (/^(?:data:|blob:|https?:|#)/i.test(value)) return whole;
+        return `url("${new URL(value, node.href).href}")`;
+      });
+      target.head.appendChild(style);
+    } catch (error) {
+      if (error.name !== "SecurityError") throw error;
+      const copy = target.createElement("link");
+      for (const attribute of node.attributes) copy.setAttribute(attribute.name, attribute.value);
+      copy.href = node.href;
+      loads.push(new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("A stylesheet timed out.")), 10000);
+        copy.addEventListener("load", () => { clearTimeout(timer); resolve(); }, { once: true });
+        copy.addEventListener("error", () => { clearTimeout(timer); reject(new Error("A stylesheet failed to load.")); }, { once: true });
+      }));
+      target.head.appendChild(copy);
+    }
+  }
+  return Promise.all(loads);
+}
+
+function waitForBlankImages(doc) {
+  return Promise.all(Array.from(doc.images).filter(image => image.getAttribute("src")).map(image => {
+    if (image.complete) return image.naturalWidth ? Promise.resolve() : Promise.reject(new Error("An image failed to load."));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("An image timed out.")), 10000);
+      image.addEventListener("load", () => { clearTimeout(timer); resolve(); }, { once: true });
+      image.addEventListener("error", () => { clearTimeout(timer); reject(new Error("An image failed to load.")); }, { once: true });
+    });
+  }));
+}
+
+function addBlankWhsBrand(doc) {
+  // A bespoke form may already supply its own corporate header or footer.
+  // Preserve those rather than duplicating logos or hiding document content.
+  const existingLogo = Array.from(doc.querySelectorAll("img[alt]")).find(image => image.getAttribute("alt").trim().toLowerCase() === "ecology consulting");
+  if (existingLogo) {
+    // The popup is self-contained even when the source component uses /logo.png.
+    existingLogo.setAttribute("src", GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL);
+    const header = existingLogo.closest("header");
+    if (header) {
+      header.classList.add("blank-whs-corporate-header");
+      const identity = header.querySelector("div");
+      if (identity) identity.classList.add("blank-whs-corporate-identity");
+    }
+    const formRoot = Array.from(doc.body.children).find(child => child.contains(existingLogo));
+    const notice = doc.querySelector("body > .blank-heading");
+    if (header && formRoot && notice) {
+      let headerBlock = header;
+      while (headerBlock.parentElement && headerBlock.parentElement !== formRoot) headerBlock = headerBlock.parentElement;
+      if (headerBlock !== formRoot) headerBlock.insertAdjacentElement("afterend", notice);
+    }
+  } else {
+    const logo = escapeGeneralEcologicalSwmsHtml(GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL);
+    doc.body.insertAdjacentHTML("afterbegin", `<header class="blank-whs-corporate-header"><img src="${logo}" alt="Ecology Consulting"><div class="blank-whs-corporate-identity">Ecology Consulting Pty Ltd<br><span>ecologyconsulting.au &nbsp;|&nbsp; ABN 68 647 633 163</span></div></header>`);
+  }
+  const addressFooter = Array.from(doc.querySelectorAll("footer")).find(footer => footer.textContent.includes("34 Atchison St") && footer.textContent.includes("473 Townsend St"));
+  if (addressFooter) addressFooter.classList.add("blank-whs-corporate-footer");
+  else {
+    doc.body.insertAdjacentHTML("beforeend", '<footer class="blank-whs-corporate-footer">34 Atchison St, Wollongong NSW 2500 &nbsp;|&nbsp; 42 Goulburn St, Crookwell NSW 2583 &nbsp;|&nbsp; 473 Townsend St, Albury NSW 2640</footer>');
+  }
+}
+
 function prepareBlankDocument(doc) {
   // Convert interactive controls to useful handwriting spaces / option lists.
   doc.querySelectorAll("input").forEach(input => {
     if (input.type === "checkbox" || input.type === "radio") { input.checked = false; input.removeAttribute("checked"); }
     else if (input.type === "file") { const space=doc.createElement("div"); space.className="blank-lines"; space.textContent="Photograph / attachment reference:"; input.replaceWith(space); }
-    else { input.value=""; input.removeAttribute("value"); input.removeAttribute("placeholder"); }
+    else {
+      const whsDate = input.type === "date" && doc.body.classList.contains("blank-whs-document");
+      input.value=""; input.removeAttribute("value"); input.removeAttribute("placeholder");
+      // Native date controls often print an American-format placeholder. Paper
+      // copies use a plain writing field with the Australian format instead.
+      if (whsDate) { input.type="text"; input.classList.add("blank-date-input"); input.placeholder="dd/mm/yyyy"; }
+    }
   });
   doc.querySelectorAll("textarea").forEach(area => { area.value=""; area.textContent=""; area.removeAttribute("placeholder"); });
   doc.querySelectorAll("select").forEach(select => {
@@ -131,12 +246,25 @@ export default function BlankWhsFormPrint({ formKey = null }) {
       } else {
         const Component=bespoke[key];
         const markup=renderToStaticMarkup(isPsychosocial ? <BlankPsychosocialSupport logoUrl={GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL} /> : request ? <BlankServiceRequest request={request} logoUrl={GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL} /> : Component ? <Component blankPrint /> : <BlankSchema schema={schema} />);
-        // Only app CSS is copied; fresh static JSX above supplies all form content.
-        const links=Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map(link => `<link rel="stylesheet" href="${link.href.replace(/&/g,"&amp;").replace(/"/g,"&quot;")}">`).join("");
         const guidance=key === 'biological_hazard_register' ? '<p>All category-specific sections are shown; complete those relevant to the selected event category.</p>' : key === 'first_aid_kit' ? '<p>All three kit inventories are provided; mark and complete the kits actually checked.</p>' : '';
         const heading=request || isPsychosocial ? '' : `<header class="blank-heading"><strong>Blank form — for manual completion</strong><p>Uncontrolled when printed. Follow current WHS procedures; a blank copy is not a submission or permission to proceed.</p>${guidance}</header>`;
-        popup.document.open(); popup.document.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Blank form</title>${links}<style>${PRINT_CSS}</style></head><body class="blank-copy">${heading}${markup}</body></html>`); popup.document.close();
-        prepareBlankDocument(popup.document);
+        const isWhs = !request && !isPsychosocial && schema?.kind === "whs";
+        if (isWhs) {
+          popup.document.open(); popup.document.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Blank form</title></head><body class="blank-copy blank-whs-document">${heading}${markup}</body></html>`); popup.document.close();
+          const base=popup.document.createElement("base"); base.href=document.baseURI; popup.document.head.appendChild(base);
+          const stylesLoaded=copyBlankAppStyles(document, popup.document);
+          restoreBlankComponentStyles(popup.document);
+          const overrides=popup.document.createElement("style"); overrides.textContent=PRINT_CSS+WHS_BRAND_CSS; popup.document.head.appendChild(overrides);
+          prepareBlankDocument(popup.document);
+          addBlankWhsBrand(popup.document);
+          await stylesLoaded;
+          await waitForBlankImages(popup.document);
+        } else {
+          // Keep the separate service and confidential support request path unchanged.
+          const links=Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map(link => `<link rel="stylesheet" href="${link.href.replace(/&/g,"&amp;").replace(/"/g,"&quot;")}">`).join("");
+          popup.document.open(); popup.document.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Blank form</title>${links}<style>${PRINT_CSS}</style></head><body class="blank-copy">${heading}${markup}</body></html>`); popup.document.close();
+          prepareBlankDocument(popup.document);
+        }
       }
       await Promise.all(Array.from(popup.document.images).map(image => image.complete ? Promise.resolve() : new Promise(resolve => { image.onload=resolve; image.onerror=resolve; setTimeout(resolve,4000); })));
       await Promise.all(Array.from(popup.document.querySelectorAll('link[rel="stylesheet"]')).map(link => link.sheet ? Promise.resolve() : new Promise(resolve => { link.onload=resolve; link.onerror=resolve; setTimeout(resolve,3000); })));
