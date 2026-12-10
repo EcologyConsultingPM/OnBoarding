@@ -66,6 +66,10 @@ export default function InternalGovernance({ isAdmin = false, onToast = () => {}
   const [type, setType] = useState("policy");
   const [folder, setFolder] = useState("approved");
   const [selectedId, setSelectedId] = useState(null);
+  const [selectedDraftIds, setSelectedDraftIds] = useState(() => new Set());
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [deleteReport, setDeleteReport] = useState(null);
   const [draftOpen, setDraftOpen] = useState(false);
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [actionOpen, setActionOpen] = useState(null);
@@ -73,6 +77,11 @@ export default function InternalGovernance({ isAdmin = false, onToast = () => {}
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const fileInput = useRef(null);
+  const selectAllDrafts = useRef(null);
+  const confirmDeleteHeading = useRef(null);
+  const deleteButton = useRef(null);
+  const restoreDeleteFocus = useRef(false);
+  const deleteInFlight = useRef(false);
 
   const api = useCallback(async (method, body) => {
     const response = await fetch("/api/internal-governance", {
@@ -86,15 +95,17 @@ export default function InternalGovernance({ isAdmin = false, onToast = () => {}
   }, [session?.access_token]);
 
   const load = useCallback(async () => {
-    if (!session?.access_token) return;
+    if (!session?.access_token) return false;
     setLoading(true);
     try {
       const data = await api("GET");
       setDocuments(data.documents || []);
       setStaff(data.staff || []);
       setError("");
+      return true;
     } catch (err) {
       setError(err.message || "Could not load Internal Governance.");
+      return false;
     } finally {
       setLoading(false);
     }
@@ -112,6 +123,11 @@ export default function InternalGovernance({ isAdmin = false, onToast = () => {}
     internal_generic_swms: documents.filter((document) => document.status === "published" && document.category === "Internal Generic SWMS"),
   }), [documents, type]);
   const visibleDocuments = isAdmin && folder === "management" ? folders.management : folders[folder] || [];
+  const visibleDrafts = useMemo(() => isAdmin && folder === "management"
+    ? visibleDocuments.filter((document) => document.status === "draft") : [], [isAdmin, folder, visibleDocuments]);
+  const selectedDrafts = visibleDrafts.filter((document) => selectedDraftIds.has(document.id));
+  const allVisibleDraftsSelected = visibleDrafts.length > 0 && selectedDrafts.length === visibleDrafts.length;
+  const bulkRefreshRequired = Boolean(deleteReport?.refreshFailed);
   const visibleDocumentLabel = folder === "internal_generic_swms" ? "Internal Generic SWMS documents" : selectedType.plural.toLowerCase();
   const metrics = useMemo(() => ({
     approved: documents.filter((document) => document.status === "published").length,
@@ -120,6 +136,139 @@ export default function InternalGovernance({ isAdmin = false, onToast = () => {}
     inReview: documents.filter((document) => document.status === "in_review").length,
     overdue: documents.filter((document) => document.status === "published" && document.next_review_date && new Date(document.next_review_date) < new Date()).length,
   }), [documents]);
+
+  // A refresh can remove a draft or change its status while it is selected.
+  useEffect(() => {
+    const eligible = new Set(visibleDrafts.map((document) => document.id));
+    setSelectedDraftIds((current) => {
+      const remaining = [...current].filter((id) => eligible.has(id));
+      return remaining.length === current.size ? current : new Set(remaining);
+    });
+  }, [visibleDrafts]);
+
+  useEffect(() => {
+    if (selectAllDrafts.current) {
+      selectAllDrafts.current.indeterminate = selectedDrafts.length > 0 && !allVisibleDraftsSelected;
+    }
+  }, [selectedDrafts.length, allVisibleDraftsSelected]);
+
+  useEffect(() => {
+    if (confirmDelete) {
+      confirmDeleteHeading.current?.focus();
+    } else if (restoreDeleteFocus.current) {
+      restoreDeleteFocus.current = false;
+      deleteButton.current?.focus();
+    }
+  }, [confirmDelete]);
+
+  const cancelDelete = () => {
+    restoreDeleteFocus.current = true;
+    setConfirmDelete(false);
+  };
+
+  const changeType = (nextType) => {
+    if (nextType !== type) {
+      setSelectedDraftIds(new Set());
+      setConfirmDelete(false);
+    }
+    setType(nextType);
+    setSelectedId(null);
+  };
+
+  const changeFolder = (nextFolder) => {
+    if (nextFolder !== folder) {
+      setSelectedDraftIds(new Set());
+      setConfirmDelete(false);
+    }
+    setFolder(nextFolder);
+    if (nextFolder === "internal_generic_swms") setSelectedId(null);
+  };
+
+  const toggleDraft = (id, checked) => {
+    setSelectedDraftIds((current) => {
+      const next = new Set(current);
+      if (checked) next.add(id); else next.delete(id);
+      return next;
+    });
+  };
+
+  const toggleAllDrafts = (checked) => {
+    setSelectedDraftIds((current) => {
+      const next = new Set(current);
+      visibleDrafts.forEach((document) => checked ? next.add(document.id) : next.delete(document.id));
+      return next;
+    });
+  };
+
+  const deleteSelectedDrafts = async () => {
+    if (deleteInFlight.current || busy || loading || bulkRefreshRequired || !isAdmin || folder !== "management" || !selectedDrafts.length) return;
+    deleteInFlight.current = true;
+    setBulkDeleting(true);
+    setConfirmDelete(false);
+    setDeleteReport(null);
+    const draftsToDelete = [...selectedDrafts];
+    const deletedIds = new Set();
+    const uncertainIds = new Set();
+    const issues = [];
+    const warnings = [];
+    let errors = 0;
+    let unknown = 0;
+    let notAttempted = 0;
+
+    try {
+      for (let offset = 0; offset < draftsToDelete.length; offset += 50) {
+        const chunk = draftsToDelete.slice(offset, offset + 50);
+        let response;
+        try {
+          response = await api("DELETE", { ids: chunk.map((document) => document.id) });
+        } catch (err) {
+          // A failed request may have reached the server; never retry it automatically.
+          chunk.forEach((document) => {
+            uncertainIds.add(document.id);
+            unknown += 1;
+            issues.push({ ...document, message: `Outcome unknown (${err.message || "request failed"}). Review the refreshed register before retrying.` });
+          });
+          const remaining = draftsToDelete.slice(offset + chunk.length);
+          notAttempted += remaining.length;
+          remaining.forEach((document) => issues.push({ ...document, message: "Not attempted because an earlier request could not be confirmed." }));
+          break;
+        }
+
+        const results = Array.isArray(response?.results) ? response.results : [];
+        results.forEach((result) => {
+          if (result?.warning) {
+            const original = chunk.find((document) => document.id === result.id);
+            warnings.push({ id: result.id, title: original?.title || result.title || result.id || "Unknown draft", message: result.warning });
+          }
+        });
+        chunk.forEach((document) => {
+          const matches = results.filter((result) => result?.id === document.id);
+          const result = matches.length === 1 ? matches[0] : null;
+          if (result?.status === "deleted") {
+            deletedIds.add(document.id);
+          } else if (result?.status === "error") {
+            errors += 1;
+            issues.push({ ...document, message: result.message || "The draft could not be deleted." });
+          } else {
+            uncertainIds.add(document.id);
+            unknown += 1;
+            issues.push({ ...document, message: "Outcome unknown: the server did not return one valid result for this draft. Review the refreshed register before retrying." });
+          }
+        });
+      }
+    } finally {
+      setSelectedDraftIds((current) => new Set([...current].filter((id) => !deletedIds.has(id) && !uncertainIds.has(id))));
+      setSelectedId((current) => deletedIds.has(current) ? null : current);
+      const refreshed = await load();
+      setDeleteReport({ deleted: deletedIds.size, errors, unknown, notAttempted, issues, warnings, refreshFailed: !refreshed });
+      deleteInFlight.current = false;
+      setBulkDeleting(false);
+    }
+  };
+
+  const refreshAfterDelete = async () => {
+    if (await load()) setDeleteReport((current) => current ? { ...current, refreshFailed: false } : current);
+  };
 
   const run = async (method, body, success) => {
     setBusy(true);
@@ -151,7 +300,7 @@ export default function InternalGovernance({ isAdmin = false, onToast = () => {}
     const path = `${createdDocument.doc_type}s/${createdDocument.id}/v${createdDocument.version}/${Date.now()}-${safeFileName}`;
     const { error: uploadError } = await supabase.storage.from("governance-documents").upload(path, file, { upsert: false, contentType: file.type });
     if (uploadError) throw uploadError;
-    await api("PATCH", { id: createdDocument.id, action: "edit_draft", storage_path: path, change_note: "Approved file uploaded to draft." });
+    await api("PATCH", { id: createdDocument.id, action: "edit_draft", storage_path: path, change_note: "Source file uploaded to draft." });
   };
 
   const createDraftWithUpload = async () => {
@@ -250,28 +399,53 @@ export default function InternalGovernance({ isAdmin = false, onToast = () => {}
           <label className="wide"><span>Controlled source file (PDF or Word, optional)</span><input ref={fileInput} type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" /></label>
         </div>
         <div className="governance-checks"><label><input type="checkbox" checked={draft.requires_ack} onChange={(event) => setDraft({ ...draft, requires_ack: event.target.checked })} /> Staff acknowledgement required when approved</label><label><input type="checkbox" checked={draft.requires_training} onChange={(event) => setDraft({ ...draft, requires_training: event.target.checked })} /> Training module required when approved</label></div>
-        <button className="governance-primary" disabled={busy} onClick={createDraftWithUpload}>{busy ? <Loader2 className="spin" size={15} /> : <FilePenLine size={15} />} Save draft</button>
+        <button className="governance-primary" disabled={busy || bulkDeleting} onClick={createDraftWithUpload}>{busy ? <Loader2 className="spin" size={15} /> : <FilePenLine size={15} />} Save draft</button>
       </section> : null}
 
       <div className="governance-category-grid" role="tablist" aria-label="Internal Governance document categories">
         {DOC_TYPES.map((item) => {
           const count = documents.filter((document) => document.doc_type === item.value && (document.status === "published" || isAdmin)).length;
-          return <button key={item.value} role="tab" aria-selected={type === item.value} className={`governance-category-card${type === item.value ? " selected" : ""}`} onClick={() => { setType(item.value); setSelectedId(null); }}>
+          return <button key={item.value} role="tab" aria-selected={type === item.value} className={`governance-category-card${type === item.value ? " selected" : ""}`} onClick={() => changeType(item.value)}>
             <img src={`/assets/${item.image}`} alt="" aria-hidden="true" />
             <span className="governance-category-scrim" />
             <span className="governance-category-content"><strong>{item.plural}</strong><small>{item.desc}</small><em>{count} available</em></span>
           </button>;
         })}
       </div>
-      <div className="governance-folders" aria-label="Document folder"><button className={folder === "approved" ? "selected" : ""} onClick={() => setFolder("approved")}><FolderCheck size={14} /> Approved</button><button className={folder === "internal_generic_swms" ? "selected" : ""} onClick={() => { setFolder("internal_generic_swms"); setSelectedId(null); }}><ShieldCheck size={14} /> Internal Generic SWMS</button><button className={folder === "review" ? "selected" : ""} onClick={() => setFolder("review")}><FolderClock size={14} /> In review</button>{isAdmin ? <button className={folder === "management" ? "selected" : ""} onClick={() => setFolder("management")}><FileText size={14} /> Drafts &amp; approvals</button> : null}</div>
+      <div className="governance-folders" aria-label="Document folder"><button className={folder === "approved" ? "selected" : ""} onClick={() => changeFolder("approved")}><FolderCheck size={14} /> Approved</button><button className={folder === "internal_generic_swms" ? "selected" : ""} onClick={() => changeFolder("internal_generic_swms")}><ShieldCheck size={14} /> Internal Generic SWMS</button><button className={folder === "review" ? "selected" : ""} onClick={() => changeFolder("review")}><FolderClock size={14} /> In review</button>{isAdmin ? <button className={folder === "management" ? "selected" : ""} onClick={() => changeFolder("management")}><FileText size={14} /> Drafts &amp; approvals</button> : null}</div>
+
+      {isAdmin && deleteReport ? <section className="governance-delete-report" role="status" aria-live="polite" aria-label="Draft deletion results">
+        <strong>Draft deletion results</strong>
+        <p>{deleteReport.deleted} deleted · {deleteReport.errors} failed · {deleteReport.unknown} unknown · {deleteReport.notAttempted} not attempted · {deleteReport.warnings.length} {deleteReport.warnings.length === 1 ? "warning" : "warnings"}</p>
+        {deleteReport.refreshFailed ? <><p>The register could not be refreshed. Refresh it before selecting drafts to delete again.</p><button type="button" className="governance-action-btn" disabled={loading || bulkDeleting} onClick={refreshAfterDelete}><RefreshCw size={14} /> Refresh register</button></> : null}
+        {deleteReport.unknown > 0 ? <p>Drafts with unknown outcomes were deselected for safety. Check the refreshed register before selecting them again.</p> : null}
+        {deleteReport.issues.length ? <ul>{deleteReport.issues.map((item, index) => <li key={`issue-${item.id}-${index}`}><strong>{item.title}</strong> ({item.id}): {item.message}</li>)}</ul> : null}
+        {deleteReport.warnings.length ? <ul>{deleteReport.warnings.map((item, index) => <li key={`warning-${item.id}-${index}`}><strong>Warning — {item.title}</strong>{item.id ? ` (${item.id})` : ""}: {item.message}</li>)}</ul> : null}
+      </section> : null}
 
       <div className="governance-layout">
         <div className="governance-list">
+          {isAdmin && folder === "management" ? <div className="governance-draft-bulk">
+            <div className="governance-draft-bulk-controls">
+              <label className="governance-select-all"><input ref={selectAllDrafts} type="checkbox" checked={allVisibleDraftsSelected} disabled={loading || busy || bulkDeleting || bulkRefreshRequired || confirmDelete || visibleDrafts.length === 0} onChange={(event) => toggleAllDrafts(event.target.checked)} /> Select all visible drafts</label>
+              <span aria-live="polite">{selectedDrafts.length} selected</span>
+            </div>
+            <button ref={deleteButton} type="button" className="governance-delete-button" disabled={!selectedDrafts.length || loading || busy || bulkDeleting || bulkRefreshRequired || confirmDelete} onClick={() => setConfirmDelete(true)}>{bulkDeleting ? "Deleting drafts…" : "Delete selected"}</button>
+          </div> : null}
+          {isAdmin && folder === "management" && confirmDelete ? <section className="governance-delete-confirm" aria-labelledby="governance-delete-confirm-title" onKeyDown={(event) => { if (event.key === "Escape") cancelDelete(); }}>
+            <h2 id="governance-delete-confirm-title" ref={confirmDeleteHeading} tabIndex={-1}>Confirm deletion of {selectedDrafts.length} {selectedDrafts.length === 1 ? "draft" : "drafts"}</h2>
+            <p>Deleting removes these draft records and their draft history from the register. A snapshot of each deleted record and its history is kept in the admin audit log. Uploaded files remain in private storage; approved documents stay unchanged.</p>
+            {selectedDrafts.length ? <ul tabIndex={0} aria-label="Drafts to delete">{selectedDrafts.map((document) => <li key={document.id}>{document.title}</li>)}</ul> : <p>No eligible drafts remain selected.</p>}
+            <div className="governance-delete-confirm-actions"><button type="button" className="governance-action-btn" onClick={cancelDelete}>Cancel</button><button type="button" className="governance-delete-button" disabled={!selectedDrafts.length || loading || busy || bulkDeleting || bulkRefreshRequired} onClick={deleteSelectedDrafts}>Confirm delete</button></div>
+          </section> : null}
           {loading ? <p className="governance-empty">Loading governance register…</p> : null}
           {!loading && visibleDocuments.length === 0 ? <p className="governance-empty">No {visibleDocumentLabel} are in this folder.</p> : null}
-          {!loading && visibleDocuments.map((document) => <button key={document.id} className={`governance-document${selectedId === document.id ? " selected" : ""}`} onClick={() => { setSelectedId(document.id); setActionOpen(null); setComment(""); }}>
+          {!loading && visibleDocuments.map((document) => <div className="governance-document-row" key={document.id}>
+            {isAdmin && folder === "management" && document.status === "draft" ? <label className="governance-document-select"><input type="checkbox" aria-label={`Select ${document.title} for deletion`} checked={selectedDraftIds.has(document.id)} disabled={busy || bulkDeleting || bulkRefreshRequired || confirmDelete} onChange={(event) => toggleDraft(document.id, event.target.checked)} /></label> : null}
+            <button type="button" className={`governance-document${selectedId === document.id ? " selected" : ""}`} onClick={() => { setSelectedId(document.id); setActionOpen(null); setComment(""); }}>
               <div><Badge status={document.status} /><h3>{document.title}</h3><p>{DOC_TYPES.find((item) => item.value === document.doc_type)?.singular || document.doc_type} · v{document.version} · {document.category || "Internal Governance"}</p></div><ChevronDown size={16} />
-          </button>)}
+            </button>
+          </div>)}
         </div>
 
         <aside className="governance-detail">
@@ -284,7 +458,7 @@ export default function InternalGovernance({ isAdmin = false, onToast = () => {}
             {!isAdmin && selected.status === "published" && selected.requires_ack ? <button className="governance-primary" disabled={busy || selected.acknowledged} onClick={acknowledge}>{selected.acknowledged ? <><CheckCircle2 size={15} /> Acknowledged</> : <><CheckCircle2 size={15} /> Confirm read and understood</>}</button> : null}
             {!isAdmin && selected.status === "in_review" ? <div className="governance-comment"><label><MessageSquare size={14} /> Consultation comment<textarea rows={3} value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Provide feedback or identify an issue for review." /></label><button className="governance-primary" disabled={busy} onClick={submitComment}><Send size={14} /> Submit comment</button></div> : null}
 
-            {isAdmin ? <AdminActions document={selected} staff={staff} actionOpen={actionOpen} setActionOpen={setActionOpen} form={actionForm} setForm={setActionForm} busy={busy} action={action} openDocument={openDocument} /> : null}
+            {isAdmin ? <AdminActions document={selected} staff={staff} actionOpen={actionOpen} setActionOpen={setActionOpen} form={actionForm} setForm={setActionForm} busy={busy || bulkDeleting} action={action} openDocument={openDocument} /> : null}
           </>}
         </aside>
       </div>

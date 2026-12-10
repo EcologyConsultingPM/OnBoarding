@@ -1,0 +1,46 @@
+@font-face{font-family:SiteERPQuicksand;src:url('/fonts/site-erp/Quicksand-Regular.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:SiteERPQuicksand;src:url('/fonts/site-erp/Quicksand-Bold.woff2') format('woff2');font-weight:700;font-style:normal;font-display:swap}
+/* Isolated to the ERP editor; the hub and other forms retain their themes. */
+.root:global(.sf-erp-form){font-family:SiteERPQuicksand,Arial,sans-serif;min-width:0;max-width:1000px;gap:14px;padding:24px 28px 60px;border:1px solid #dbe2de;box-shadow:0 2px 12px #1735240d}
+.root:global(.sf-erp-form) > header:first-child,.root:global(.sf-erp-form) footer,.root:global(.sf-erp-form) button{font-family:SiteERPQuicksand,Arial,sans-serif}
+.root:global(.sf-erp-form) > header:first-child{background:#f4f7f2;border-bottom:2px solid #2e783e}
+.root:global(.sf-erp-form) :global(.sf-hero){border-radius:0;background:#fff;padding:16px 0;text-align:center}
+.root:global(.sf-erp-form) :global(.sf-hero h1){font-family:inherit;font-size:clamp(1.55rem,3vw,2.15rem);font-weight:700;line-height:1.2;color:#2e783e}
+.root:global(.sf-erp-form) :global(.sf-hero p){font-family:inherit;color:#286d9c;margin:0 auto}
+.root:global(.sf-erp-form) :global(.sf-hero-topline span){font-family:inherit;color:#526e5a;font-weight:700;letter-spacing:.06em}
+.root:global(.sf-erp-form) :global(.sf-theme-toggle){font-family:inherit;border-color:#8bb49a;background:#fff;color:#245c34}
+.root:global(.sf-erp-form) :global(.sf-form){padding:0;background:#fff;border:0;border-radius:0;box-shadow:none}
+.root:global(.sf-erp-form) :global(.sf-section){padding:0 0 16px;margin:0 0 18px;background:transparent;border:0;border-bottom:1px solid #c9d0cc;border-radius:0}
+.root:global(.sf-erp-form) :global(.sf-section-title){display:block;margin:0 0 14px;padding:9px 12px;border:0;border-radius:3px;background:#2e783e;color:#fff;font:700 15px/1.35 SiteERPQuicksand,Arial,sans-serif;letter-spacing:0;text-transform:none}
+.root:global(.sf-erp-form) :global(.sf-grid){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
+.root:global(.sf-erp-form) :global(.sf-field){min-width:0;color:#44546a;font:700 14px/1.4 SiteERPQuicksand,Arial,sans-serif;letter-spacing:0;text-transform:none}
+.root:global(.sf-erp-form) :global(.sf-field > span),.root:global(.sf-erp-form) :global(.sf-field > label){color:inherit;font:inherit;letter-spacing:0;text-transform:none}
+.root:global(.sf-erp-form) :global(.sf-field input:not([type='checkbox'])),.root:global(.sf-erp-form) :global(.sf-field select),.root:global(.sf-erp-form) :global(.sf-field textarea){box-sizing:border-box;min-width:0;width:100%;max-width:100%;min-height:44px;padding:9px 11px;background:#fff;color:#26384c;border:1px solid #a6b8ad;border-radius:6px;font:400 15px/1.4 SiteERPQuicksand,Arial,sans-serif}
+.root:global(.sf-erp-form) :global(.sf-field textarea){min-height:92px}
+.root:global(.sf-erp-form) :global(.sf-check span){font-family:SiteERPQuicksand,Arial,sans-serif!important;font-size:14px!important;color:inherit}
+.root:global(.sf-erp-form) :global(.sf-check input){accent-color:#2e783e;min-height:20px;width:20px;height:20px}
+.root:global(.sf-erp-form) :global(.sf-image-field){background:#f5f7f4;border:1px dashed #a6b8ad;padding:14px}
+.root:global(.sf-erp-form) :global(.sf-image-help){color:#44546a;font:400 13px/1.4 SiteERPQuicksand,Arial,sans-serif}
+.root:global(.sf-erp-form) :global(.sig-label){font-family:inherit;color:#44546a;font-size:14px;font-weight:700;letter-spacing:0;text-transform:none}
+.root:global(.sf-erp-form) :global(.sf-erp-signature){grid-column:1/-1;min-width:0}
+.root:global(.sf-erp-form) :global(.sf-erp-signature-upload){margin-top:8px;max-width:100%}
+.root:global(.sf-erp-form) :global(.sf-draft-status){font-family:inherit;background:#f5f7f4;color:#44546a;border-color:#c9d0cc}
+.root:global(.sf-erp-form) :global(.sf-reference-links){background:#f1f7fb;border-color:#a5cde4;border-left-color:#4894cc;color:#44546a}
+.root:global(.sf-erp-form) :global(.sf-reference-links strong),.root:global(.sf-erp-form) :global(.sf-reference-links p){color:#33475d}
+.root:global(.sf-erp-form) :global(.sf-reference-links a){color:#145982}
+.root:global(.sf-erp-form) :global(.sf-submit){background:#2e783e;box-shadow:none}
+.root:global(.sf-erp-form) :global(.sf-back){color:#245c34}
+.root:global(.sf-erp-form) :global(button:focus-visible),.root:global(.sf-erp-form) :global(a:focus-visible),.root:global(.sf-erp-form) :global(input:focus-visible),.root:global(.sf-erp-form) :global(select:focus-visible),.root:global(.sf-erp-form) :global(textarea:focus-visible),.root:global(.sf-erp-form) :global(canvas:focus-visible){outline:3px solid #4894cc;outline-offset:3px}
+.root:global(.sf-erp-form.sf-theme-light){background:#fff;color:#44546a}
+.root:global(.sf-erp-form.sf-theme-dark){background:#10291f;color:#f3f7f2}
+.root:global(.sf-erp-form.sf-theme-dark) :global(.sf-hero){background:#10291f}
+.root:global(.sf-erp-form.sf-theme-dark) :global(.sf-hero h1){color:#d4f0d8}
+.root:global(.sf-erp-form.sf-theme-dark) :global(.sf-hero p){color:#a8d7f3}
+.root:global(.sf-erp-form.sf-theme-dark) :global(.sf-hero-topline span){color:#d4e6d7}
+.root:global(.sf-erp-form.sf-theme-dark) :global(.sf-form){background:#143a2a;color:#f3f7f2;border-color:#749580}
+.root:global(.sf-erp-form.sf-theme-dark) :global(.sf-field),.root:global(.sf-erp-form.sf-theme-dark) :global(.sig-label){color:#f3f7f2}
+.root:global(.sf-erp-form.sf-theme-dark) :global(.sf-field input:not([type='checkbox'])),.root:global(.sf-erp-form.sf-theme-dark) :global(.sf-field select),.root:global(.sf-erp-form.sf-theme-dark) :global(.sf-field textarea){background:#092b1d;color:#fff;border-color:#a7c4ae}
+.root:global(.sf-erp-form.sf-theme-dark) :global(.sf-image-field),.root:global(.sf-erp-form.sf-theme-dark) :global(.sf-draft-status){background:#173f2d;color:#f3f7f2;border-color:#749580}
+.root:global(.sf-erp-form.sf-theme-dark) :global(.sf-image-help){color:#f3f7f2}
+.root:global(.sf-erp-form.sf-theme-dark) :global(.sf-back){color:#e5f1e5}
+@media(max-width:760px){.root:global(.sf-erp-form){padding:14px 12px 42px}.root:global(.sf-erp-form) :global(.sf-hero){padding:14px 0}.root:global(.sf-erp-form) :global(.sf-form){padding:0}.root:global(.sf-erp-form) :global(.sf-grid){grid-template-columns:minmax(0,1fr)}.root:global(.sf-erp-form) :global(.sf-image-preview){grid-template-columns:minmax(0,1fr)}}

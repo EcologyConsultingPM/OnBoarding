@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { CheckCircle2, FileUp, Loader2, ShieldCheck, Trash2, AlertCircle } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
 import { supabase } from "../lib/supabaseClient";
+import GovernanceReviewBulkImport from "./GovernanceReviewBulkImport";
 
 // The canonical file-name stems supplied for the initial Ecology Consulting
 // controlled-document library. Anything not recognised is still allowed, but
@@ -148,6 +149,7 @@ export default function GovernanceBulkImport({ onComplete = () => {} }) {
       </div>
     ) : null}
     {message ? <p className="governance-bulk-message">{message}</p> : null}
+    <GovernanceReviewBulkImport onComplete={onComplete} />
   </section>;
 }
 

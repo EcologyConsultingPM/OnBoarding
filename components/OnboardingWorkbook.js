@@ -41,6 +41,7 @@ import {
 import { useAuth } from "../lib/AuthProvider";
 import { supabase } from "../lib/supabaseClient";
 import * as db from "../lib/data";
+import { whsFormDisplayTitle } from "../lib/formSchemas";
 import ResourceLibrary from "./ResourceLibrary";
 import AdminProjectSetup from "./AdminProjectSetup";
 import StaffCapacityPlanner from "./StaffCapacityPlanner";
@@ -4298,7 +4299,7 @@ function StaffHome({ user, onNavigate, hasAssignedOnboarding = false }) {
                     <div
                       style={{ fontSize: 13.5, fontWeight: 600, color: C.ink }}
                     >
-                      {o.title}
+                      {o.kind === "whs" ? whsFormDisplayTitle(o.type, o.title) : o.title}
                     </div>
                     {o.note && (
                       <div

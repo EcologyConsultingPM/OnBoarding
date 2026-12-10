@@ -9,7 +9,12 @@ const general = await import(moduleUrl(await read('lib/generalEcologicalSwmsTemp
 const office = await import(moduleUrl(await read('lib/officeRiskChecklist.js')));
 const pre = await import(moduleUrl(await read('lib/preMobilisationChecklist.js')));
 const schemas = await import(moduleUrl(await read('lib/formSchemas.js')));
-globalThis.__completePrintDeps = { ...general, ...office, ...pre, ...schemas };
+const fonts = await import(moduleUrl(await read('lib/siteErpPrintFonts.js')));
+globalThis.__sitePrintDeps = { ...general, ...schemas, ...fonts };
+let siteRenderer = await read('lib/siteErpPrint.js');
+siteRenderer = siteRenderer.replace(/import \{ ([^}]+) \} from "[^\"]+";/g, (_, names) => `const { ${names} } = globalThis.__sitePrintDeps;`);
+const { buildSiteErpPrintHtml } = await import(moduleUrl(siteRenderer));
+globalThis.__completePrintDeps = { ...general, ...office, ...pre, ...schemas, buildSiteErpPrintHtml };
 let renderer = await read('lib/completedWhsPrint.js');
 renderer = renderer.replace(/import \{ ([^}]+) \} from "[^\"]+";/g, (_, names) => `const { ${names} } = globalThis.__completePrintDeps;`);
 const { buildCompletedWhsPrintHtml: build } = await import(moduleUrl(renderer));
@@ -20,6 +25,13 @@ Object.assign(details, { project: 'PROJECT_SENTINEL', site: 'SITE_SENTINEL', fie
 Object.assign(details.team[0], {signature:sig,date:'2026-12-08'});
 for (const k of Object.keys(details.highRiskAssessed)) details.highRiskAssessed[k] = true;
 const before=structuredClone(details);
+const oldSiteTitle = 'Site-specific emergency response plan (ERP): Fixture';
+const siteRecord = {form_type:'site_erp', title:oldSiteTitle, details:{project:'Fixture'}};
+const siteBefore = structuredClone(siteRecord);
+const siteHtml = build(siteRecord);
+assert(siteHtml.includes('<h1>Site-specific emergency response plan (SSERP)</h1>'));
+assert(siteHtml.includes(oldSiteTitle), 'historical metadata is reproduced without rewriting');
+assert.deepEqual(siteRecord, siteBefore);
 let html=build({form_type:'ecological_field_swms', title:'Fixture SWMS', status:'submitted', details: { ...details, dynamicExtra: { nested: 'EXTRA_PAYLOAD' } }});
 assert(html.includes('ec-swms-template-hash')); assert(html.includes('Flora, vegetation and weed assessments')); assert(html.includes('PROJECT_SENTINEL')); assert(html.includes('EXTRA_PAYLOAD')); assert(html.includes(sig)); assert.deepEqual(details,before);
 const unknown = build({form_type:'legacy',title:'<img src=x onerror=alert(1)>',details:{falseValue:false,zero:0, list:[{first:'alpha'}, {later:'beta', nested:{tail:'FINISH'}}], signature:sig, nullValue:null}});
