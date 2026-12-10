@@ -3,6 +3,7 @@ import { requirePortalResource } from "../../../lib/portalVisibility";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 // Local text sanitiser, matching the convention used across the other routes.
 const text = (value, limit = 2000) => (typeof value === "string" ? value.trim().slice(0, limit) : "");
@@ -454,6 +455,58 @@ export async function PUT(request) {
       .createSignedUrl(document.storage_path, 300);
     if (error) return jsonError(error.message);
     return Response.json({ signed_url: data.signedUrl });
+  } catch (error) {
+    return serverError(error);
+  }
+}
+
+// Administrators may remove selected unused drafts from the register. The
+// database function locks each row, protects controlled history, and records an
+// audit snapshot in the same transaction as the deletion. It deliberately
+// retains private source files, which may also be used by approved versions.
+export async function DELETE(request) {
+  try {
+    const access = await requireSession(request);
+    if (access.error) return access.error;
+    if (!access.isAdmin) return jsonError("Administrators only.", 403);
+    const denied = await requirePortalResource(access, "admin.internal_governance");
+    if (denied) return denied;
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonError("Choose the drafts to delete.");
+    }
+    const ids = body?.ids;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > 50
+      || ids.some((id) => typeof id !== "string" || !uuid.test(id))
+      || new Set(ids.map((id) => id.toLowerCase())).size !== ids.length) {
+      return jsonError("Select between 1 and 50 different valid drafts.");
+    }
+
+    const removeOne = async (id) => {
+      try {
+        const { data, error } = await access.admin.rpc("delete_governance_draft", {
+          p_document_id: id,
+          p_actor_id: access.user.id,
+        });
+        if (error || !data || !["deleted", "error"].includes(data.status) || data.id !== id.toLowerCase()) {
+          if (error) console.error("Governance draft deletion could not be confirmed:", error.message);
+          return { id, status: "error", message: "Could not confirm deletion. Refresh the register before trying again." };
+        }
+        return data;
+      } catch (error) {
+        console.error("Governance draft deletion could not be confirmed:", error?.message || error);
+        return { id, status: "error", message: "Could not confirm deletion. Refresh the register before trying again." };
+      }
+    };
+    const results = [];
+    for (let offset = 0; offset < ids.length; offset += 5) {
+      results.push(...await Promise.all(ids.slice(offset, offset + 5).map(removeOne)));
+    }
+    return Response.json({ results }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return serverError(error);
   }
