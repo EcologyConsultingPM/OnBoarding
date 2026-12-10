@@ -151,7 +151,7 @@ export default function InternalGovernance({ isAdmin = false, onToast = () => {}
     const path = `${createdDocument.doc_type}s/${createdDocument.id}/v${createdDocument.version}/${Date.now()}-${safeFileName}`;
     const { error: uploadError } = await supabase.storage.from("governance-documents").upload(path, file, { upsert: false, contentType: file.type });
     if (uploadError) throw uploadError;
-    await api("PATCH", { id: createdDocument.id, action: "edit_draft", storage_path: path, change_note: "Approved file uploaded to draft." });
+    await api("PATCH", { id: createdDocument.id, action: "edit_draft", storage_path: path, change_note: "Source file uploaded to draft." });
   };
 
   const createDraftWithUpload = async () => {

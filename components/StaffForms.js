@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import {
   CalendarDays,
   GraduationCap,
@@ -25,6 +25,7 @@ import {
 import { useAuth } from "../lib/AuthProvider";
 import { FORM_SCHEMAS, FORM_GROUPS } from "../lib/formSchemas";
 import { CARD_META } from "../lib/formCardMeta";
+import { createFormImageUploadManager } from "../lib/formImageUploads";
 import SignaturePad from "./SignaturePad";
 import DailyRiskAssessmentForm from "./DailyRiskAssessmentForm";
 import PreMobilisationChecklistForm from "./PreMobilisationChecklistForm";
@@ -40,6 +41,7 @@ import GeneralEcologicalSwmsRecord from "./GeneralEcologicalSwmsRecord";
 import BlankWhsFormPrint from "./BlankWhsFormPrint";
 import { WhsCorporateHeader, WhsCorporateFooter } from "./WhsCorporateBrand";
 import whsEditorStyles from "./GenericWhsEditorBrand.module.css";
+import siteErpStyles from "./SiteErpBrand.module.css";
 const ICONS = {
   leave: CalendarDays,
   training: GraduationCap,
@@ -142,7 +144,10 @@ async function prepareFormImage(file) {
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
-    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
     const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
     if (dataUrl.length > 1_200_000) throw new Error("That image is still too large after compression. Choose a smaller screenshot.");
     return dataUrl;
@@ -179,6 +184,13 @@ export default function StaffForms() {
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [theme, setTheme] = useState("dark");
+  const [erpTheme, setErpTheme] = useState("light");
+  const [erpSignatureVersions, setErpSignatureVersions] = useState({});
+  const [pendingImageCount, setPendingImageCount] = useState(0);
+  const imageUploads = useRef(null);
+  if (!imageUploads.current) imageUploads.current = createFormImageUploadManager(setPendingImageCount);
+
+  useEffect(() => () => imageUploads.current.cancelAll(false), []);
 
   const authFetch = useCallback(
     (method, url, body) =>
@@ -261,6 +273,7 @@ export default function StaffForms() {
     setTimeout(() => setMessage(""), 2600);
   };
   const openForm = (key) => {
+    imageUploads.current.cancelAll();
     const savedDraft = key === "biological_hazard_register" ? {} : readFormDraft(key, session?.user?.id);
     setActiveKey(key);
     setForm(savedDraft);
@@ -272,6 +285,7 @@ export default function StaffForms() {
     }
   };
   const backToHub = () => {
+    imageUploads.current.cancelAll();
     setView("hub");
     setActiveKey(null);
     setForm({});
@@ -281,7 +295,7 @@ export default function StaffForms() {
   const schema = activeKey ? FORM_SCHEMAS[activeKey] : null;
 
   const submit = async () => {
-    if (submitting || !schema) return;
+    if (submitting || !schema || !imageUploads.current.tryStartSubmission()) return;
     setSubmitting(true);
     setError("");
     // Title: first text field value, else form label.
@@ -314,6 +328,7 @@ export default function StaffForms() {
     } catch (e) {
       setError(e.message);
     } finally {
+      imageUploads.current.finishSubmission();
       setSubmitting(false);
     }
   };
@@ -385,6 +400,27 @@ export default function StaffForms() {
         </section>
       );
     }
+    if (type === "signature" && activeKey === "site_erp")
+      return (
+        <div key={key} className="sf-erp-signature">
+          <div onPointerDownCapture={() => imageUploads.current.cancel(key)}>
+            <SignaturePad key={`${key}-${erpSignatureVersions[key] || 0}`} label={label} value={form[key] || ""} onChange={(v) => { imageUploads.current.cancel(key); set(key, v); }} />
+          </div>
+          <label className="sf-field sf-erp-signature-upload">
+            <span>Or upload an image for {label.toLowerCase()}</span>
+            <input type="file" accept="image/jpeg,image/png,image/webp" disabled={submitting} onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              imageUploads.current.run(key, () => prepareFormImage(file), (image) => {
+                set(key, image);
+                setErpSignatureVersions(current => ({ ...current, [key]: (current[key] || 0) + 1 }));
+                setError("");
+              }, (imageError) => setError(imageError.message || "The signature image could not be added."));
+            }} />
+          </label>
+        </div>
+      );
     if (type === "signature")
       return (
         <SignaturePad
@@ -414,23 +450,23 @@ export default function StaffForms() {
               <img src={form[key]} alt={`${label} preview`} />
               <figcaption>
                 <span>Image attached to this draft</span>
-                <button type="button" onClick={() => set(key, "")}>Remove image</button>
+                <button type="button" onClick={() => { imageUploads.current.cancel(key); set(key, ""); }}>Remove image</button>
               </figcaption>
             </figure>
           ) : null}
           <input
             type="file"
             accept="image/jpeg,image/png,image/webp"
-            onChange={async (event) => {
+            aria-label={activeKey === "site_erp" ? label : undefined}
+            disabled={submitting}
+            onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = "";
               if (!file) return;
-              try {
-                set(key, await prepareFormImage(file));
+              imageUploads.current.run(key, () => prepareFormImage(file), (image) => {
+                set(key, image);
                 setError("");
-              } catch (imageError) {
-                setError(imageError.message || "The image could not be added.");
-              }
+              }, (imageError) => setError(imageError.message || "The image could not be added."));
             }}
           />
           <small className="sf-image-help">Add a clear screenshot or photograph. It is compressed before being saved with this ERP.</small>
@@ -660,21 +696,23 @@ export default function StaffForms() {
     const def = WHS_DEFINITIONS[activeKey];
     const sourceDocuments = FORM_REFERENCE_DOCS[activeKey] || [];
     const corporateWhs = schema.kind !== "request";
+    const isErp = activeKey === "site_erp";
+    const editorTheme = isErp ? erpTheme : theme;
     return (
-      <div className={`sf sf-theme-${theme}${activeKey === "site_erp" ? " sf-erp-form" : ""}${corporateWhs ? ` ${whsEditorStyles.root}` : ""}`}>
+      <div className={`sf sf-theme-${editorTheme}${activeKey === "site_erp" ? " sf-erp-form" : ""}${corporateWhs ? ` ${whsEditorStyles.root}` : ""}${isErp ? ` ${siteErpStyles.root}` : ""}`}>
         {corporateWhs ? <WhsCorporateHeader /> : null}
         <BlankWhsFormPrint formKey={activeKey} />
         <header className="sf-hero">
           <div className="sf-hero-topline">
             <span>{corporateWhs ? "WHS field form" : "Ecology Consulting - WHS field form"}</span>
-            <button className="sf-theme-toggle" type="button" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")} aria-label={`Use ${theme === "dark" ? "light" : "dark"} theme`}>
-              {theme === "dark" ? "Light theme" : "Dark theme"}
+            <button className="sf-theme-toggle" type="button" onClick={() => (isErp ? setErpTheme : setTheme)((current) => current === "dark" ? "light" : "dark")} aria-label={`Use ${editorTheme === "dark" ? "light" : "dark"} theme`}>
+              {editorTheme === "dark" ? "Light theme" : "Dark theme"}
             </button>
           </div>
           <h1>{schema.label}</h1>
           <p>{BLURBS[activeKey] || ""}</p>
         </header>
-        <button className="sf-back" onClick={backToHub}>
+        <button className="sf-back" onClick={backToHub} disabled={isErp && (submitting || pendingImageCount > 0)}>
           <ChevronLeft size={15} /> Back to forms
         </button>
         {sourceDocuments.length && activeKey !== "job_safety_analysis" ? (
@@ -706,7 +744,7 @@ export default function StaffForms() {
           </div>
         ) : null}
         {error ? (
-          <p className="sf-error">
+          <p className="sf-error" role={isErp ? "alert" : undefined}>
             <AlertCircle size={15} /> {error}
           </p>
         ) : null}
@@ -714,21 +752,22 @@ export default function StaffForms() {
         <div className="sf-form">
           {schema.sections.map((sec) => (
             <div key={sec.title} className="sf-section">
-              <div className="sf-section-title">{sec.title}</div>
+              {isErp ? <h2 className="sf-section-title">{sec.title}</h2> : <div className="sf-section-title">{sec.title}</div>}
               <div className="sf-grid">{sec.fields.map(renderField)}</div>
             </div>
           ))}
           <div className="sf-draft-status" role="status">
             This form saves automatically on this device. You can switch to another app and return without losing your entries.
           </div>
+          {pendingImageCount > 0 ? <div className="sf-draft-status" role="status">Processing image uploads. Please wait before submitting or closing. <button type="button" onClick={() => imageUploads.current.cancelAll()}>Cancel image processing</button></div> : null}
           <div className="sf-actions">
-            <button className="sf-submit" onClick={submit} disabled={submitting} aria-busy={submitting}>
+            <button className="sf-submit" onClick={submit} disabled={submitting || pendingImageCount > 0} aria-busy={submitting || pendingImageCount > 0}>
               <Send size={14} /> {submitting ? "Submitting…" : "Submit"}
             </button>
-            <button className="sf-clear-draft" type="button" onClick={() => { clearFormDraft(activeKey); setForm({}); setMessage("Saved draft cleared from this device."); }}>
+            <button className="sf-clear-draft" type="button" disabled={isErp && submitting} onClick={() => { imageUploads.current.cancelAll(); clearFormDraft(activeKey, isErp ? session?.user?.id : undefined); setForm({}); if (isErp) setErpSignatureVersions(current => ({ draftedBySig: (current.draftedBySig || 0) + 1, approvedBySig: (current.approvedBySig || 0) + 1 })); setMessage("Saved draft cleared from this device."); }}>
               Clear saved draft
             </button>
-            <button className="sf-cancel" onClick={backToHub}>
+            <button className="sf-cancel" onClick={backToHub} disabled={isErp && (submitting || pendingImageCount > 0)}>
               Save &amp; close
             </button>
           </div>

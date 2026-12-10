@@ -6,6 +6,7 @@ import { FORM_SCHEMAS } from "../lib/formSchemas";
 import { SERVICE_REQUEST_TYPES } from "../lib/serviceRequestTypes";
 import { PSYCHOSOCIAL_CONTACT_PROMPT, PSYCHOSOCIAL_EMERGENCY_NOTICE, PSYCHOSOCIAL_PRIVACY_NOTICE, PSYCHOSOCIAL_SUMMARY_PROMPT, PSYCHOSOCIAL_URGENCY_OPTIONS } from "../lib/psychosocialSupportFields";
 import { buildGeneralEcologicalSwmsHtml, createBlankGeneralEcologicalSwmsDetails, escapeGeneralEcologicalSwmsHtml, GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL } from "../lib/generalEcologicalSwmsTemplate";
+import { buildSiteErpPrintHtml } from "../lib/siteErpPrint";
 import DailyRiskAssessmentForm from "./DailyRiskAssessmentForm";
 import PreMobilisationChecklistForm from "./PreMobilisationChecklistForm";
 import PsychosocialSelfRiskAssessment from "./PsychosocialSelfRiskAssessment";
@@ -243,6 +244,10 @@ export default function BlankWhsFormPrint({ formKey = null }) {
         const blank=createBlankGeneralEcologicalSwmsDetails();
         blank.team=blank.team.map(() => ({name:"",role:"",signature:"",date:""}));
         popup.document.open(); popup.document.write(buildGeneralEcologicalSwmsHtml(blank)); popup.document.close();
+      } else if (key === "site_erp") {
+        // No form, draft, session or user data enters this template.
+        popup.document.open(); popup.document.write(buildSiteErpPrintHtml()); popup.document.close();
+        await waitForBlankImages(popup.document);
       } else {
         const Component=bespoke[key];
         const markup=renderToStaticMarkup(isPsychosocial ? <BlankPsychosocialSupport logoUrl={GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL} /> : request ? <BlankServiceRequest request={request} logoUrl={GENERAL_ECOLOGICAL_SWMS_LOGO_DATA_URL} /> : Component ? <Component blankPrint /> : <BlankSchema schema={schema} />);

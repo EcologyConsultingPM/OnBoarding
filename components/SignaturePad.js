@@ -10,6 +10,7 @@ export default function SignaturePad({ value, onChange, label }) {
   const canvasRef = useRef(null);
   const drawing = useRef(false);
   const last = useRef({ x: 0, y: 0 });
+  const restoreVersion = useRef(0);
   const [hasInk, setHasInk] = useState(!!value);
 
   useEffect(() => {
@@ -25,11 +26,15 @@ export default function SignaturePad({ value, onChange, label }) {
     ctx.lineCap = "round";
     ctx.strokeStyle = "#12211a";
     // Restore an existing signature if provided.
+    const version = restoreVersion.current;
     if (value) {
       const img = new Image();
-      img.onload = () => ctx.drawImage(img, 0, 0, rect.width, rect.height);
+      img.onload = () => {
+        if (restoreVersion.current === version) ctx.drawImage(img, 0, 0, rect.width, rect.height);
+      };
       img.src = value;
     }
+    return () => { restoreVersion.current += 1; };
   }, []); // eslint-disable-line
 
   const pos = (e) => {
@@ -39,6 +44,7 @@ export default function SignaturePad({ value, onChange, label }) {
   const start = (e) => {
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    restoreVersion.current += 1;
     drawing.current = true;
     last.current = pos(e);
   };
@@ -62,6 +68,7 @@ export default function SignaturePad({ value, onChange, label }) {
   const clear = () => {
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
+    restoreVersion.current += 1;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     setHasInk(false);
     onChange && onChange("");
