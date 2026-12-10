@@ -48,3 +48,7 @@ The full `npm test` suite and `npm run build` passed on 10 December 2026. The QA
 One independent read-only implementation review found workflow and integration defects. The corrections cover commencement and field-release gates, initial non-BAM configuration, controlled-plan invalidation after material changes, current final-release archive receipts, atomic schedule/activity/history updates, comment close-out, governance project-manager authority and applicable-task progress. Targeted checks and the full suite passed after these corrections.
 
 HTTP checks returned 200 for the development design Preview and the 20-route manifest, and 401 for anonymous QA access. Production column metadata was checked read-only: schedule start/end fields are text and linked activity start/due fields are dates. The isolated schedule tests use those exact types. No browser automation, live authenticated workflow, real project sign-off or production data mutation was used for validation. Complete the staging three-person workflow and backup-restore verification before production activation.
+
+## Review branch
+
+Draft [PR #50](https://github.com/EcologyConsultingPM/OnBoarding/pull/50) contains this handover on `feat/internal-project-qa`, based on original application main `34f5903`. It is open for review and has not been merged. The separate Manus checkpoint preserves the development Preview only; the existing GitHub/Vercel/Supabase architecture remains the production target.
