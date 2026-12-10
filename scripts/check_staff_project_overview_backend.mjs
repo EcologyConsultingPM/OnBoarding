@@ -13,7 +13,7 @@ const chargeUrl = url(await read("lib/projectTrackerChargeRates.js"));
 const charge = await import(chargeUrl);
 const all = await import(url((await read("lib/projectTrackerAllTimesheetTotals.js")).replace('"./projectTrackerChargeRates"', JSON.stringify(chargeUrl))));
 const tracker = await import(url((await read("lib/projectTrackerUnassignedActuals.js")).replace('"./projectTrackerChargeRates"', JSON.stringify(chargeUrl))));
-const engine = await import(url((await read("lib/qa/engine.mjs")).replace(/^import catalogue.*;$/m, `const catalogue = ${await read("lib/qa/catalogue.json")};`)));
+const engine = await import(new URL("../lib/qa/engine.mjs", import.meta.url));
 const directoryContext = vm.createContext({ ...engine, Response, Date, structuredClone });
 vm.runInContext(strip(await read("lib/qa/server.js")), directoryContext);
 const helperSource = await read("lib/staffProjectOverviewServer.js");

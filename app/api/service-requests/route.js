@@ -3,6 +3,7 @@ import { requirePortalResource } from "../../../lib/portalVisibility";
 import { compactAuditRecord, recordAudit } from "../../../lib/auditLog";
 import { sendPortalEmail } from "../../../lib/transactionalEmail";
 import { resolveServiceRequestUsers, serviceRequestUserName } from "../../../lib/serviceRequestDirectory.mjs";
+import { serviceRequestPriority, validateServiceRequestSubmission } from "../../../lib/serviceRequestValidation.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,20 +11,25 @@ export const dynamic = "force-dynamic";
 const COLUMNS = "id, request_type, title, details, status, decision_status, admin_note, return_reason, reviewed_by, reviewed_at, created_by, project_id, assigned_to, priority, due_date, estimated_hours, attachments, locked, archived_at, submission_key, seen_by_staff, created_at, updated_at";
 const TYPES = ["leave", "training", "equipment", "task", "other", "remote_issue"];
 const TYPE_LABELS = { leave: "leave request", training: "training request", equipment: "equipment request", task: "task request", other: "service request", remote_issue: "remote / delivery request" };
-const PRIORITIES = new Set(["low", "normal", "high", "urgent"]);
 const text = (value, maximum = 5000) => { const clean = String(value || "").trim(); return clean ? clean.slice(0, maximum) : null; };
 const date = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? String(value) : null;
 const number = (value) => value === "" || value == null ? null : (Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null);
 
 async function notifyAdministrators(admin, requestRecord, submittedBy, request) {
+  const failures = [];
   try {
     const { data: adminRecords, error: adminError } = await admin.from("admin_emails").select("email"); if (adminError) throw adminError;
-    const administratorEmails = new Set((adminRecords || []).map((record) => String(record.email || "").toLowerCase()).filter(Boolean)); if (!administratorEmails.size) return;
+    const administratorEmails = new Set((adminRecords || []).map((record) => String(record.email || "").toLowerCase()).filter(Boolean)); if (!administratorEmails.size) return "No administrator notification recipients were available.";
     const { data: usersData, error: usersError } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 }); if (usersError) throw usersError;
-    const recipientUsers = (usersData?.users || []).filter((user) => administratorEmails.has(String(user.email || "").toLowerCase())); if (!recipientUsers.length) return;
-    await admin.from("portal_events").insert(recipientUsers.map((user) => ({ recipient_id: user.id, event_type: "service_request_submitted", severity: "action_required", title: `New ${TYPE_LABELS[requestRecord.request_type] || "service request"}`, body: `${submittedBy || "A staff member"} submitted: ${requestRecord.title}`, href: "/", source_table: "service_requests", source_id: requestRecord.id })));
-    await Promise.allSettled(recipientUsers.map((user) => sendPortalEmail({ request, to: user.email, subject: `New ${TYPE_LABELS[requestRecord.request_type] || "service request"} awaiting review`, heading: "Service request awaiting review", body: `${submittedBy || "A staff member"} submitted: ${requestRecord.title}. Review the request in the Service Desk.`, ctaLabel: "Open Service Desk", ctaPath: "/" })));
-  } catch (error) { console.error("Could not notify service request administrators", error); }
+    const recipientUsers = (usersData?.users || []).filter((user) => administratorEmails.has(String(user.email || "").toLowerCase())); if (!recipientUsers.length) return "No administrator notification recipients were available.";
+    try {
+      const { error } = await admin.from("portal_events").insert(recipientUsers.map((user) => ({ recipient_id: user.id, event_type: "service_request_submitted", severity: "action_required", title: `New ${TYPE_LABELS[requestRecord.request_type] || "service request"}`, body: `${submittedBy || "A staff member"} submitted: ${requestRecord.title}`, href: "/", source_table: "service_requests", source_id: requestRecord.id })));
+      if (error) throw error;
+    } catch (error) { failures.push("Administrator portal notifications could not be created."); console.error("Could not create service request administrator events", error); }
+    const emails = await Promise.allSettled(recipientUsers.map((user) => sendPortalEmail({ request, to: user.email, subject: `New ${TYPE_LABELS[requestRecord.request_type] || "service request"} awaiting review`, heading: "Service request awaiting review", body: `${submittedBy || "A staff member"} submitted: ${requestRecord.title}. Review the request in the Service Desk.`, ctaLabel: "Open Service Desk", ctaPath: "/" })));
+    if (emails.some((result) => result.status === "rejected" || !result.value?.sent)) failures.push("One or more administrator emails were not sent.");
+  } catch (error) { failures.push("Administrator notifications could not be delivered."); console.error("Could not notify service request administrators", error); }
+  return failures.join(" ") || null;
 }
 
 async function verifyProjectScope(access, projectId) {
@@ -63,22 +69,30 @@ export async function POST(request) {
   try {
     const access = await requireSession(request); if (access.error) return access.error;
     const denied = await requirePortalResource(access, access.isAdmin ? "admin.service_requests" : "staff.service_requests"); if (denied) return denied;
-    const body = await request.json(); const requestType = String(body.request_type || "").trim(); const title = text(body.title, 280); const submissionKey = text(body.submissionKey, 160);
+    const body = await request.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) return Response.json({ error: "Provide a request object." }, { status: 400 });
+    const requestType = String(body.request_type || "").trim(); const title = typeof body.title === "string" ? text(body.title, 280) : null; const submissionKey = text(body.submissionKey, 160);
     if (!TYPES.includes(requestType)) return Response.json({ error: "Choose a valid request type." }, { status: 400 });
     if (!title || title.length < 2) return Response.json({ error: "A short title is required." }, { status: 400 });
     if (submissionKey) { const { data: prior, error: priorError } = await access.admin.from("service_requests").select(COLUMNS).eq("created_by", access.user.id).eq("submission_key", submissionKey).maybeSingle(); if (priorError) return Response.json({ error: priorError.message }, { status: 400 }); if (prior) return Response.json({ request: prior, replayed: true }); }
-    const details = body.details && typeof body.details === "object" ? body.details : {};
-    const priorityValue = String(body.priority || details.priority || "normal").toLowerCase(); const priority = PRIORITIES.has(priorityValue) ? priorityValue : "normal";
+    const validationError = validateServiceRequestSubmission({ ...body, request_type: requestType });
+    if (validationError) return Response.json({ error: validationError }, { status: 400 });
+    const details = body.details;
+    const priority = serviceRequestPriority(body.priority || details.priority || "normal");
     const projectId = await verifyProjectScope(access, text(body.projectId, 100));
-    const values = { created_by: access.user.id, request_type: requestType, title, details, status: "submitted", submission_key: submissionKey, project_id: projectId, priority, due_date: date(body.dueDate || details.due_date || details.required_by), estimated_hours: number(body.estimatedHours || details.estimated_hours), attachments: Array.isArray(body.attachments) ? body.attachments.slice(0, 20) : [] };
+    const values = { created_by: access.user.id, request_type: requestType, title, details, status: "submitted", submission_key: submissionKey, project_id: projectId, priority, due_date: date(body.dueDate || details.due_date || details.required_by), estimated_hours: number(body.estimatedHours ?? details.estimated_hours), attachments: Array.isArray(body.attachments) ? body.attachments.slice(0, 20) : [] };
     const { data, error } = await access.admin.from("service_requests").insert(values).select(COLUMNS).single();
     if (error) {
       if (error.code === "23505" && submissionKey) { const { data: prior } = await access.admin.from("service_requests").select(COLUMNS).eq("created_by", access.user.id).eq("submission_key", submissionKey).maybeSingle(); if (prior) return Response.json({ request: prior, replayed: true }); }
       return Response.json({ error: error.message }, { status: 400 });
     }
     await recordAudit(access.admin, { actorId: access.user.id, action: "submitted", entityType: "service_request", entityId: data.id, projectId: data.project_id, resourceKey: access.isAdmin ? "admin.service_requests" : "staff.service_requests", afterData: compactAuditRecord(data, ["request_type", "title", "status", "priority", "project_id"]) });
-    await notifyAdministrators(access.admin, data, access.user.email, request);
-    await sendPortalEmail({ request, to: access.user.email, subject: "Service request received", heading: "Your service request has been received", body: `Your ${TYPE_LABELS[data.request_type] || "service request"} is awaiting administrator review: ${data.title}`, ctaLabel: "View your request", ctaPath: "/staff/service-requests" });
-    return Response.json({ request: data }, { status: 201 });
+    const warnings = [await notifyAdministrators(access.admin, data, access.user.email, request)].filter(Boolean);
+    try {
+      const receipt = await sendPortalEmail({ request, to: access.user.email, subject: "Service request received", heading: "Your service request has been received", body: `Your ${TYPE_LABELS[data.request_type] || "service request"} is awaiting administrator review: ${data.title}`, ctaLabel: "View your request", ctaPath: "/staff/service-requests" });
+      if (!receipt?.sent) warnings.push("Your receipt email was not sent.");
+    } catch (error) { warnings.push("Your receipt email could not be sent."); console.error("Could not send service request receipt", error); }
+    const notificationWarning = warnings.length ? `Your request was saved. ${warnings.join(" ")} Track the request in the portal.` : null;
+    return Response.json({ request: data, ...(notificationWarning ? { notificationWarning } : {}) }, { status: 201 });
   } catch (error) { return serverError(error); }
 }

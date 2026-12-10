@@ -7,6 +7,7 @@ import {
 import { useAuth } from "../lib/AuthProvider";
 import { supabase } from "../lib/supabaseClient";
 import GovernanceBulkImport from "./GovernanceBulkImport";
+import styles from "./WhsAuditFixes.module.css";
 
 const STATUS = {
   draft: { label: "Draft", tone: "neutral" },
@@ -27,6 +28,10 @@ const DOC_TYPES = [
   { value: "people_capability", singular: "People & capability record", plural: "People & capability", desc: "Position and development records", image: "lorikeet.png" },
   { value: "contractor_control", singular: "Contractor control", plural: "Contractor controls", desc: "Contractor qualification controls", image: "everlastings.png" },
 ];
+
+// Creation stays within the current API allowlist. Other categories remain
+// readable for existing records; their deployed schema support is not verified.
+const CREATABLE_DOC_TYPES = DOC_TYPES.filter((item) => ["policy", "procedure"].includes(item.value));
 
 const EMPTY_DRAFT = {
   doc_type: "policy", title: "", category: "Internal Governance", version: "1.0",
@@ -365,7 +370,7 @@ export default function InternalGovernance({ isAdmin = false, onToast = () => {}
   };
 
   return (
-    <section className="governance" aria-label="Internal Governance">
+    <section className={`governance ${styles.root}`} aria-label="Internal Governance">
       <header className="governance-hero">
         <div>
           <span><ShieldCheck size={14} /> WHS &amp; EC Forms · Internal Governance</span>
@@ -390,7 +395,7 @@ export default function InternalGovernance({ isAdmin = false, onToast = () => {}
       {isAdmin && draftOpen ? <section className="governance-editor">
         <div className="governance-editor-head"><h2><FilePenLine size={17} /> New governance document</h2><button onClick={() => setDraftOpen(false)}>Close</button></div>
         <div className="governance-form-grid">
-          <label><span>Document type</span><select value={draft.doc_type} onChange={(event) => setDraft({ ...draft, doc_type: event.target.value })}>{DOC_TYPES.map((item) => <option key={item.value} value={item.value}>{item.singular}</option>)}</select></label>
+          <label><span>Document type</span><select value={draft.doc_type} onChange={(event) => setDraft({ ...draft, doc_type: event.target.value })}>{CREATABLE_DOC_TYPES.map((item) => <option key={item.value} value={item.value}>{item.singular}</option>)}</select></label>
           <label><span>Version</span><input value={draft.version} onChange={(event) => setDraft({ ...draft, version: event.target.value })} placeholder="1.0" /></label>
           <label className="wide"><span>Title</span><input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="e.g. Environmental Field Safety Policy" /></label>
           <label><span>Category</span><input value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })} /></label>
@@ -398,6 +403,7 @@ export default function InternalGovernance({ isAdmin = false, onToast = () => {}
           <label className="wide"><span>Draft content / change summary</span><textarea rows={4} value={draft.body} onChange={(event) => setDraft({ ...draft, body: event.target.value })} placeholder="Enter the controlled text or a summary of the uploaded document." /></label>
           <label className="wide"><span>Controlled source file (PDF or Word, optional)</span><input ref={fileInput} type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" /></label>
         </div>
+        <p className={styles.notice}>New documents currently support Policy and Procedure only. Other document categories remain available for reading existing records.</p>
         <div className="governance-checks"><label><input type="checkbox" checked={draft.requires_ack} onChange={(event) => setDraft({ ...draft, requires_ack: event.target.checked })} /> Staff acknowledgement required when approved</label><label><input type="checkbox" checked={draft.requires_training} onChange={(event) => setDraft({ ...draft, requires_training: event.target.checked })} /> Training module required when approved</label></div>
         <button className="governance-primary" disabled={busy || bulkDeleting} onClick={createDraftWithUpload}>{busy ? <Loader2 className="spin" size={15} /> : <FilePenLine size={15} />} Save draft</button>
       </section> : null}
@@ -454,6 +460,8 @@ export default function InternalGovernance({ isAdmin = false, onToast = () => {}
             <dl className="governance-meta"><div><dt>Effective</dt><dd>{displayDate(selected.effective_date)}</dd></div><div><dt>Next review</dt><dd>{displayDate(selected.next_review_date)}</dd></div>{selected.status === "in_review" ? <div><dt>Consultation closes</dt><dd>{displayDate(selected.consultation_ends_at)}</dd></div> : null}{selected.status === "published" ? <div><dt>Approved</dt><dd>{displayDate(selected.approved_at)}</dd></div> : null}</dl>
             {selected.body ? <div className="governance-body">{selected.body}</div> : null}
             {selected.requires_training && selected.status === "published" ? <p className="governance-training"><ClipboardCheck size={14} /> A training module is required for this document.</p> : null}
+            <ConsultationFeedback comments={selected.comments || []} staff={staff} isAdmin={isAdmin} userId={session?.user?.id} />
+            {isAdmin ? <p>Staff acknowledgements recorded: {selected.acknowledgement_count || 0}</p> : null}
 
             {!isAdmin && selected.status === "published" && selected.requires_ack ? <button className="governance-primary" disabled={busy || selected.acknowledged} onClick={acknowledge}>{selected.acknowledged ? <><CheckCircle2 size={15} /> Acknowledged</> : <><CheckCircle2 size={15} /> Confirm read and understood</>}</button> : null}
             {!isAdmin && selected.status === "in_review" ? <div className="governance-comment"><label><MessageSquare size={14} /> Consultation comment<textarea rows={3} value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Provide feedback or identify an issue for review." /></label><button className="governance-primary" disabled={busy} onClick={submitComment}><Send size={14} /> Submit comment</button></div> : null}
@@ -464,6 +472,24 @@ export default function InternalGovernance({ isAdmin = false, onToast = () => {}
       </div>
     </section>
   );
+}
+
+export function ConsultationFeedback({ comments = [], staff = [], isAdmin = false, userId }) {
+  // The API returns all feedback to administrators and only the caller's own
+  // comments to staff. Keep that boundary even if a caller supplies extra rows.
+  const visible = isAdmin ? comments : comments.filter((row) => userId && row.author_id === userId);
+  return <section className={styles.feedback} aria-label={isAdmin ? "Consultation feedback" : "Your consultation feedback"}>
+    <h3><MessageSquare size={15} /> {isAdmin ? "Consultation feedback" : "Your consultation feedback"}</h3>
+    {visible.length ? <ul>{visible.map((row) => {
+      const author = staff.find((person) => person.id === row.author_id);
+      const date = new Date(row.created_at);
+      const validDate = row.created_at && !Number.isNaN(date.getTime());
+      return <li key={row.id}>
+        <p><strong>{isAdmin ? author?.name || author?.email || row.author_id || "Unknown author" : "You"}</strong> · {validDate ? <time dateTime={row.created_at}>{date.toLocaleString("en-AU")}</time> : "Date not recorded"}</p>
+        <p className={styles.commentText}>{row.body}</p>
+      </li>;
+    })}</ul> : <p>{isAdmin ? "No consultation feedback has been submitted for this document." : "You have not submitted consultation feedback for this document."}</p>}
+  </section>;
 }
 
 function AdminActions({ document, staff, actionOpen, setActionOpen, form, setForm, busy, action }) {

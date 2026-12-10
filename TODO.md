@@ -102,3 +102,25 @@ Final combined-source evidence: newer main `fa61e1e` was integrated into the fea
 ## Deferred deliverable-driven QA specification
 
 - [x] Retain the complete newly supplied master checklist unchanged and save a next-phase specification for deliverable-selected QA, shared core controls, scope-specific triggers and separate output approval. Aaron explicitly chose to finish the current update and defer this larger model on 10 December 2026. This is a saved specification, not implemented functionality.
+
+## Authorised deliverable-driven QA — 10 December 2026
+
+- [x] Generate shared core, each saved deliverable instance and explicit conditional QA from the complete supplied master. Preserve all 22 stated service pathways, source lines, stable component IDs, criteria, evidence requirements, roles, approval authority, hold points, dependencies and library/component versions. Retain the existing 251 project controls without silently rewriting evidence or approving N/A.
+- [x] QA setup remains step 6 after Schedule; use the same selected-project QA workspace in Project Tracker. Project Manager submission and independently named Senior Ecologist authorisation precede component submission. Record pending/applicable/reasoned not-triggered decisions; BOSTA retains its term and requires explicit Stage 1 scope confirmation.
+- [x] Share genuinely common components without duplicated completion; retain separate exact-version technical review and final delegated approval for every output, including multiple outputs of the same type. Preserve named active roles, expected versions, evidence, comments, assignment/due dates, transition timestamps, histories and audit.
+- [x] Material deliverable, trigger, governance or output revisions preserve superseded records, reopen relevant checks and gates, and invalidate affected fieldwork readiness. Template updates cannot silently replace an authorised plan. Retain private staff projection, controlled evidence and atomic notification/audit persistence.
+- [x] Prepare and test an additive protected SQL migration without applying unapproved schema or writing live test records. Preserve existing external hosting, training/WHS/forms/planning/timesheets, daily jobs and deferred backup repair. Save the work on draft PR50 and a managed checkpoint without production merge/promotion.
+
+## Full portal audit and improvements
+
+- [x] Audit every actual portal domain for consistent navigation and labels, natural direct Australian English, user-friendly workflows, corporate colours/typography, authorisation and functionality, and trigger/event behaviour. Use independent bounded domain reviews and current authoritative sources.
+- [x] Fix confirmed low-impact defects and retain targeted regression evidence. Deliver a sourced Markdown report identifying fixed versus remaining findings, severity, actual coverage and live authenticated/cron verification gaps; do not claim unperformed live end-to-end testing.
+
+## QA dashboard PDF and navigation
+
+- [x] Generate a landscape A4 PDF of the selected project's current QA dashboard at any time, including draft and blocked states, with Ecology Consulting corporate styling, traceable current versions, summary/gates/checklists/deliverable approvals and safe staff redaction. Export is a snapshot, not an approval action.
+- [x] Provide clear Home and Back controls for actual portal domains and subdomains with safe fallback destinations and preserved navigation/access rules.
+
+Final next-stage evidence: full `npm test` including all seven new `test:portal-audit` suites passed at 18:26 AEDT on 10 December 2026. The Next.js production build passed at 18:19 AEDT. HTTP returned 200 for home, both synthetic design pages and the 21-route JSON manifest; anonymous QA, staff overview and PDF endpoints returned 401 with private/no-store. Real generated BDAR PDFs passed for draft (111 pages), authorised (117) and retained revision (230), including 251 legacy tasks and 289 components; full staff export passed at 127 pages with private readiness markers absent. The complete source master checksum remains unchanged.
+
+The completed independent portal audit records 54 corrected entries and three partial corrections, including latent/recommendation entries and seven separate integration entries. Remaining authentication, transactional draft, durable notification-recovery, governance/file controls and live acceptance findings are retained in the report. Additional DQA SQL is prepared, tested and unapplied. No live records, production merge/promotion, backup secrets, retention or schedules were changed; failed backup repair remains deferred.

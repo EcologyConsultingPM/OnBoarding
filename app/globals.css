@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..500&family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Nunito+Sans:wght@400;600;700;800;900&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..500&family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Nunito+Sans:wght@400;600;700;800;900&family=Quicksand:wght@400;500;600;700&display=swap");
 
 * {
   box-sizing: border-box;
@@ -21033,4 +21033,117 @@ main {
 }
 @container portfolio-report (max-width: 280px) {
   .phr .phr-summary.extended { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Navigation audit: scoped corporate shell and authentication controls.
+   Operational component palettes and controlled print styles remain unchanged. */
+:is(.ec-portal-shell, .ec-auth, .workspace-nav, .ec-settings-dialog, .pvm-dialog) {
+  --ec-font: "Quicksand", "Helvetica Neue", sans-serif;
+  --ec-green: #3B7438;
+  --ec-forest: #244638;
+  --ec-sage: #A8B9A3;
+  --ec-blue: #4197D0;
+  --ec-earth: #A87C4F;
+  font-family: var(--ec-font);
+}
+.ec-auth-label {
+  display: block;
+  margin-top: 4px;
+  color: var(--ec-forest, #244638);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.ec-auth-help {
+  margin: 0;
+  color: var(--ec-forest, #244638);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.ec-auth-field:focus-visible {
+  outline: 3px solid var(--ec-green, #3B7438);
+  outline-offset: 3px;
+}
+.ec-auth :is(button, a):focus-visible,
+.workspace-nav :is(button, a):focus-visible,
+.ec-portal-shell > header :is(button, a):focus-visible,
+.ec-workbook-recovery button:focus-visible,
+.ec-settings-dialog :is(button, a, select):focus-visible,
+.pvm-dialog :is(button, a, select):focus-visible {
+  outline: 3px solid var(--ec-blue, #4197D0);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 2px #fff;
+}
+.workspace-nav__home,
+.workspace-nav__button {
+  color: #fff;
+  border-color: var(--ec-sage, #A8B9A3);
+  background: var(--ec-forest, #244638);
+  font-family: var(--ec-font);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.workspace-nav__home:hover,
+.workspace-nav__button:hover {
+  background: var(--ec-green, #3B7438);
+}
+.ec-settings-dialog {
+  width: min(380px, calc(100% - 40px));
+  max-width: none;
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  overflow-y: auto;
+  background: #fff;
+}
+.ec-settings-dialog .display-settings__options button {
+  font-family: var(--ec-font);
+}
+.pvm-dialog {
+  width: min(920px, calc(100% - 48px));
+  max-height: calc(100dvh - 48px);
+}
+.ec-settings-dialog::backdrop,
+.pvm-dialog::backdrop {
+  background: rgba(3, 15, 9, 0.72);
+  backdrop-filter: blur(7px);
+}
+.pvm-dialog :is(h2, .pvm-kicker, button, select) {
+  font-family: var(--ec-font);
+}
+.ec-workbook-recovery {
+  height: auto;
+  min-height: 240px;
+  padding: 28px;
+  color: var(--ec-forest);
+  background: #f4f4ee;
+}
+.ec-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.ec-recovery-actions button {
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 1px solid var(--ec-sage);
+  border-radius: 8px;
+  color: #fff;
+  background: var(--ec-green);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ec-recovery-actions button:last-child {
+  color: var(--ec-forest);
+  background: #fff;
+}
+
+:is(.ec-portal-shell, .ec-auth, .workspace-nav, .ec-settings-dialog, .pvm-dialog) {
+  --ec-sage-text: #4B5F48;
+}
+.ec-auth-field:hover,
+.workspace-nav__home:hover,
+.workspace-nav__button:hover {
+  border-color: var(--ec-earth, #A87C4F);
 }

@@ -127,27 +127,27 @@ const C = {
   paper: "#f5f2ea",
   paperCard: "#fffdf8",
   paperAlt: "#efece2",
-  forest: "#0e2a1c",
-  forestDeep: "#0b2317",
-  eucalypt: "#1f5a34",
-  eucalyptDark: "#164426",
+  forest: "var(--ec-forest, #244638)",
+  forestDeep: "var(--ec-forest, #244638)",
+  eucalypt: "var(--ec-green, #3B7438)",
+  eucalyptDark: "var(--ec-forest, #244638)",
   inkDeep: "#12211a",
-  sage: "#7a877d",
+  sage: "var(--ec-sage-text, #4B5F48)",
   sageText: "#3a4740",
   sageSoft: "#5b6a5f",
   gold: "#e7c979",
   goldDeep: "#c9962a",
-  teal: "#1d6b6b",
-  tealBright: "#238383",
+  teal: "var(--ec-forest, #244638)",
+  tealBright: "var(--ec-blue, #4197D0)",
   rustAccent: "#b5352a",
   plum: "#7d3b5c",
   ochre: "#a34a32",
   hair: "rgba(18,33,26,.1)",
   hairSoft: "rgba(18,33,26,.07)",
 };
-const SERIF = "'Newsreader', Georgia, serif";
-const MONO = "'IBM Plex Mono', monospace";
-const FONT = "'Archivo', 'Helvetica Neue', sans-serif";
+const SERIF = "var(--ec-font, 'Quicksand', sans-serif)";
+const MONO = "var(--ec-font, 'Quicksand', sans-serif)";
+const FONT = "var(--ec-font, 'Quicksand', sans-serif)";
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 function pct(done, total) {
@@ -3071,27 +3071,39 @@ function SettingsModal({
   displayMode = "auto",
   onDisplayModeChange,
 }) {
-  const { setNewPassword } = useAuth();
+  const { setNewPassword, completePasswordChange } = useAuth();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [status, setStatus] = useState("idle");
   const [message, setMessage] = useState("");
+  const [passwordSaved, setPasswordSaved] = useState(false);
+  const dialogRef = useRef(null);
+  const openerRef = useRef(typeof document === "undefined" ? null : document.activeElement);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (openerRef.current?.isConnected) openerRef.current.focus();
+    };
+  }, []);
 
   const submit = async (e) => {
     e.preventDefault();
     setMessage("");
-    if (password.length < 10) {
+    if (!passwordSaved && password.length < 10) {
       setStatus("error");
       setMessage("Use at least 10 characters.");
       return;
     }
-    if (password !== confirm) {
+    if (!passwordSaved && password !== confirm) {
       setStatus("error");
       setMessage("Passwords don't match.");
       return;
     }
     setStatus("sending");
-    const { error } = await setNewPassword(password);
+    const { error, passwordSaved: saved } = await (passwordSaved ? completePasswordChange() : setNewPassword(password));
+    setPasswordSaved(Boolean(saved));
     if (error) {
       setStatus("error");
       setMessage(error);
@@ -3103,18 +3115,13 @@ function SettingsModal({
   };
 
   return (
-    <div
+    <dialog
+      ref={dialogRef}
+      className="ec-settings-dialog"
+      aria-labelledby="ec-settings-title"
       data-print="hide"
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(22,55,31,0.45)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 200,
-      }}
-      onClick={onClose}
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -3124,10 +3131,13 @@ function SettingsModal({
           padding: "28px 26px",
           width: "100%",
           maxWidth: 380,
+          maxHeight: "calc(100dvh - 40px)",
+          overflowY: "auto",
           boxShadow: "0 20px 60px rgba(0,0,0,0.3)",
         }}
       >
         <h3
+          id="ec-settings-title"
           style={{
             margin: 0,
             fontSize: 17,
@@ -3200,6 +3210,7 @@ function SettingsModal({
         </p>
         {status === "done" ? (
           <div
+            role="status"
             style={{
               marginTop: 16,
               background: C.greenTintSoft,
@@ -3223,7 +3234,11 @@ function SettingsModal({
               gap: 10,
             }}
           >
+            <label className="ec-auth-label" htmlFor="settings-password">New password</label>
+            <p id="settings-password-help">Use at least 10 characters.</p>
             <input
+              id="settings-password" className="ec-auth-field" aria-describedby="settings-password-help settings-password-feedback"
+              disabled={passwordSaved}
               type="password"
               required
               autoFocus
@@ -3231,16 +3246,19 @@ function SettingsModal({
               onChange={(e) => setPassword(e.target.value)}
               placeholder="New password (at least 10 characters)"
               autoComplete="new-password"
-              style={inputStyle(false)}
+              style={{ ...inputStyle(false), outline: undefined }}
             />
+            <label className="ec-auth-label" htmlFor="settings-confirm">Confirm new password</label>
             <input
+              id="settings-confirm" className="ec-auth-field" aria-describedby="settings-password-help settings-password-feedback"
+              disabled={passwordSaved}
               type="password"
               required
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               placeholder="Confirm new password"
               autoComplete="new-password"
-              style={inputStyle(false)}
+              style={{ ...inputStyle(false), outline: undefined }}
             />
             <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
               <button
@@ -3260,7 +3278,7 @@ function SettingsModal({
                   fontFamily: FONT,
                 }}
               >
-                {status === "sending" ? "Saving…" : "Save password"}
+                {status === "sending" ? "Saving…" : passwordSaved ? "Retry completion" : "Save password"}
               </button>
               <button
                 type="button"
@@ -3280,15 +3298,13 @@ function SettingsModal({
                 Cancel
               </button>
             </div>
-            {status === "error" && (
-              <div style={{ color: C.rust, fontSize: 12.5, fontWeight: 700 }}>
-                {message}
-              </div>
-            )}
+            <div id="settings-password-feedback" role={status === "error" ? "alert" : "status"} style={{ color: C.rust, fontSize: 12.5, fontWeight: 700 }}>
+              {status === "error" ? message : status === "sending" ? "Saving your password…" : ""}
+            </div>
           </form>
         )}
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -3553,7 +3569,7 @@ function AdminHome({ onNavigate }) {
   const domains = [
     {
       eyebrow: "Platform guidance",
-      title: "SaaS Domain Videos",
+      title: "Portal guides",
       desc: "Role-specific Admin Portal walkthroughs for navigating operational domains and controlled workflows.",
       accent: "#e7c979",
       accent2: "#243a31",
@@ -4032,7 +4048,7 @@ function StaffHome({ user, onNavigate, hasAssignedOnboarding = false }) {
       resourceKey: "staff.domain_videos",
       n: "01",
       eyebrow: "Platform guidance",
-      title: "SaaS Domain Videos",
+      title: "Portal guides",
       desc: "Short walkthroughs for navigating Staff Portal domains, finding the right workflow and working within your role.",
       Icon: PlayCircle,
       photo: "everlastings",
@@ -4101,7 +4117,7 @@ function StaffHome({ user, onNavigate, hasAssignedOnboarding = false }) {
       resourceKey: "staff.timesheets",
       n: "05",
       eyebrow: "Time & delivery",
-      title: "Work History",
+      title: "Project Tracker Entries",
       desc: "Project tracker history, filters, XLSX export and official time entry.",
       Icon: Clock3,
       photo: "koala",
@@ -4568,6 +4584,31 @@ function StaffHome({ user, onNavigate, hasAssignedOnboarding = false }) {
   );
 }
 
+const PORTAL_WORKSPACE_MODES = {
+  staff: new Set(["staffhome", "library", "mine", "ldlibrary", "staffvideos", "species", "capacity", "staffforms"]),
+  admin: new Set(["home", "library", "portalmgmt", "draft", "adminprojects", "quotepipeline", "staffcapacity", "remoteops", "whsmonitor", "regulatorywatch", "servicerequests", "ldlibrary", "internalregisters", "adminvideos", "speciesprofiles", "staff", "healthreport"]),
+};
+const LEGACY_WORKSPACE_MODES = { forms: "staffforms", whsmonitor: "whsmonitor", "regulatory-watch": "regulatorywatch", regulatorywatch: "regulatorywatch", quote_pipeline: "quotepipeline", quotepipeline: "quotepipeline", adminprojects: "adminprojects", portalmgmt: "portalmgmt", species: "species" };
+
+function resolvePortalWorkspace(activePortal, includeIncomingUrl = false) {
+  const home = activePortal === "admin" ? "home" : "staffhome";
+  if (typeof window === "undefined") return home;
+  try {
+    const valid = (value) => PORTAL_WORKSPACE_MODES[activePortal].has(value);
+    if (includeIncomingUrl) {
+      const params = new URLSearchParams(window.location.search);
+      const requestedPortal = params.get("portal");
+      if (!requestedPortal || requestedPortal === activePortal) {
+        const requested = params.get("workspace") || LEGACY_WORKSPACE_MODES[params.get("area") || params.get("mode")];
+        if (valid(requested)) return requested;
+      }
+    }
+    const key = activePortal === "admin" ? "ec-admin-portal-location" : "ec-staff-portal-location";
+    const saved = window.localStorage.getItem(key);
+    return valid(saved) ? saved : home;
+  } catch { return home; }
+}
+
 export default function OnboardingWorkbook() {
   const {
     user,
@@ -4584,83 +4625,57 @@ export default function OnboardingWorkbook() {
   const isAdmin = inAdminPortal;
   const [data, setData] = useState(null);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [toast, setToast] = useState("");
   const portalLocationKey = inAdminPortal
     ? "ec-admin-portal-location"
     : "ec-staff-portal-location";
   const portalHomeMode = inAdminPortal ? "home" : "staffhome";
-  const [mode, setMode] = useState(() => {
-    if (typeof window === "undefined") return "staffhome";
-    try {
-      // A copied browser tab preserves its own URL context; a new portal window
-      // without that context restores the last saved location for its portal.
-      const params = new URLSearchParams(window.location.search);
-      const workspace = params.get("workspace");
-      if (workspace) return workspace;
-      // Portal events created before workspace URLs used mode/area parameters.
-      // Interpret them here while event producers are progressively moved to
-      // canonical destinations, so a notification never marks itself read and
-      // simply returns the worker to their saved home.
-      const legacyLocation = params.get("area") || params.get("mode");
-      const legacyMap = {
-        forms: "staffforms",
-        whsmonitor: "whsmonitor",
-        "regulatory-watch": "regulatorywatch",
-        regulatorywatch: "regulatorywatch",
-        quote_pipeline: "quotepipeline",
-        quotepipeline: "quotepipeline",
-        adminprojects: "adminprojects",
-        portalmgmt: "portalmgmt",
-        species: "species",
-      };
-      if (legacyMap[legacyLocation]) return legacyMap[legacyLocation];
-      const storedPortal = window.localStorage.getItem("ec_portal");
-      const key = storedPortal === "admin"
-        ? "ec-admin-portal-location"
-        : "ec-staff-portal-location";
-      return window.localStorage.getItem(key) || (storedPortal === "admin" ? "home" : "staffhome");
-    } catch {
-      return "staffhome";
-    }
-  }); // admin: "home" | staff: "staffhome" | "workbook" | "mine" | "library" | "whs" | ...
+  const activePortal = inAdminPortal ? "admin" : "staff";
+  const [workspaceLocation, setWorkspaceLocation] = useState(() => ({
+    portal: activePortal, mode: resolvePortalWorkspace(activePortal, true),
+  }));
+  // Derive the incoming portal's location before rendering or persistence. Never
+  // save the outgoing portal's mode under the incoming portal's storage key.
+  const mode = workspaceLocation.portal === activePortal
+    ? workspaceLocation.mode : resolvePortalWorkspace(activePortal);
+  const setMode = useCallback((nextMode) => {
+    setWorkspaceLocation((current) => ({
+      portal: activePortal,
+      mode: typeof nextMode === "function" ? nextMode(current.mode) : nextMode,
+    }));
+  }, [activePortal]);
+
+  const visitedWorkspaces = useRef([]);
+  const lastWorkspace = useRef(null);
+  useEffect(() => {
+    if (lastWorkspace.current && lastWorkspace.current !== mode) visitedWorkspaces.current.push(lastWorkspace.current);
+    lastWorkspace.current = mode;
+  }, [mode]);
+  useEffect(() => { visitedWorkspaces.current = []; lastWorkspace.current = null; }, [inAdminPortal]);
 
   // Preserve a user's working location independently in the Staff and Admin
   // experiences. Restoring a saved location prevents a browser reload or a
   // switch between open windows from dropping the user back at the home cards;
   // every rendered workspace remains separately guarded by isAdmin.
-  const previousPortal = useRef(inAdminPortal ? "admin" : "staff");
-  useEffect(() => {
-    const activePortal = inAdminPortal ? "admin" : "staff";
-    const changedPortal = previousPortal.current !== activePortal;
-    previousPortal.current = activePortal;
-    if (!changedPortal) return;
-    try {
-      // During initial admin-role resolution a copied tab can briefly render as
-      // Staff before its protected Admin portal is known. Keep an explicit URL
-      // workspace in that transition instead of replacing it with a home card.
-      const params = new URLSearchParams(window.location.search);
-      const requestedWorkspace = params.get("workspace");
-      const legacyLocation = params.get("area") || params.get("mode");
-      const legacyMap = { forms: "staffforms", whsmonitor: "whsmonitor", "regulatory-watch": "regulatorywatch", regulatorywatch: "regulatorywatch", quote_pipeline: "quotepipeline", quotepipeline: "quotepipeline", adminprojects: "adminprojects", portalmgmt: "portalmgmt", species: "species" };
-      setMode(requestedWorkspace || legacyMap[legacyLocation] || window.localStorage.getItem(portalLocationKey) || portalHomeMode);
-    } catch {
-      setMode(portalHomeMode);
-    }
-  }, [inAdminPortal, portalHomeMode, portalLocationKey]);
   useEffect(() => {
     try {
-      const nextMode = mode || portalHomeMode;
+      const nextMode = PORTAL_WORKSPACE_MODES[activePortal].has(mode) ? mode : portalHomeMode;
+      if (workspaceLocation.portal !== activePortal || workspaceLocation.mode !== nextMode) {
+        setWorkspaceLocation({ portal: activePortal, mode: nextMode });
+      }
       window.localStorage.setItem(portalLocationKey, nextMode);
 
       // Keep the exact active domain in the browser URL without navigating or
       // dropping component state. This survives refresh, duplicated tabs and a
       // user returning to a previously open portal window.
       const url = new URL(window.location.href);
+      url.searchParams.set("portal", activePortal);
       if (nextMode === portalHomeMode) url.searchParams.delete("workspace");
       else url.searchParams.set("workspace", nextMode);
       window.history.replaceState(window.history.state, "", url.toString());
     } catch {}
-  }, [mode, portalHomeMode, portalLocationKey]);
+  }, [mode, activePortal, workspaceLocation, portalHomeMode, portalLocationKey]);
 
   // Deliberately do not listen for focus or storage events here. Each open tab
   // keeps its own React state and URL, so moving between tabs never replaces the
@@ -4757,6 +4772,23 @@ export default function OnboardingWorkbook() {
   const [projectQaTargetId, setProjectQaTargetId] = useState(initialProjectLocation.id || null);
   const [qaVisibility, setQaVisibility] = useState("loading");
   const [portfolioVisibility, setPortfolioVisibility] = useState("loading");
+  const [managementAccess, setManagementAccess] = useState({ token: "", status: "loading" });
+  const managementVisibility = managementAccess.token === session?.access_token ? managementAccess.status : "loading";
+
+  useEffect(() => {
+    if (!inAdminPortal || !["portalmgmt", "staff"].includes(mode) || !session?.access_token) return;
+    const controller = new AbortController();
+    const token = session.access_token;
+    setManagementAccess({ token, status: "loading" });
+    fetch("/api/portal-visibility?scope=me&resources=admin.portal_management", {
+      headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
+    }).then((response) => {
+      if (!response.ok) throw new Error("Could not check Portal Management access.");
+      return response.json();
+    }).then((body) => setManagementAccess({ token, status: body.visibility?.["admin.portal_management"] === true ? "visible" : "hidden" }))
+      .catch((error) => { if (error.name !== "AbortError") setManagementAccess({ token, status: "error" }); });
+    return () => controller.abort();
+  }, [inAdminPortal, mode, session?.access_token]);
 
   useEffect(() => {
     if (!inAdminPortal || mode !== "adminprojects" || !session?.access_token) return;
@@ -4829,15 +4861,19 @@ export default function OnboardingWorkbook() {
   }, []);
 
   const load = useCallback(async () => {
+    setLoaded(false);
+    setLoadError("");
     try {
       const wb = await db.fetchWorkbook();
+      if (!wb) throw new Error("No workbook data was returned.");
       setData(wb);
     } catch (e) {
       console.error(e);
-      showToast("Couldn't load the workbook — check your connection");
+      setLoadError("Couldn't load the onboarding workbook. Check your connection and retry, or sign out.");
+    } finally {
+      setLoaded(true);
     }
-    setLoaded(true);
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
     load();
@@ -4856,9 +4892,23 @@ export default function OnboardingWorkbook() {
       };
     });
 
+  if (loadError) {
+    return (
+      <main className="ec-portal-shell ec-workbook-recovery">
+        <h1>Workbook unavailable</h1>
+        <p role="alert">{loadError}</p>
+        <div className="ec-recovery-actions">
+          <button type="button" onClick={load}>Retry</button>
+          <button type="button" onClick={signOut}>Sign out</button>
+        </div>
+      </main>
+    );
+  }
+
   if (!loaded || !data) {
     return (
       <div
+        className="ec-portal-shell" role="status"
         style={{
           display: "flex",
           alignItems: "center",
@@ -5004,6 +5054,11 @@ export default function OnboardingWorkbook() {
               flexWrap: "wrap",
             }}
           >
+            <button type="button" className="ec-hdr-btn" style={ecHdrBtn} onClick={() => {
+              const previous = visitedWorkspaces.current.pop();
+              lastWorkspace.current = previous || (inAdminPortal ? "home" : "staffhome");
+              setMode(lastWorkspace.current);
+            }} title="Return to the previous portal workspace">Back</button>
             <button
               onClick={() => {
                 setMode(inAdminPortal ? "home" : "staffhome");
@@ -5059,12 +5114,12 @@ export default function OnboardingWorkbook() {
             </button>
             <button
               onClick={() => {
-                if (window.confirm("Log out of the portal?")) signOut();
+                if (window.confirm("Sign out of the portal?")) signOut();
               }}
               className="ec-hdr-btn"
               style={ecHdrBtnGhost}
             >
-              <LogOut size={13} /> Log out
+              <LogOut size={13} /> Sign out
             </button>
           </div>
         </div>
@@ -5296,7 +5351,9 @@ export default function OnboardingWorkbook() {
               onNavigate={setMode}
               hasAssignedOnboarding={hasAssignedOnboarding}
             />
-          ) : isAdmin && mode === "portalmgmt" ? (
+          ) : isAdmin && ["portalmgmt", "staff"].includes(mode) && managementVisibility !== "visible" ? (
+            <p role="status">{managementVisibility === "loading" ? "Checking Portal Management access…" : managementVisibility === "error" ? "Could not check Portal Management access. Please refresh." : "You do not have access to Portal Management. Please email the Project Manager if you need access."}</p>
+          ) : isAdmin && mode === "portalmgmt" && managementVisibility === "visible" ? (
             <PortalManagement
               onToast={showToast}
               onboardingContent={
@@ -5497,7 +5554,7 @@ export default function OnboardingWorkbook() {
             <StaffCapacityPlanner mode="staff" />
           ) : mode === "staffforms" && !inAdminPortal ? (
             <WhsEcFormsDomain onToast={showToast} />
-          ) : isAdmin && mode === "staff" ? (
+          ) : isAdmin && mode === "staff" && managementVisibility === "visible" ? (
             <PortalManagement
               onToast={showToast}
               onboardingContent={

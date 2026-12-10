@@ -87,11 +87,12 @@ function toDraftValues(body, directory, { creating = false } = {}) {
 }
 
 async function notifyAssignee(admin, draft, recipientId, kind = "assigned") {
-  if (!recipientId) return;
+  if (!recipientId) return null;
+  try {
   const { error } = await admin.from("portal_events").insert({
     recipient_id: recipientId,
     event_type: kind === "assigned" ? "quote_draft_assigned" : "quote_draft_ready",
-    severity: kind === "assigned" ? "action" : "information",
+    severity: kind === "assigned" ? "action_required" : "information",
     title: kind === "assigned" ? "Quote enquiry assigned" : "Quote enquiry ready to draft",
     body: kind === "assigned"
       ? `${draft.client_name}${draft.project_name ? ` · ${draft.project_name}` : ""} requires review and direct client contact before quote preparation.`
@@ -100,7 +101,12 @@ async function notifyAssignee(admin, draft, recipientId, kind = "assigned") {
     source_table: "quote_drafts",
     source_id: draft.id,
   });
-  if (error) console.warn("Quote draft notification could not be created:", error.message);
+  if (error) throw error;
+  return null;
+  } catch (error) {
+    console.warn("Quote draft notification could not be created:", error.message);
+    return "The enquiry was saved, but the assignee’s portal notification could not be created. Check the enquiry in the Quote Draft Workspace.";
+  }
 }
 
 export async function GET(request) {
@@ -142,8 +148,8 @@ export async function POST(request) {
       .select(DRAFT_COLUMNS)
       .single();
     if (error) return jsonError(error.message);
-    await notifyAssignee(access.admin, data, data.assigned_to);
-    return Response.json({ draft: data }, { status: 201 });
+    const notificationWarning = await notifyAssignee(access.admin, data, data.assigned_to);
+    return Response.json({ draft: data, ...(notificationWarning ? { notificationWarning } : {}) }, { status: 201 });
   } catch (error) {
     return jsonError(error.message || "Could not create the quote enquiry.", 400);
   }

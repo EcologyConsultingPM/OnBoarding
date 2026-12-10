@@ -6,7 +6,7 @@ import { STANDARD_WORK_CATEGORIES } from "../../../lib/projectWorkCategories";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const STATUSES = new Set(["not_commenced", "active", "paused_other", "qa_review", "completed"]);
+const STATUSES = new Set(["not_commenced", "active", "need_info", "paused_other", "qa_review", "completed"]);
 const DRAFT_COLUMNS = "id, project_id, budget_source_id, budget_allocation_id, activity_id, work_date, activity_category, activity_information, hours, status, notable_issues, custom_data, processed, processed_at, tracker_entry_id, error_message, created_at, updated_at";
 
 function jsonError(error, status = 400) {
@@ -105,7 +105,8 @@ export async function POST(request) {
     const source = project.sources.find((item) => item.id === sourceId);
     if (!source || !source.allocations.find((item) => item.id === allocationId)) return jsonError("Choose an active staff-visible budget allocation for this project.", 403);
 
-    const status = STATUSES.has(String(body?.status || "")) ? body.status : "not_commenced";
+    const status = body?.status === undefined ? "not_commenced" : body.status;
+    if (!STATUSES.has(status)) return jsonError("Choose a supported work status, including Information required if you need clarification.");
     const amount = body?.hours != null && body.hours !== "" ? hours(body.hours) : null;
     const customData = body?.customData && typeof body.customData === "object" && !Array.isArray(body.customData) ? body.customData : {};
     const now = new Date().toISOString();
@@ -150,6 +151,7 @@ export async function PATCH(request) {
     if (current.processed) return jsonError("This entry has already been processed and can't be edited — it's a permanent record.", 409);
     const nextCategory = body?.activityCategory === undefined ? current.activity_category : text(body.activityCategory, 120);
     if (nextCategory && nextCategory !== current.activity_category && !STANDARD_WORK_CATEGORIES.includes(nextCategory)) return jsonError("Choose a standard activity category, or retain this draft's original category.");
+    if (body?.status !== undefined && !STATUSES.has(body.status)) return jsonError("Choose a supported work status, including Information required if you need clarification.");
 
     const patch = { updated_at: new Date().toISOString() };
     if (body?.projectId !== undefined) patch.project_id = String(body.projectId);
@@ -160,7 +162,7 @@ export async function PATCH(request) {
     if (body?.activityCategory !== undefined) patch.activity_category = text(body.activityCategory, 120) || null;
     if (body?.activityInformation !== undefined) patch.activity_information = text(body.activityInformation, 5000) || null;
     if (body?.hours !== undefined) patch.hours = body.hours === "" ? null : hours(body.hours);
-    if (body?.status !== undefined) patch.status = STATUSES.has(body.status) ? body.status : "not_commenced";
+    if (body?.status !== undefined) patch.status = body.status;
     if (body?.notableIssues !== undefined) patch.notable_issues = text(body.notableIssues, 5000) || null;
     if (body?.customData !== undefined && typeof body.customData === "object" && !Array.isArray(body.customData)) patch.custom_data = body.customData;
 

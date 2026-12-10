@@ -23,10 +23,19 @@ export async function GET(request) {
     const denied = await requirePortalResource(access, "admin.whs_monitoring");
     if (denied) return denied;
 
-    const [{ data: forms }, { data: audits }] = await Promise.all([
-      access.admin.from("whs_forms").select("id, form_type, title, site, status, notifiable_flag, created_by, created_at, reviewed_at"),
-      access.admin.from("whs_audits").select("id, form_id, outcome, checks, findings, corrective_action, corrective_due, corrective_status, audited_at, created_at, auditor_id").order("audited_at", { ascending: false }),
+    const recordLimit = 1000;
+    const [formResult, auditResult] = await Promise.all([
+      access.admin.from("whs_forms").select("id, form_type, title, site, status, notifiable_flag, created_by, created_at, reviewed_at", { count: "exact" }).order("created_at", { ascending: false }).limit(recordLimit),
+      access.admin.from("whs_audits").select("id, form_id, outcome, checks, findings, corrective_action, corrective_due, corrective_status, audited_at, created_at, auditor_id", { count: "exact" }).order("audited_at", { ascending: false }).limit(recordLimit),
     ]);
+    const sources = [["Submitted forms", formResult], ["WHS audits", auditResult]];
+    const unavailableSources = sources.filter(([, result]) => result.error).map(([name]) => name);
+    if (unavailableSources.length) {
+      return Response.json({ error: "Could not load all WHS compliance records. Please retry.", unavailableSources }, { status: 503 });
+    }
+    const forms = formResult.data;
+    const audits = auditResult.data;
+    const partialSources = sources.filter(([, result]) => result.count != null ? result.count > (result.data || []).length : (result.data || []).length >= recordLimit).map(([name]) => name);
     const F = forms || [];
     const auditByForm = new Map();
     for (const audit of audits || []) {
@@ -96,8 +105,11 @@ export async function GET(request) {
         outcome: audit.outcome,
         corrective_status: audit.corrective_status,
         corrective_action: audit.corrective_action,
-        corrective_due: audit.corrective_due,
+          corrective_due: audit.corrective_due,
       }])),
+      partial: partialSources.length > 0,
+      partialSources,
+      recordLimit,
     });
   } catch (error) {
     return serverError(error);

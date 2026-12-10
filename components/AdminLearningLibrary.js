@@ -209,6 +209,7 @@ export default function AdminLearningLibrary() {
             const approval = APPROVAL[node.approval_status] || APPROVAL.draft;
             const module = node.content_type === "learning_module";
             const openable = module || node.node_type !== "item";
+            const editable = node.approval_status === "draft" && node.locked === false && !node.archived_at;
             return <article key={node.id} className={`ld-node ${module ? "ld-node--module" : ""}`}>
               <button type="button" className="ld-node-main" onClick={() => module ? setSelectedModule(node) : openable ? setParent(node.id) : undefined} disabled={!openable}>
                 <div className="ld-node-icon"><Icon size={18} /></div>
@@ -216,11 +217,11 @@ export default function AdminLearningLibrary() {
                 {openable ? <ChevronRight size={18} className="ld-node-chev" /> : null}
               </button>
               <div className="ld-node-actions">
-                {node.approval_status === "draft" ? <button type="button" title="Submit for review" onClick={() => act(node, "submit_review")} className="ld-act"><Clock size={14} /></button> : null}
+                {node.approval_status === "draft" ? <button type="button" disabled={!editable} title={editable ? "Submit for review" : "Unlock this draft before submitting for review"} onClick={() => act(node, "submit_review")} className="ld-act"><Clock size={14} /></button> : null}
                 {node.approval_status === "pending_review" ? <button type="button" title="Approve and release" onClick={() => act(node, "approve")} className="ld-act ok"><Check size={14} /></button> : null}
                 {node.approval_status === "approved" ? <button type="button" title="Archive" onClick={() => act(node, "archive")} className="ld-act"><Archive size={14} /></button> : null}
-                <button type="button" title={node.visibility === "admin" ? "Make staff-visible" : "Make admin-only"} onClick={() => toggleVisibility(node)} className="ld-act">{node.visibility === "admin" ? <EyeOff size={14} /> : <Eye size={14} />}</button>
-                <button type="button" title="Rename" onClick={() => rename(node)} className="ld-act">✎</button>
+                <button type="button" disabled={!editable} title={!editable ? "Visibility changes require an unlocked draft" : node.visibility === "admin" ? "Make staff-visible" : "Make admin-only"} onClick={() => toggleVisibility(node)} className="ld-act">{node.visibility === "admin" ? <EyeOff size={14} /> : <Eye size={14} />}</button>
+                <button type="button" disabled={!editable} title={editable ? "Rename" : "Renaming requires an unlocked draft"} onClick={() => rename(node)} className="ld-act">✎</button>
                 <button type="button" title="Delete" onClick={() => remove(node)} className="ld-act del"><Trash2 size={14} /></button>
               </div>
             </article>;

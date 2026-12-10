@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -88,6 +88,7 @@ const APPROVAL_LABEL = {
 };
 
 function ListField({ label, hint, values, onChange, readOnly }) {
+  const id = useId();
   const list = Array.isArray(values) ? values : [];
   if (readOnly) {
     return (
@@ -105,13 +106,13 @@ function ListField({ label, hint, values, onChange, readOnly }) {
   };
   return (
     <section className="lm-field">
-      <label>{label}</label>
-      <p className="lm-field-hint">{hint}</p>
+      <h3>{label}</h3>
+      <p id={`${id}-hint`} className="lm-field-hint">{hint}</p>
       <div className="lm-list-editor">
         {list.map((value, index) => (
           <div key={index} className="lm-list-row">
-            <span>{index + 1}</span>
-            <input value={value} onChange={(event) => update(index, event.target.value)} placeholder="Add a clear, observable point" />
+            <label htmlFor={`${id}-${index}`}>{label} item {index + 1}</label>
+            <input id={`${id}-${index}`} aria-describedby={`${id}-hint`} value={value} onChange={(event) => update(index, event.target.value)} placeholder="Add a clear, observable point" />
             <button type="button" onClick={() => onChange(list.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove ${label} item ${index + 1}`}>Remove</button>
           </div>
         ))}
@@ -122,6 +123,7 @@ function ListField({ label, hint, values, onChange, readOnly }) {
 }
 
 function TextField({ label, hint, value, onChange, readOnly }) {
+  const id = useId();
   if (readOnly) {
     return (
       <section className="lm-field lm-field--read">
@@ -133,9 +135,9 @@ function TextField({ label, hint, value, onChange, readOnly }) {
   }
   return (
     <section className="lm-field">
-      <label>{label}</label>
-      <p className="lm-field-hint">{hint}</p>
-      <textarea value={value} onChange={(event) => onChange(event.target.value)} rows={4} placeholder="Write clear, practical guidance for the learner" />
+      <label htmlFor={id}>{label}</label>
+      <p id={`${id}-hint`} className="lm-field-hint">{hint}</p>
+      <textarea id={id} aria-describedby={`${id}-hint`} value={value} onChange={(event) => onChange(event.target.value)} rows={4} placeholder="Write clear, practical guidance for the learner" />
     </section>
   );
 }
@@ -187,8 +189,10 @@ export default function LearningModuleDetail({ node, audience = "admin", onBack,
 
   useEffect(() => { load(); }, [load]);
 
+  const editable = admin && module?.approval_status === "draft" && module?.locked === false && !module?.archived_at;
   const readiness = useMemo(() => getModuleReadiness(draft?.module_content), [draft?.module_content]);
   const updateContent = (key, value) => {
+    if (!editable) return;
     setDraft((current) => ({
       ...current,
       module_content: { ...current.module_content, [key]: value },
@@ -196,6 +200,7 @@ export default function LearningModuleDetail({ node, audience = "admin", onBack,
   };
 
   const save = async () => {
+    if (!editable) { setError("Only an explicitly unlocked draft can be edited. Create a separate draft for revisions."); return; }
     if (!draft?.title.trim()) { setError("A module title is required."); return; }
     setSaving(true);
     setError("");
@@ -225,10 +230,10 @@ export default function LearningModuleDetail({ node, audience = "admin", onBack,
   };
 
   if (loading) return <div className="lm-loading"><Loader2 className="spin" size={18} /> Loading learning module…</div>;
-  if (error && !module) return <div className="lm-error"><AlertCircle size={16} /> {error}<button type="button" onClick={load}>Try again</button></div>;
+  if (error && !module) return <div className="lm-error" role="alert"><AlertCircle size={16} /> {error}<button type="button" onClick={load}>Try again</button></div>;
   if (!module || !draft) return null;
 
-  const content = admin ? draft.module_content : module.module_content;
+  const content = editable ? draft.module_content : module.module_content;
   const level = LEARNING_LEVELS.find((option) => option.value === content.learning_level)?.label || "Foundation";
 
   return (
@@ -237,8 +242,8 @@ export default function LearningModuleDetail({ node, audience = "admin", onBack,
       <header className="lm-hero">
         <div>
           <span className="lm-kicker">{admin ? "Controlled learning module" : "Learning module"}</span>
-          {admin ? <input className="lm-title-input" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} aria-label="Module title" /> : <h1>{module.title}</h1>}
-          {admin ? <textarea className="lm-summary-input" value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} rows={2} placeholder="A concise module purpose for the library" aria-label="Module summary" /> : <p>{module.description || "A structured learning module for safe, evidence-based ecological practice."}</p>}
+          {editable ? <input className="lm-title-input" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} aria-label="Module title" /> : <h1>{module.title}</h1>}
+          {editable ? <textarea className="lm-summary-input" value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} rows={2} placeholder="A concise module purpose for the library" aria-label="Module summary" /> : <p>{module.description || "A structured learning module for safe, evidence-based ecological practice."}</p>}
         </div>
         <aside>
           <span className={`lm-status ${module.approval_status}`}>{APPROVAL_LABEL[module.approval_status] || "Draft"}</span>
@@ -246,12 +251,13 @@ export default function LearningModuleDetail({ node, audience = "admin", onBack,
         </aside>
       </header>
 
+      {admin && !editable ? <p className="lm-field-hint" role="status">This controlled version is read-only. Only an explicitly unlocked draft can be edited. Create a separate draft for revisions; the approved version and its assignment evidence stay unchanged.</p> : null}
       <section className="lm-assurance" aria-label="Learning assurance">
         <div><ShieldCheck size={18} /><span><strong>Completion is not authorisation.</strong> Learning must be practised, demonstrated and reviewed before a person is authorised to work independently.</span></div>
         <Flow compact />
       </section>
 
-      {admin ? <section className="lm-identity">
+      {editable ? <section className="lm-identity">
         <div className="lm-section-heading"><Sparkles size={17} /><div><span>Module control</span><h2>Set the learning boundary</h2></div></div>
         <div className="lm-identity-grid">
           <label>Learning level<select value={content.learning_level} onChange={(event) => updateContent("learning_level", event.target.value)}>{LEARNING_LEVELS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
@@ -268,19 +274,19 @@ export default function LearningModuleDetail({ node, audience = "admin", onBack,
           <div className="lm-section-heading"><Icon size={18} /><div><span>{eyebrow}</span><h2>{title}</h2></div></div>
           <div className="lm-fields">
             {fields.map(([fieldKey, label, hint, type]) => type === "list"
-              ? <ListField key={fieldKey} label={label} hint={hint} values={content[fieldKey]} readOnly={!admin} onChange={(value) => updateContent(fieldKey, value)} />
-              : <TextField key={fieldKey} label={label} hint={hint} value={content[fieldKey]} readOnly={!admin} onChange={(value) => updateContent(fieldKey, value)} />)}
+              ? <ListField key={fieldKey} label={label} hint={hint} values={content[fieldKey]} readOnly={!editable} onChange={(value) => updateContent(fieldKey, value)} />
+              : <TextField key={fieldKey} label={label} hint={hint} value={content[fieldKey]} readOnly={!editable} onChange={(value) => updateContent(fieldKey, value)} />)}
           </div>
         </section>
       ))}
 
-      {admin ? <footer className="lm-savebar">
+      {editable ? <footer className="lm-savebar">
         <div className={readiness.ready ? "ready" : "incomplete"}>
           {readiness.ready ? <CheckCircle2 size={17} /> : <AlertCircle size={17} />}
           <span><strong>{readiness.ready ? "Ready for review" : "Draft checklist incomplete"}</strong>{readiness.ready ? " This module has every required learning-control field." : ` Add: ${readiness.missing.join(", ")}.`}</span>
         </div>
-        {error ? <p className="lm-error"><AlertCircle size={15} /> {error}</p> : null}
-        {message ? <p className="lm-success"><CheckCircle2 size={15} /> {message}</p> : null}
+        {error ? <p className="lm-error" role="alert"><AlertCircle size={15} /> {error}</p> : null}
+        {message ? <p className="lm-success" role="status" aria-live="polite"><CheckCircle2 size={15} /> {message}</p> : null}
         <button type="button" onClick={save} disabled={saving}>{saving ? <Loader2 className="spin" size={15} /> : <Save size={15} />}{saving ? "Saving…" : "Save module draft"}</button>
       </footer> : null}
     </section>

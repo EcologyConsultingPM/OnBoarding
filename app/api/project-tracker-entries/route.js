@@ -177,7 +177,10 @@ export async function eligibleProjects(access, staffUserId = access.user.id, inc
   const failed = [projectsResult, settingsResult, templatesResult, sourcesResult, trackerAllocationsResult].find((result) => result.error);
   if (failed?.error) throw new Error(failed.error.message);
   const visible = new Set((settingsResult.data || []).filter((setting) => setting.tracker_visible).map((setting) => setting.project_id));
-  const templateByProject = new Map((templatesResult.data || []).filter((template) => template.locked).map((template) => [template.project_id, template]));
+  const templateByProject = new Map((templatesResult.data || []).filter((template) => template.locked).map((template) => [template.project_id, {
+    ...template,
+    customColumns: Array.isArray(template.column_definitions) ? template.column_definitions : [],
+  }]));
   const allSources = sourcesResult.data || [];
   const sources = allSources.filter((source) => source.approval_status === "approved");
   const allocations = (trackerAllocationsResult.data || []).filter((allocation) => allocation.status === "active");
@@ -465,7 +468,7 @@ export async function createTrackerEntry(access, input, targetStaffUserId = acce
   const periodError = budgetEntryPeriodError(source, workDate, allocation, activityCategory);
   if (periodError) return { error: periodError, status: 400 };
   const customData = input?.customData && typeof input.customData === "object" && !Array.isArray(input.customData) ? input.customData : {};
-  for (const column of project.template.column_definitions || []) { if (column?.required && !text(String(customData[column.key] || ""), 5000)) return { error: `${column.label || "A custom field"} is required by the locked tracker template.`, status: 400 }; }
+  for (const column of project.template.column_definitions || []) { if (column?.required && !text(String(customData[column.key] ?? ""), 5000)) return { error: `${column.label || "A custom field"} is required by the locked tracker template.`, status: 400 }; }
 
   let linkedActivity = null;
   if (activityId) {

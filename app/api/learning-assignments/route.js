@@ -8,9 +8,9 @@ const text = (value, maximum = 3000) => { const clean = String(value || "").trim
 const EVENT_SEVERITIES = new Set(["information", "review", "approval", "action_required", "critical"]);
 
 async function notify(admin, recipientId, assignment, title, body, severity = "information") {
-  if (!recipientId) return;
+  if (!recipientId) return { notificationSent: false, notificationWarning: "No notification recipient was available." };
   try {
-    await admin.from("portal_events").insert({
+    const { error } = await admin.from("portal_events").insert({
       recipient_id: recipientId,
       event_type: "learning_assignment",
       severity: EVENT_SEVERITIES.has(severity) ? severity : "information",
@@ -20,8 +20,11 @@ async function notify(admin, recipientId, assignment, title, body, severity = "i
       source_table: "learning_assignments",
       source_id: assignment.id,
     });
+    if (error) throw error;
+    return { notificationSent: true, notificationWarning: null };
   } catch (error) {
     console.warn("Learning assignment notification failed", error.message);
+    return { notificationSent: false, notificationWarning: "The learning assignment was saved, but its portal notification could not be recorded." };
   }
 }
 
@@ -100,9 +103,9 @@ export async function POST(request) {
       afterData: compactAuditRecord(data, ["node_id", "user_id", "status", "due_date"]),
       reason: assignmentNote,
     });
-    await notify(access.admin, data.user_id, data, `Learning assigned: ${node.title}`,
+    const notification = await notify(access.admin, data.user_id, data, `Learning assigned: ${node.title}`,
       data.due_date ? `Complete this learning by ${data.due_date}.` : "A learning module has been assigned to you.", "action_required");
-    return Response.json({ assignment: data }, { status: 201 });
+    return Response.json({ assignment: data, ...notification }, { status: 201 });
   } catch (error) {
     return serverError(error);
   }

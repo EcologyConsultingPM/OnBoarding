@@ -7,10 +7,10 @@ import { useAuth } from "../../lib/AuthProvider";
 import { isSupabaseConfigured } from "../../lib/supabaseClient";
 
 const C = {
-  green900: "#16371f", green700: "#24522a", green400: "#3d7a35", green200: "#6ea24f",
+  green900: "var(--ec-forest, #244638)", green700: "var(--ec-forest, #244638)", green400: "var(--ec-green, #3B7438)", green200: "var(--ec-sage, #A8B9A3)",
   cream: "#cfe3b8", ink: "#23301f", inkSoft: "#6b755f", line: "#e3e6d8", bg: "#f4f4ee", rust: "#c05a4a",
 };
-const FONT = "'Nunito Sans', 'Helvetica Neue', sans-serif";
+const FONT = "var(--ec-font, 'Quicksand', sans-serif)";
 
 const PORTALS = {
   admin: {
@@ -131,11 +131,10 @@ export default function LoginPage() {
   };
 
   const shell = (children) => (
-    <div style={{ minHeight: "100vh", display: "grid", gridTemplateColumns: "1.15fr .85fr", fontFamily: "'Archivo', Helvetica, sans-serif", background: "#f5f2ea" }} className="ec-login">
-      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..500&family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" />
+    <div style={{ minHeight: "100vh", display: "grid", gridTemplateColumns: "1.15fr .85fr", fontFamily: FONT, background: "#f5f2ea" }} className="ec-login ec-auth">
 
       {/* Left — photographic panel */}
-      <div style={{ position: "relative", overflow: "hidden", background: "#0e2a1c" }} className="ec-login-photo">
+      <div style={{ position: "relative", overflow: "hidden", background: "var(--ec-forest, #244638)" }} className="ec-login-photo">
         <div style={{ position: "absolute", inset: 0, background: "url('/assets/koala.png') 42% 40%/cover", filter: "grayscale(0.2) contrast(1.05)", opacity: 0.95 }} />
         <div style={{ position: "absolute", inset: 0, background: "linear-gradient(155deg, rgba(31,90,52,0.55), rgba(11,35,23,0.6) 88%)", mixBlendMode: "multiply" }} />
         <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to top, rgba(6,18,12,.82), rgba(6,18,12,0) 42%), linear-gradient(to bottom, rgba(6,18,12,.5), rgba(6,18,12,0) 30%)" }} />
@@ -144,14 +143,14 @@ export default function LoginPage() {
             <div style={{ background: "#fff", borderRadius: 8, padding: "7px 10px", display: "flex", alignItems: "center" }}>
               <img src="/logo.png" alt="Ecology Consulting" style={{ height: 26, display: "block" }} />
             </div>
-            <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10.5, letterSpacing: "0.16em", textTransform: "uppercase", color: "rgba(242,246,239,0.72)" }}>Onboarding &amp; Learning Portal</div>
+            <div style={{ fontFamily: FONT, fontSize: 10.5, letterSpacing: "0.16em", textTransform: "uppercase", color: "rgba(242,246,239,0.72)" }}>Onboarding &amp; Learning Portal</div>
           </div>
           <div style={{ maxWidth: 520, textShadow: "0 2px 12px rgba(6,18,12,0.55)" }}>
-            <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: "#e7c979", marginBottom: 18 }}>Phascolarctos cinereus — Blue Mountains, NSW</div>
-            <h1 style={{ fontFamily: "'Newsreader', Georgia, serif", fontWeight: 400, fontSize: 50, lineHeight: 1.06, letterSpacing: "-0.015em", margin: "0 0 16px" }}>The field starts here.</h1>
+            <div style={{ fontFamily: FONT, fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: "#e7c979", marginBottom: 18 }}>Phascolarctos cinereus — Blue Mountains, NSW</div>
+            <h1 style={{ fontFamily: FONT, fontWeight: 400, fontSize: 50, lineHeight: 1.06, letterSpacing: "-0.015em", margin: "0 0 16px" }}>The field starts here.</h1>
             <p style={{ fontSize: 15.5, lineHeight: 1.6, color: "rgba(242,246,239,0.82)", margin: 0, maxWidth: "44ch" }}>Your induction, competencies, WHS forms and project allocations — one place, from day one to accreditation.</p>
           </div>
-          <div style={{ display: "flex", gap: 26, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10.5, letterSpacing: "0.12em", textTransform: "uppercase", color: "rgba(242,246,239,0.55)", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 26, fontFamily: FONT, fontSize: 10.5, letterSpacing: "0.12em", textTransform: "uppercase", color: "rgba(242,246,239,0.55)", flexWrap: "wrap" }}>
             <span>Internal use only</span><span>ISO 45001 aligned</span>
           </div>
         </div>
@@ -181,6 +180,7 @@ export default function LoginPage() {
             Sign-in is not available yet: the Supabase environment variables are not set. Add them in your project settings, then reload.
           </div>
         )}
+        {status === "error" && <p role="alert">{message}</p>}
         <div style={{ marginTop: 22, display: "flex", flexDirection: "column", gap: 12 }}>
           {["admin", "staff"].map((key) => {
             const p = PORTALS[key];
@@ -230,15 +230,16 @@ export default function LoginPage() {
           Enter your email and we'll send you a link to set a new password.
         </p>
         {status === "sent" ? (
-          <div style={{ marginTop: 20, background: "#eef3e4", border: `1px solid ${C.green200}`, borderRadius: 10, padding: "14px 16px", fontSize: 13.5, fontWeight: 700, color: C.green900 }}>
+          <div role="status" style={{ marginTop: 20, background: "#eef3e4", border: `1px solid ${C.green200}`, borderRadius: 10, padding: "14px 16px", fontSize: 13.5, fontWeight: 700, color: C.green900 }}>
             Check <strong>{email}</strong> for a password reset link.
           </div>
         ) : (
           <form onSubmit={submit} style={{ marginTop: 20, display: "flex", flexDirection: "column", gap: 10 }}>
-            <input
+            <label className="ec-auth-label" htmlFor="reset-email">Email address</label>
+            <input id="reset-email" className="ec-auth-field" autoComplete="email" aria-describedby="reset-feedback" aria-invalid={status === "error"}
               type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)}
               placeholder="you@ecologyconsulting.au"
-              style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: "12px 14px", fontSize: 15, fontWeight: 700, color: C.ink, outline: "none", fontFamily: FONT }}
+              style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: "12px 14px", fontSize: 15, fontWeight: 700, color: C.ink, fontFamily: FONT }}
             />
             <button type="submit" disabled={status === "sending"} style={{
               background: C.green400, color: "#fff", border: "none", borderRadius: 10, padding: "12px 14px",
@@ -247,7 +248,7 @@ export default function LoginPage() {
             }}>
               {status === "sending" ? "Sending…" : "Send reset link"}
             </button>
-            {status === "error" && <div style={{ color: C.rust, fontSize: 13, fontWeight: 700 }}>{message}</div>}
+            <div id="reset-feedback" role={status === "error" ? "alert" : "status"} style={{ color: C.rust, fontSize: 13, fontWeight: 700 }}>{status === "error" ? message : status === "sending" ? "Sending your reset link…" : ""}</div>
           </form>
         )}
       </>
@@ -295,23 +296,25 @@ export default function LoginPage() {
       </div>
 
       {status === "sent" ? (
-        <div style={{ marginTop: 16, background: "#eef3e4", border: `1px solid ${C.green200}`, borderRadius: 10, padding: "14px 16px", fontSize: 13.5, fontWeight: 700, color: C.green900 }}>
+        <div role="status" style={{ marginTop: 16, background: "#eef3e4", border: `1px solid ${C.green200}`, borderRadius: 10, padding: "14px 16px", fontSize: 13.5, fontWeight: 700, color: C.green900 }}>
           Check <strong>{email}</strong> for a sign-in link. You can close this tab.
         </div>
       ) : (
         <form onSubmit={submit} style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 10 }}>
-          <input
+          <label className="ec-auth-label" htmlFor="login-email">Email address</label>
+          <input id="login-email" className="ec-auth-field" autoComplete="email" aria-describedby="login-feedback" aria-invalid={status === "error"}
             type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)}
             placeholder="you@ecologyconsulting.au"
-            style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: "12px 14px", fontSize: 15, fontWeight: 700, color: C.ink, outline: "none", fontFamily: FONT }}
+            style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: "12px 14px", fontSize: 15, fontWeight: 700, color: C.ink, fontFamily: FONT }}
           />
           {mode === "password" && (
             <>
-              <input
+              <label className="ec-auth-label" htmlFor="login-password">Password</label>
+              <input id="login-password" className="ec-auth-field" aria-describedby="login-feedback" aria-invalid={status === "error"}
                 type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
                 placeholder="Password"
                 autoComplete="current-password"
-                style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: "12px 14px", fontSize: 15, fontWeight: 700, color: C.ink, outline: "none", fontFamily: FONT }}
+                style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: "12px 14px", fontSize: 15, fontWeight: 700, color: C.ink, fontFamily: FONT }}
               />
               <button
                 type="button" onClick={() => switchMode("forgot")}
@@ -330,7 +333,7 @@ export default function LoginPage() {
               ? (mode === "password" ? "Signing in…" : "Sending…")
               : (mode === "password" ? `Sign in to ${p.label} portal` : "Send sign-in link")}
           </button>
-          {status === "error" && <div style={{ color: C.rust, fontSize: 13, fontWeight: 700 }}>{message}</div>}
+          <div id="login-feedback" role={status === "error" ? "alert" : "status"} style={{ color: C.rust, fontSize: 13, fontWeight: 700 }}>{status === "error" ? message : status === "sending" || awaiting ? (mode === "password" ? "Signing in…" : "Sending your sign-in link…") : ""}</div>
         </form>
       )}
     </>

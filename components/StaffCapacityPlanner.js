@@ -705,7 +705,7 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
                       return <Fragment key={person.id}>
                         <tr className={person.status === "over_capacity" ? "over" : ""}>
                           <td><strong>{person.name || person.email}</strong><small>{person.email}</small></td>
-                          <td><div className="scp-meter"><i style={{ width: `${Math.min(100, person.capacityPercent)}%`, background: status.color }} /><span>{person.capacityPercent}%</span></div></td>
+                          <td>{person.capacityPercent == null ? <span>No contracted capacity</span> : <div className="scp-meter"><i style={{ width: `${Math.min(100, person.capacityPercent)}%`, background: status.color }} /><span>{person.capacityPercent}%</span></div>}</td>
                           <td><strong>{person.weeklyCapacityHours} h</strong><small>per week</small></td>
                           <td>{person.availableHours} h{person.capacityIncomplete ? <small> · known effort only</small> : null}</td><td>{person.allocatedHours} h{person.unknownAllocationCount ? <small> + {person.unknownAllocationCount} TBC</small> : null}</td><td>{person.leaveDays ? `${person.leaveDays} day${person.leaveDays === 1 ? "" : "s"}` : "—"}</td><td>{person.activeProjectCount}</td><td>{person.upcomingDueCount}</td>
                           <td><span className="scp-status" style={{ color: status.color, borderColor: `${status.color}66`, background: `${status.color}14` }}>{status.label}</span></td>

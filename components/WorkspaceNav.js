@@ -44,7 +44,11 @@ export default function WorkspaceNav({
     <Link className="workspace-nav__button" href={backHref}>
       <ChevronLeft size={15} /> {backLabel}
     </Link>
-  ) : null;
+  ) : (
+    <Link className="workspace-nav__button" href={homeHref}>
+      <ChevronLeft size={15} /> {backLabel}
+    </Link>
+  );
   return (
     <nav
       className={`workspace-nav ${className}`.trim()}
@@ -52,7 +56,7 @@ export default function WorkspaceNav({
     >
       {back || <span aria-hidden="true" />}
       <Link className="workspace-nav__home" href={homeHref}>
-        <Home size={14} /> {audience === "admin" ? "Admin home" : "Staff home"}
+        <Home size={14} /> Return to {audience === "admin" ? "Admin" : "Staff"} portal
       </Link>
     </nav>
   );

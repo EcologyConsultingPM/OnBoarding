@@ -183,7 +183,7 @@ export default function QuoteDraftWorkspace({ onPipelineChanged }) {
 
   const saveNew = async () => {
     setBusy(true);
-    try { await api("POST", "/api/quote-drafts", form); setForm(EMPTY); setAdding(false); await load(); notify("Draft enquiry created and workflow status assigned."); }
+    try { const data = await api("POST", "/api/quote-drafts", form); setForm(EMPTY); setAdding(false); await load(); notify("Draft enquiry created and workflow status assigned."); if (data.notificationWarning) setError(data.notificationWarning); }
     catch (err) { setError(err.message); } finally { setBusy(false); }
   };
   const saveEdit = async () => {
@@ -198,6 +198,7 @@ export default function QuoteDraftWorkspace({ onPipelineChanged }) {
       // pipeline. This makes the client-contact gate and the issue stage
       // deliberate, recoverable steps.
       notify(data.draft.client_contacted ? "Saved. The issued-quote stage is ready to complete." : "Enquiry details saved.");
+      if (data.notificationWarning) setError(data.notificationWarning);
     }
     catch (err) { setError(err.message); } finally { setBusy(false); }
   };

@@ -1,0 +1,5 @@
+const assert=require('node:assert/strict');const fs=require('fs');const root=require('path').resolve(__dirname,'..')+'/';
+const nav=fs.readFileSync(root+'components/WorkspaceNav.js','utf8');assert.ok(nav.includes('href={homeHref}'));assert.ok(!nav.includes(') : null;'));assert.ok(nav.includes('workspace", workspace'));assert.ok(!nav.includes('window.history.back'));
+const shell=fs.readFileSync(root+'components/OnboardingWorkbook.js','utf8');assert.ok(shell.includes('visitedWorkspaces.current.pop()'));assert.ok(shell.includes('}, [inAdminPortal]);'));assert.ok(shell.includes('Return to the previous portal workspace'));assert.ok(shell.includes('Return to the admin home'));
+const qa=fs.readFileSync(root+'components/ProjectQADashboard.js','utf8');assert.ok(qa.includes('Download landscape PDF'));assert.ok(qa.includes('/api/project-qa/pdf?'));assert.ok(qa.includes('onAction={mutate}'));assert.ok(qa.includes('cache: "no-store"'));
+console.log('New navigation/export source contracts passed: deterministic Back fallback, preserved Home context, root workspace history, same audited save callback, private selected-project PDF.');

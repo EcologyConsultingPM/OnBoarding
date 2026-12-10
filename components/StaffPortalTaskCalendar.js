@@ -68,7 +68,7 @@ export default function StaffPortalTaskCalendar() {
         const year = today.getFullYear();
         const month = today.getMonth();
         const start = `${year}-${String(month + 1).padStart(2, "0")}-01`;
-        const end = new Date(year, month + 1, 0).toISOString().slice(0, 10);
+        const end = `${year}-${String(month + 1).padStart(2, "0")}-${String(new Date(year, month + 1, 0).getDate()).padStart(2, "0")}`;
         const response = await fetch(`/api/staff/capacity?start=${start}&end=${end}`, { headers });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Could not load your work calendar.");

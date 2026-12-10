@@ -40,8 +40,9 @@ export async function PATCH(request, { params }) {
     if (currentError) return Response.json({ error: currentError.message }, { status: 400 });
     if (!current) return Response.json({ error: "Learning module not found." }, { status: 404 });
 
+    if (current.archived_at || current.approval_status === "archived") return Response.json({ error: "Archived learning content is read-only." }, { status: 409 });
     if (body.action === "submit_review") {
-      if (current.approval_status !== "draft") return Response.json({ error: "Only draft content can be submitted for review." }, { status: 409 });
+      if (current.approval_status !== "draft" || current.locked !== false) return Response.json({ error: "Only unlocked draft content can be submitted for review." }, { status: 409 });
       if (current.content_type === "learning_module") {
         const readiness = getModuleReadiness(current.module_content);
         if (!readiness.ready) return Response.json({ error: `Complete the module before review: ${readiness.missing.join(", ")}.` }, { status: 409 });
@@ -53,6 +54,10 @@ export async function PATCH(request, { params }) {
     }
     if (body.action === "approve") {
       if (current.approval_status !== "pending_review") return Response.json({ error: "Submit this content for review before approving it." }, { status: 409 });
+      if (current.content_type === "learning_module") {
+        const readiness = getModuleReadiness(current.module_content);
+        if (!readiness.ready) return Response.json({ error: `Complete the module before approval: ${readiness.missing.join(", ")}.` }, { status: 409 });
+      }
       const { data, error } = await access.admin.from("ld_nodes")
         .update({ approval_status: "approved", reviewed_by: access.user.id, reviewed_at: new Date().toISOString(), review_note: String(body.review_note || "").trim() || null })
         .eq("id", params.nodeId).select(COLUMNS).single();
@@ -66,6 +71,10 @@ export async function PATCH(request, { params }) {
       return Response.json({ node: data });
     }
 
+    if (body.action) return Response.json({ error: "Choose a valid learning module action." }, { status: 400 });
+    if (current.approval_status !== "draft" || current.locked !== false) {
+      return Response.json({ error: "Only an explicitly unlocked draft can be edited. Keep the approved version and its assignment evidence unchanged; create a separate draft for revisions." }, { status: 409 });
+    }
     const patch = {};
     if ("title" in body) patch.title = String(body.title || "").trim();
     if ("description" in body) patch.description = String(body.description || "").trim() || null;
@@ -78,8 +87,13 @@ export async function PATCH(request, { params }) {
     if (!Object.keys(patch).length) return Response.json({ error: "Choose a learning module change." }, { status: 400 });
     if ("title" in patch && !patch.title) return Response.json({ error: "A title is required." }, { status: 400 });
 
-    const { data, error } = await access.admin.from("ld_nodes").update(patch).eq("id", params.nodeId).select(COLUMNS).single();
+    patch.updated_at = new Date().toISOString();
+    let update = access.admin.from("ld_nodes").update(patch).eq("id", params.nodeId)
+      .eq("approval_status", "draft").eq("locked", false).is("archived_at", null);
+    if (current.updated_at) update = update.eq("updated_at", current.updated_at);
+    const { data, error } = await update.select(COLUMNS).maybeSingle();
     if (error) return Response.json({ error: error.message }, { status: 400 });
+    if (!data) return Response.json({ error: "This draft changed or is no longer editable. Reload before saving." }, { status: 409 });
     return Response.json({ node: data });
   } catch (error) {
     return serverError(error);

@@ -50,7 +50,7 @@ export async function GET(request) {
       const { data, error } = await admin.rpc("project_qa_notify_overdue", { p_now: checkedAt });
       if (error) {
         const pending = ["42883", "PGRST202", "42P01", "PGRST205"].includes(error.code);
-        checks.push({ service_key: "project-qa-reminders", status: pending ? "not_configured" : "failed", summary: pending ? "QA reminders await the reviewed database migration." : "QA reminders could not be delivered.", details: { error_code: pending ? "QA_SCHEMA_REQUIRED" : "QA_REMINDER_DELIVERY_FAILED" } });
+        checks.push({ service_key: "project-qa-reminders", status: pending ? "degraded" : "failed", summary: pending ? "QA reminders await the reviewed database migration." : "QA reminders could not be delivered.", details: { error_code: pending ? "QA_SCHEMA_REQUIRED" : "QA_REMINDER_DELIVERY_FAILED" } });
       } else {
         checks.push({ service_key: "project-qa-reminders", status: "healthy", summary: "Private QA overdue reminder delivery completed.", details: { delivered: Number(data) || 0 } });
       }

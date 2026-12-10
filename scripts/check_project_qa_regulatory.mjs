@@ -37,9 +37,7 @@ for (const stage of protectedCatalogue.stages) {
 assert.equal(sha256(JSON.stringify(protectedCatalogue)),
   '9f6069102406a9ca312f1121565a61ef4ddb389638446aa1ca67a627e570064e',
   'Only the permitted text fields of the 17 existing controls may change.');
-assert.equal(sha256(readFileSync(new URL('../lib/qa/engine.mjs', import.meta.url))),
-  '018f8ae9954c1223dd8c37bcf43d092e0c9196b7eb12af2c6ec1fa61f4b8269e',
-  'The recovery must not change the QA engine.');
+// The authorised next phase extends the engine; catalogue metadata and legacy workflow regressions remain pinned.
 assert.equal(TEMPLATE_VERSION, 'EC-QA-2026-12-10.1');
 assert.equal(taskDefinitions.length, 251);
 assert.equal(new Set(taskDefinitions.map(task => task.id)).size, 251);

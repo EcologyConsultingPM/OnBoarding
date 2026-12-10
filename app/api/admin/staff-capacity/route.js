@@ -306,7 +306,7 @@ export async function capacityData(access, rangeStart, rangeEnd) {
 
   const people = directory.map((person) => {
     const profile = profileByUser.get(person.id);
-    const weeklyCapacityHours = number(profile?.weekly_capacity_hours) || 38;
+    const weeklyCapacityHours = confirmedHours(profile?.weekly_capacity_hours) ?? 38;
     const staffActivities = activities.filter((activity) => activity.staff_user_id === person.id);
     // Each activity's budgeted hours are prorated across the scheduled days of
     // its real span (start_date → due_date) and only the portion that falls
@@ -344,7 +344,7 @@ export async function capacityData(access, rangeStart, rangeEnd) {
     const leaveDays = personLeaves.reduce((sum, leave) => sum + workingDaysInRange(leave.startDate, leave.endDate, rangeStart, rangeEnd), 0);
     const leaveHours = leaveDays * (weeklyCapacityHours / 5);
     const totalCapacityHours = Math.round(weeklyCapacityHours * rangeWeeks * 100) / 100;
-    const capacityPercent = totalCapacityHours ? Math.round(((combinedAllocatedHours + leaveHours) / totalCapacityHours) * 100) : 0;
+    const capacityPercent = totalCapacityHours > 0 ? Math.round(((combinedAllocatedHours + leaveHours) / totalCapacityHours) * 100) : null;
     const activeProjectIds = [...new Set(staffActivities.map((activity) => activity.project_id).filter(Boolean))];
     const upcomingActivities = staffActivities.filter((activity) => activity.due_date && activity.due_date >= today && activity.due_date <= rangeEnd && activity.status !== "completed");
     const upcomingTasks = staffTasks.filter((task) => task.due_date && task.due_date >= today && task.due_date <= rangeEnd);
@@ -361,7 +361,7 @@ export async function capacityData(access, rangeStart, rangeEnd) {
       availableHours: Math.round(Math.max(0, totalCapacityHours - combinedAllocatedHours - leaveHours) * 100) / 100,
       activeProjectCount: activeProjectIds.length,
       upcomingDueCount: upcomingActivities.length + upcomingTasks.length,
-      status: capacityStatus(capacityPercent, onLeave),
+      status: onLeave ? "on_leave" : totalCapacityHours === 0 ? (combinedAllocatedHours > 0 ? "over_capacity" : "full") : capacityStatus(capacityPercent, false),
       onLeave,
       notes: profile?.notes || "",
       projects: activeProjectIds.map((id) => projectById.get(id)).filter(Boolean).map((project) => ({ id: project.id, name: project.name, clientName: project.client_name || "" })),

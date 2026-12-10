@@ -14,15 +14,26 @@ const text = (value, maximum = 3000) => {
 };
 
 async function notifyUser(admin, request, recipientId, eventType, severity, title, body, emailRequest) {
-  if (!recipientId) return;
+  if (!recipientId) return "The decision was saved, but no notification recipient was available.";
+  const failures = [];
   try {
-    await admin.from("portal_events").insert({ recipient_id: recipientId, event_type: eventType, severity, title, body, href: "/staff/service-requests", source_table: "service_requests", source_id: request.id });
-    const { data } = await admin.auth.admin.getUserById(recipientId);
-    const email = data?.user?.email;
-    if (email) await sendPortalEmail({ request: emailRequest, to: email, subject: title, heading: title, body, ctaLabel: "Open Service Requests", ctaPath: "/staff/service-requests" });
+    const { error } = await admin.from("portal_events").insert({ recipient_id: recipientId, event_type: eventType, severity, title, body, href: "/staff/service-requests", source_table: "service_requests", source_id: request.id });
+    if (error) throw error;
   } catch (error) {
-    console.error("Service request notification failed", error);
+    failures.push("the portal notification could not be created");
+    console.error("Service request portal notification failed", error);
   }
+  try {
+    const { data, error } = await admin.auth.admin.getUserById(recipientId);
+    if (error) throw error;
+    const email = data?.user?.email;
+    const result = email ? await sendPortalEmail({ request: emailRequest, to: email, subject: title, heading: title, body, ctaLabel: "Open Service Requests", ctaPath: "/staff/service-requests" }) : null;
+    if (!result?.sent) failures.push("email was not sent");
+  } catch (error) {
+    failures.push("email could not be sent");
+    console.error("Service request email failed", error);
+  }
+  return failures.length ? `The decision was saved, but ${failures.join(" and ")}. Check the request in the portal.` : null;
 }
 
 export async function PATCH(request, { params }) {
@@ -71,7 +82,7 @@ export async function PATCH(request, { params }) {
       values.admin_note = note;
       values.reviewed_by = access.user.id;
       values.reviewed_at = now;
-      event = [existing.created_by, "service_request_declined", "action", `Service request denied: ${existing.title}`, note || "Your request has been denied."];
+      event = [existing.created_by, "service_request_declined", "action_required", `Service request denied: ${existing.title}`, note || "Your request has been denied."];
     }
     if (action === "close") {
       values.status = "closed";
@@ -93,8 +104,8 @@ export async function PATCH(request, { params }) {
       afterData: compactAuditRecord(data, ["status", "decision_status", "admin_note", "reviewed_by", "reviewed_at", "locked"]),
       reason: note,
     });
-    if (event) await notifyUser(access.admin, data, ...event, request);
-    return Response.json({ request: data });
+    const notificationWarning = event ? await notifyUser(access.admin, data, ...event, request) : null;
+    return Response.json({ request: data, ...(notificationWarning ? { notificationWarning } : {}) });
   } catch (error) {
     return serverError(error);
   }

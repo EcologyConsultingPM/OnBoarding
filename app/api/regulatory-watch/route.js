@@ -24,11 +24,18 @@ async function staffRecipients(admin) {
   return (data?.users || []).map((user) => user.id);
 }
 
+function portalEventSeverity(severity) {
+  if (severity === "critical") return "critical";
+  if (severity === "action") return "action_required";
+  if (severity === "review") return "review";
+  return "information";
+}
+
 async function createAdminEvent(admin, userId, update) {
   const { error } = await admin.from("portal_events").insert({
     recipient_id: userId,
     event_type: "regulatory_update",
-    severity: update.severity === "critical" ? "action" : "review",
+    severity: portalEventSeverity(update.severity),
     title: `Regulatory review required: ${update.title}`,
     body: update.summary,
     href: "/?portal=admin&area=whsmonitor&tab=regulatory-watch",
@@ -180,7 +187,7 @@ export async function PATCH(request) {
         const { error: eventError } = await access.admin.from("portal_events").insert(recipientIds.map((recipientId) => ({
           recipient_id: recipientId,
           event_type: "regulatory_update_assessed",
-          severity: data.severity === "critical" || data.severity === "action" ? "action" : "information",
+          severity: portalEventSeverity(data.severity),
           title: `Practice update: ${data.title}`,
           body: data.review_note || data.summary,
           href: "/staff/governance",

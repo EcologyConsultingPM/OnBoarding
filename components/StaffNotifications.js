@@ -99,9 +99,9 @@ export default function StaffNotifications() {
             </div>
           </section>
 
-          <a className="sn-open-remote" href="/?portal=staff&workspace=staffprojects">
+          <a className="sn-open-remote" href="/staff/project-tracker">
             <span>
-              <ClipboardList size={16} /> Open my project work
+              <ClipboardList size={16} /> Open my assigned project work
             </span>
             <ExternalLink size={15} />
           </a>

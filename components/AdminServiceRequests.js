@@ -33,6 +33,7 @@ export default function AdminServiceRequests() {
   const [staff, setStaff] = useState([]);
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState("");
+  const [warning, setWarning] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [actionFor, setActionFor] = useState(null);
@@ -69,9 +70,11 @@ export default function AdminServiceRequests() {
     try {
       setBusy(true);
       setError("");
+      setWarning("");
       const response = await auth("PATCH", `/api/service-requests/${request.id}`, { action, note });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not save the request action.");
+      setWarning(data.notificationWarning || "");
       setActionFor(null);
       setNote("");
       await load();
@@ -97,6 +100,7 @@ export default function AdminServiceRequests() {
 
       {summary ? <div className="sr-summary"><div className="sr-sum"><div className="sr-sum-v" style={{ color: summary.pending ? "#a5772b" : "#2c6a34" }}>{summary.pending}</div><div className="sr-sum-l">Awaiting decision</div></div><div className="sr-sum"><div className="sr-sum-v">{summary.total}</div><div className="sr-sum-l">Total requests</div></div></div> : null}
       {error ? <p className="sr-error" role="alert"><AlertTriangle size={15} /> {error}</p> : null}
+      {warning ? <p role="status" style={{ color: "#A87C4F" }}><AlertTriangle size={15} /> {warning}</p> : null}
 
       <div className="sr-controls">
         <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by status">

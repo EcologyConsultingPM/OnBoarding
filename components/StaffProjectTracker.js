@@ -21,6 +21,8 @@ import WorkspaceNav from "./WorkspaceNav";
 import { staffProjectCardLabels } from "../lib/staffProjectAssignmentSummary";
 import { staffAllocationMatchesCategory as allocationMatchesCategory, staffBudgetEntryPeriodError as budgetEntryPeriodError, budgetPeriodLabel, budgetSourceMatchesDate, hasBudgetPeriod, staffMissingBudgetMessage as missingBudgetMessage, selectStaffBudgetForDate as selectBudgetForDate } from "../lib/projectBudgetPeriods";
 import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories";
+import { trackerCustomColumns, requiredTrackerCustomFieldErrors } from "../lib/projectTrackerCustomFields";
+import CustomField from "./StaffTrackerCustomField";
 
 const STATUS = {
   not_commenced: { label: "Not yet commenced", tone: "not-commenced" },
@@ -179,7 +181,15 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
   const [ownActivitiesForSummary, setOwnActivitiesForSummary] = useState(null);
   const [trackerSummaryAvailable, setTrackerSummaryAvailable] = useState(false);
   const [form, setForm] = useState(() => blankForm(null));
-  const [board, setBoard] = useState(null);
+  const [boardState, setBoard] = useState(null);
+  const [boardErrorState, setBoardError] = useState(null);
+  const boardRequestRef = useRef(0);
+  const boardScopeRef = useRef(null);
+  // Hide the previous scope during render, before the next loading effect runs.
+  boardScopeRef.current = { projectId: form.projectId, actorId: sessionUserId };
+  const board = boardState?.projectId === form.projectId && boardState?.actorId === sessionUserId ? boardState.data : null;
+  const boardError = boardErrorState?.projectId === form.projectId && boardErrorState?.actorId === sessionUserId ? boardErrorState.message : "";
+  const [customFieldErrors, setCustomFieldErrors] = useState({});
   const [activeTab, setActiveTab] = useState(() => TABS.some((tab) => tab.id === initialTab) ? initialTab : readTrackerLocation().activeTab);
   const [activityDrafts, setActivityDrafts] = useState({});
   const [ready, setReady] = useState(false);
@@ -262,19 +272,28 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
   const staffName = session?.user?.user_metadata?.full_name || session?.user?.email || "Signed-in staff member";
 
   const loadBoard = useCallback(async (projectId) => {
-    if (!accessTokenRef.current || !projectId) {
-      setBoard(null);
+    const actorId = sessionUserId;
+    if (boardScopeRef.current?.projectId !== projectId || boardScopeRef.current?.actorId !== actorId) return;
+    const generation = ++boardRequestRef.current;
+    const isCurrent = () => generation === boardRequestRef.current && boardScopeRef.current?.projectId === projectId && boardScopeRef.current?.actorId === actorId;
+    setBoard(null);
+    setBoardError(null);
+    if (!accessTokenRef.current || !projectId || !actorId) {
+      setBoardLoading(false);
       return;
     }
     setBoardLoading(true);
     try {
-      const response = await fetch(`/api/project-tracker-entries?projectId=${projectId}`, { headers: headers(), cache: "no-store" });
+      const response = await fetch(`/api/project-tracker-entries?projectId=${encodeURIComponent(projectId)}`, { headers: headers(), cache: "no-store" });
       const body = await response.json().catch(() => ({}));
-      setBoard(response.ok ? body.board || null : null);
-    } catch {
-      setBoard(null);
+      if (!isCurrent()) return;
+      if (!response.ok || !body.board || body.board.available === false) throw new Error(body.error || "The selected project's board is unavailable. Try again.");
+      setBoard({ projectId, actorId, data: body.board });
+    } catch (boardReadError) {
+      if (!isCurrent()) return;
+      setBoardError({ projectId, actorId, message: boardReadError.message || "The selected project's board could not load. Try again." });
     } finally {
-      setBoardLoading(false);
+      if (isCurrent()) setBoardLoading(false);
     }
   }, [headers, sessionUserId]);
 
@@ -327,7 +346,11 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
   }, [headers, initialProjectId, sessionUserId]);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { loadBoard(form.projectId); }, [loadBoard, form.projectId]);
+  useEffect(() => {
+    loadBoard(form.projectId);
+    return () => { boardRequestRef.current += 1; };
+  }, [loadBoard, form.projectId]);
+  useEffect(() => { setCustomFieldErrors({}); }, [form.projectId]);
   useEffect(() => {
     if (!form.projectId && historyProjects.length && !initialProjectId) setForm(blankForm(historyProjects[0]));
     if (detailProject?.historyOnly && !editingEntry && activeTab !== "history") setActiveTab("history");
@@ -340,6 +363,9 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
 
   const setProject = (projectId) => {
     const project = projects.find((item) => item.id === projectId) || historyProjects.find((item) => item.id === projectId);
+    boardRequestRef.current += 1;
+    setBoard(null);
+    setBoardError(null);
     setForm(blankForm(project));
     setEditingEntry(null);
     setActiveTab(project?.historyOnly ? "history" : "overview");
@@ -388,6 +414,13 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
     }
     if (!form.workDate || !form.category || !form.information.trim() || !form.hours || !form.status) {
       setError("Complete work date, category, activity information, hours and status.");
+      return;
+    }
+    const fieldErrors = editingUnassigned ? {} : requiredTrackerCustomFieldErrors(trackerCustomColumns(entryProject.template), form.customData);
+    setCustomFieldErrors(fieldErrors);
+    if (Object.keys(fieldErrors).length) {
+      setError("Complete the required custom fields shown below.");
+      document.getElementById(`st-custom-${Object.keys(fieldErrors)[0]}`)?.focus();
       return;
     }
     setSaving(true);
@@ -520,6 +553,7 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
       {explicitProjectUnavailable ? <div className="st-notice" role="status"><AlertCircle size={17} /><span>The selected project's controlled tracker is unavailable to you. It may not be enabled or your assignment may have changed. No other project has been opened automatically. Choose another assigned project or <a href="/staff/projects">return to the project overview</a>.</span></div> : null}
       {error ? <div className="st-error" role="alert"><AlertCircle size={16} /> {error}</div> : null}
       {message ? <div className="st-success" role="status"><CheckCircle2 size={16} /> {message}</div> : null}
+      {selected && boardError ? <div className="st-error" role="alert"><AlertCircle size={16} /><span>{boardError}</span><button type="button" className="st-edit-entry" onClick={() => loadBoard(form.projectId)}>Retry project board</button></div> : null}
 
       {!projects.length && !entryProjects.length && !historyProjects.length ? (
         <div className="st-empty"><ClipboardList size={22} /><strong>No Project Tracker is available yet</strong><span>When an active project has a staff-visible tracker and controlled allocation, it will appear here.</span></div>
@@ -627,7 +661,7 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
                       <label>Work status<select value={form.status} className={`st-status-select ${STATUS[form.status]?.tone || ""}`} onChange={(event) => setField("status", event.target.value)}>{Object.entries(STATUS).map(([value, status]) => <option key={value} value={value}>{status.label}</option>)}</select></label>
                       <label className="st-wide">Activity information<textarea rows={3} value={form.information} onChange={(event) => setField("information", event.target.value)} placeholder="Describe the work completed or planned, including the relevant output, location, file or client matter." /></label>
                       <label className="st-wide">Notable issues<textarea rows={2} value={form.notableIssues} onChange={(event) => setField("notableIssues", event.target.value)} placeholder="Record constraints, risks, blocked work or decisions needed; leave blank if there are none." /></label>
-                      {(entryProject?.template?.customColumns || []).map((column) => <CustomField key={column.key} column={column} value={form.customData?.[column.key] || ""} setValue={(value) => setField("customData", { ...form.customData, [column.key]: value })} />)}
+                      {trackerCustomColumns(entryProject?.template).map((column) => <CustomField key={column.key} column={column} value={form.customData?.[column.key] ?? ""} error={customFieldErrors[column.key]} setValue={(value) => { setForm((current) => ({ ...current, customData: { ...current.customData, [column.key]: value } })); setCustomFieldErrors((current) => ({ ...current, [column.key]: "" })); }} />)}
                     </div>
                     <div className="st-entry-actions"><span className={`st-status-preview ${STATUS[form.status]?.tone || ""}`}>{form.status === "completed" ? <CheckCircle2 size={15} /> : form.status === "active" ? <PlayCircle size={15} /> : form.status === "paused_other" ? <PauseCircle size={15} /> : <Clock3 size={15} />} {STATUS[form.status]?.label}</span><div>{editingEntry ? <button type="button" className="st-cancel-edit" onClick={cancelEdit} disabled={saving}>Cancel</button> : null}<button type="button" onClick={submit} disabled={saving}>{saving ? <><Loader2 size={15} className="spin" /> Saving…</> : editingEntry ? <><Pencil size={15} /> Save correction</> : <><Plus size={15} /> Save timesheet entry</>}</button></div></div>
                   </section>
@@ -645,7 +679,9 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
                   <section className="st-section-card st-history st-project-history">
                     <div className="st-section-head"><div><span className="st-kicker"><FileClock size={13} /> Read-only project record</span><h3>Project timesheet history</h3><p>Timesheets entered by everyone assigned to this project. This view is for delivery coordination only: entries cannot be edited here, and commercial rates, costs and profitability remain administrator-only.</p></div>{boardLoading ? <Loader2 size={16} className="spin" /> : null}</div>
                     {board?.totals?.unassignedCount ? <p>No budget assignment: {board.totals.unassignedCount} entries · {Number(board.totals.unassignedHours || 0).toFixed(2)} h. Included in overall hours, not individual allocation balances.</p> : null}
+                    {boardLoading || boardError ? <p role="status">{boardLoading ? "Loading the selected project's timesheet history…" : "Project timesheet history is unavailable. Retry the project board above."}</p> : <>
                     {projectTimesheetHistory.length ? <div className="st-table-wrap"><table><thead><tr><th>Date</th><th>Staff member</th><th>Allocation</th><th>Activity</th><th>Hours</th><th>Status</th><th>Notable issues</th></tr></thead><tbody>{projectTimesheetHistory.slice(0, teamHistoryLimit).map((entry) => <tr key={entry.id}><td>{formatDate(entry.workDate)}</td><td><strong>{entry.staffName || "Team member"}</strong>{entry.isMine ? <small>Your entry</small> : null}</td><td>{entry.allocation || "—"}</td><td><strong>{entry.category || "—"}</strong><small>{entry.activityTitle || entry.information || ""}</small></td><td>{entry.hours ?? "—"} h</td><td><StatusPill status={entry.status} /></td><td>{entry.notableIssues || "—"}</td></tr>)}</tbody></table></div> : <div className="st-empty small"><FileClock size={18} /><span>No team timesheet entries have been recorded for this project yet.</span></div>}
+                    </>}
                     {projectTimesheetHistory.length > teamHistoryLimit ? <button type="button" className="st-edit-entry" onClick={() => setTeamHistoryLimit((limit) => limit + 250)}>Show more project entries ({projectTimesheetHistory.length - teamHistoryLimit} remaining)</button> : null}
                   </section>
                 ) : null}
@@ -653,11 +689,13 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
                 {activeTab === "activities" ? (
                   <section className="st-section-card st-work-activities">
                     <div className="st-section-head"><div><span className="st-kicker"><ListChecks size={13} /> Project delivery plan</span><h3>Work activities</h3><p>View all project activities and team assignments. You can update only work allocated to you; saved changes refresh project completion, the administrator’s Gantt chart and the linked schedule.</p></div></div>
+                    {boardLoading || boardError ? <p role="status">{boardLoading ? "Loading project activities…" : "Project activities are unavailable. Retry the project board above."}</p> : <>
                     {visibleProjectActivities.length ? <div className="st-work-list">{visibleProjectActivities.map((activity) => {
                       const draft = draftFor(activity);
                       const status = STATUS[draft.status] || STATUS.not_commenced;
                       return <article key={activity.id} className={`st-work-item ${status.tone}`}><header><div><h4>{activity.title}</h4>{activity.taskCategory ? <small>{activity.taskCategory}</small> : null}</div><StatusPill status={draft.status} /></header>{activity.detail ? <p>{activity.detail}</p> : null}<div className="st-work-meta"><span>Assigned to {activity.staffName || "Unassigned"}</span><span>{activity.budgetHours != null ? `${activity.budgetHours} planned hours` : "TBC hours"}</span><span>{activity.dueDate ? `Due ${formatDate(activity.dueDate)}` : "No due date"}</span></div>{activity.isMine ? <div className="st-work-controls"><label>Status<select value={draft.status} disabled={activity.locked || activitySavingId === activity.id} className={`st-status-select ${status.tone}`} onChange={(event) => setActivityDraft(activity, "status", event.target.value)}>{Object.entries(STATUS).map(([value, item]) => <option key={value} value={value}>{item.label}</option>)}</select></label><label>Completion<input type="number" min="0" max="100" step="5" value={draft.status === "completed" ? 100 : draft.progressPercent} disabled={activity.locked || draft.status === "completed" || activitySavingId === activity.id} onChange={(event) => setActivityDraft(activity, "progressPercent", event.target.value)} /><small>% complete</small></label>{draft.status === "paused_other" ? <label className="st-work-note">Pause reason<input value={draft.note} disabled={activity.locked || activitySavingId === activity.id} onChange={(event) => setActivityDraft(activity, "note", event.target.value)} placeholder="Reason required" /></label> : null}<button type="button" disabled={activity.locked || activitySavingId === activity.id} onClick={() => saveActivityStatus(activity)}>{activitySavingId === activity.id ? <><Loader2 size={14} className="spin" /> Saving…</> : <><CheckCircle2 size={14} /> Save status</>}</button></div> : <p className="st-team-activity-note">Assigned to another project team member. View-only in the Staff Portal.</p>}{activity.locked && activity.isMine ? <small className="st-locked-note">This activity is locked for project-lead review.</small> : null}</article>;
                     })}</div> : <div className="st-empty small"><ListChecks size={18} /><span>No work activities are visible for this project yet.</span></div>}
+                    </>}
                   </section>
                 ) : null}
               </>
@@ -672,9 +710,4 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
 function StatusPill({ status }) {
   const item = STATUS[status] || STATUS.not_commenced;
   return <span className={`st-status st-work-status ${item.tone}`}>{status === "completed" ? <CheckCircle2 size={13} /> : status === "active" ? <PlayCircle size={13} /> : status === "paused_other" ? <PauseCircle size={13} /> : <Clock3 size={13} />}{item.label}</span>;
-}
-
-function CustomField({ column, value, setValue }) {
-  const props = { value, onChange: (event) => setValue(event.target.value), required: column.required === true };
-  return <label className="st-custom-field">{column.label}{column.type === "textarea" ? <textarea rows={2} {...props} /> : column.type === "select" ? <select {...props}><option value="">Choose…</option>{(column.options || []).map((option) => <option key={option} value={option}>{option}</option>)}</select> : <input type={column.type === "number" ? "number" : column.type === "date" ? "date" : "text"} {...props} />}</label>;
 }

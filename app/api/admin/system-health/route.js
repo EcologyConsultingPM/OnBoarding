@@ -1,4 +1,5 @@
 import { requireSession } from "../../../../lib/serverAuth";
+import { requirePortalResource } from "../../../../lib/portalVisibility";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -6,13 +7,23 @@ export const dynamic = "force-dynamic";
 function coverageStatus(run, now = Date.now()) {
   const coverage = run?.coverage && typeof run.coverage === "object" ? run.coverage : {};
   const completed = Date.parse(run?.finished_at || "");
-  const fresh = Number.isFinite(completed) && completed <= now && now - completed <= 30 * 60 * 60 * 1000;
+  const started = Date.parse(run?.started_at || "");
+  // There is no upload/retained-until field in the reported metadata. Starting
+  // retention at the earlier run timestamp avoids extending it past upload.
+  const retainedFrom = Number.isFinite(started) ? Math.min(started, completed) : completed;
+  const retentionDays = run?.retention_days == null ? 1 : Number(run.retention_days);
+  const validRetention = Number.isInteger(retentionDays) && retentionDays >= 1 && retentionDays <= 30;
+  const expiry = validRetention ? retainedFrom + retentionDays * 24 * 60 * 60 * 1000 : NaN;
+  const expired = run?.status === "succeeded" && Number.isFinite(expiry) && now >= expiry;
+  const fresh = Number.isFinite(completed) && completed <= now && now - completed <= 30 * 60 * 60 * 1000 && validRetention && now < expiry;
   const succeeded = run?.status === "succeeded";
   return {
     database: succeeded && fresh && coverage.database_roles === true && coverage.database_schema === true && coverage.database_data === true,
     storage: succeeded && fresh && coverage.storage_objects === true,
     fresh,
-    stale: succeeded && !fresh,
+    stale: (succeeded && !fresh) || (run?.status === "running" && Number.isFinite(started) && now - started > 30 * 60 * 60 * 1000),
+    expired,
+    expires_at: Number.isFinite(expiry) ? new Date(expiry).toISOString() : null,
   };
 }
 const reply = (body, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
@@ -22,6 +33,8 @@ export async function GET(request) {
   if (access.error) return access.error;
   if (!access.isAdmin) return reply({ error: "Administrator access is required.", code: "HEALTH_FORBIDDEN" }, 403);
   try {
+    const denied = await requirePortalResource(access, "admin.portal_management");
+    if (denied) return denied;
     const [backupsResult, healthResult] = await Promise.all([
       // Production backup_runs is keyed by run_id; no id column is required.
       access.admin.from("backup_runs").select("run_id, status, workflow_name, started_at, finished_at, archive_bytes, coverage, retention_days, error_summary").order("started_at", { ascending: false }).limit(12),

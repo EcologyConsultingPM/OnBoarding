@@ -14,6 +14,7 @@ import {
 import { useAuth } from "../lib/AuthProvider";
 import { getRequestStaffName } from "../lib/serviceRequestOverview.mjs";
 import { SERVICE_REQUEST_TYPES as TYPES } from "../lib/serviceRequestTypes";
+import { validateServiceRequestDetails } from "../lib/serviceRequestValidation.mjs";
 import BlankWhsFormPrint from "./BlankWhsFormPrint";
 import PsychosocialSupportCard from "./PsychosocialSupportCard";
 import ServiceRequestOverview from "./ServiceRequestOverview";
@@ -143,7 +144,7 @@ export default function StaffServiceRequests({ embedded = false }) {
 
   const submit = async () => {
     const missing = requiredFields.find(
-      (field) => !String(details[field.id] || "").trim(),
+      (field) => !String(details[field.id] ?? "").trim(),
     );
     if (title.trim().length < 2 || missing) {
       setError(
@@ -153,6 +154,8 @@ export default function StaffServiceRequests({ embedded = false }) {
       );
       return;
     }
+    const validationError = validateServiceRequestDetails(type, details);
+    if (validationError) { setError(validationError); return; }
     setSaving(true);
     setError("");
     const requestKey = submissionKey || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
@@ -166,7 +169,7 @@ export default function StaffServiceRequests({ embedded = false }) {
           title: `${typeMeta.label}: ${title.trim()}`,
           details: Object.fromEntries(
             Object.entries(details).filter(([, value]) =>
-              String(value || "").trim(),
+              String(value ?? "").trim(),
             ),
           ),
           submissionKey: requestKey,
@@ -180,6 +183,7 @@ export default function StaffServiceRequests({ embedded = false }) {
       setSubmissionKey("");
       if (draftKey) window.localStorage.removeItem(draftKey);
       setMessage("Request submitted for administrator review.");
+      if (body.notificationWarning) setError(body.notificationWarning);
       window.setTimeout(() => setMessage(""), 3200);
       await load();
     } catch (submitError) {

@@ -1,51 +1,45 @@
-# Deliverable-driven ecological QA — next-phase specification
+# Deliverable-driven ecological QA
 
-Aaron chose to finish the current seven-step setup, embedded Project Tracker QA and portfolio readability update on 10 December 2026. This specification records the next phase. The deliverable-driven model described below is not implemented by the current release.
+The authorised next phase is implemented in the development source. Project deliverables generate a versioned QA plan with shared controls, per-output checks and reasoned scope decisions. The additional SQL migration is prepared and tested locally, but is not applied. Draft PR50 remains separate from production.
 
-The complete supplied checklist is retained unchanged in `EC_QA_Deliverable_Model_Next_Phase_Source.txt`. It contains the detailed activity wording, proposed fields, dropdowns and supporting forms. Quoted statutory and technical claims in that source need checking against current official requirements before a live library is approved.
+The complete supplied checklist remains byte-identical in `EC_QA_Deliverable_Model_Next_Phase_Source.txt`. The component library contains 22 services, 14 trigger topics and 831 exact-source criteria. It extends the saved QA workspace without deleting or filtering the existing 251 Stage 00–10 controls.
 
-## Project deliverables generate the QA plan
+## Setup and plan authorisation
 
-Use the existing project deliverables to build the baseline QA plan during setup. A project may have several deliverables, including multiple instances of the same type. QA setup remains after Schedule. The Project Manager and Overseeing Senior Ecologist confirm the project scope and additional triggers, then review and authorise the generated plan before it becomes the live checklist.
+QA setup stays at step 6 after Schedule. Review & activate is step 7. The same saved workspace appears under Internal QA after Work activities in the selected Project Tracker.
 
-The model has three layers: shared core project controls, deliverable-specific checks, and conditional technical or regulatory checks. A report selection must not automatically decide that an unselected regulatory requirement is irrelevant.
+An administrator or named Project Manager maps each current saved deliverable exactly once. Multiple instances of the same report type remain separate outputs. Generation snapshots their IDs, types, titles and due dates. A changed source blocks further acceptance until a revised plan is generated and authorised.
 
-## Deliverables and service coverage
+The named Project Manager submits the plan. The independently named Overseeing Senior Ecologist personally authorises its exact version using an accepted, current `qa-plan` delegation. Pending scope decisions block submission. Component and output acceptance requires the plan's authorisation to remain current.
 
-The library should cover BDAR, FFA, REF, Stage 1 BOSTA assessment and memorandum of advice, ecological constraints/preliminary assessment, pre-clearing survey and report, clearing supervision, post-clearing inspection/compliance report, general and targeted surveys, biodiversity/vegetation management plans, BBAMP and technical/advisory memoranda.
+## Services and independent technical paths
 
-Additional selectable services include ecological due diligence/property assessment, vegetation/habitat mapping, targeted threatened flora surveys, targeted threatened fauna surveys, aquatic/riparian assessment, ecological monitoring, fauna handling/relocation/unexpected fauna, restoration/revegetation advice, bushfire/vegetation-clearing/asset-protection advice, and specialist/peer review. Test of Significance and BAM-C verification also need explicit supported selection or trigger pathways.
+The library retains all 22 service headings from the supplied master, including BDAR, FFA, REF, Stage 1 BOSTA, ecological constraints, clearing services, surveys, management plans, BBAMP, memoranda and specialist advice. Existing project codes are not silently assumed to be equivalent to a different service.
 
-Retain the term BOSTA. Confirm the intended expansion and Stage 1 service scope before approving its template; do not invent an acronym expansion.
+BOSTA retains its name. Each Stage 1 BOSTA output requires its actual scope confirmation; the application does not invent an acronym expansion or wider technical service.
 
-## Shared controls and separate output acceptance
+BAM-C verification at source lines 677–716 remains required for BDAR. For other outputs, an applicable or pending `bam` scope decision retains that existing family. A reasoned not-triggered decision omits it only outside BDAR. The Senior Ecologist reviews the recorded scope, including any source wording referring to a BDAR, before authorisation. No 23rd service is invented.
 
-Generate establishment, scope, personnel, document control and close-out once per project. Share desktop research, field planning and data validation only where their scope and evidence genuinely support the linked deliverables. A QA component may link to several deliverable instances without duplicating its completion record.
+Test of Significance criteria use the explicit `test_of_significance` trigger across services. GIS, technical data, specialist outputs and revisions use `gis`, `technical_data`, `subcontractors` and `revised_outputs` respectively.
 
-Retain separate technical review and final issue approval for each deliverable. Shared project approval must not imply that an individual BDAR, FFA, REF or clearing report has been checked or approved. Fieldwork plans remain specific to survey scope, controlled version, person and activity.
+## Shared controls and separate acceptance
 
-Independent project controls include GIS/spatial deliverables, technical data/calculations, specialist/subcontractor outputs and client amendments/revised deliverables. Revised outputs retain the superseded version and require assessment of impacted checks, fresh review and required approval.
+Shared A controls and independent D controls link the relevant outputs once. B checks remain specific to each output instance. Each output requires its own named preparer, independent reviewer and different delegated approver. Linked components need current exact-version approval before output acceptance.
 
-## Scope-specific triggers
+The model records assignments, due dates, controlled evidence versions, review findings, amendment resolution and independent verification. Approval authority must be accepted, effective, unexpired, unrevoked and in the exact component/output scope. All signatories must remain active project members. Historical decisions stay in the record when current authority changes.
 
-Confirm BAM applicability, SAII, scientific licence, animal handling/ethics, accredited assessor involvement, GIS, subcontractors, clearing, aquatic work and targeted threatened-species surveys. Trigger decisions require an explicit pending, applicable or reasoned not-triggered finding, with the authorised decision-maker and date retained.
+Material evidence, output, scope and governance changes retain prior records, reopen gates and invalidate field-plan readiness. The current implementation conservatively reopens all affected project gates from G0 rather than guessing a narrower impact. Generated-plan authorisation, G0 commencement, field release and final issue remain separate decisions.
 
-The mandatory establishment assessment still considers regulatory, accreditation and licensing requirements. Filtering cannot silently waive legal, licence, animal ethics, accreditation or approval obligations. A generic report-type choice cannot automatically authorise N/A. Current named reviewers, delegated approvers and evidence remain required where applicable.
+## Scope decisions and regulatory consideration
 
-## Master component and project record fields
+The 14 topics are BAM, SAII, scientific licence, animal ethics, accredited assessor, GIS, subcontractors, clearing, aquatic work, targeted surveys, fieldwork, technical data, revised outputs and Test of Significance. Each topic is pending, applicable or reasoned not triggered. Conditional multi-topic checks are omitted only when all their topics are explicitly not triggered.
 
-Each master component needs a stable ID, name, category, applicable deliverable types, trigger conditions, required/conditional classification, acceptance criteria, evidence requirements, suggested responsible/reviewer roles, approval authority, hold-point status, dependencies and component revision.
+Required establishment and regulatory screening stays required. A negative trigger does not waive legal, licence, accreditation or animal-ethics obligations. BDAR and other intrinsically scoped services reject contradictory negative decisions. Actual methods, locations, people, licence conditions and approvals remain project-specific evidence.
 
-Each project instance links the component revision to its project and deliverable instances. Retain applicability and N/A findings, actual responsible/reviewer/approver identities, assignment and due dates, completion/submission/review/amendment/resubmission/approval timestamps, priority, current workflow state, exact evidence versions, comments and audit history.
+## Dashboard, export and activation
 
-Suggested dropdowns in the supplied source are requirements to assess, not currently supported workflow actions. New outcomes such as conditional approval, deferral or escalation need defined server transitions, authority, evidence and gate consequences before being exposed. Do not add an unrestricted status selector.
+The workspace provides generation, submission, personal authorisation, allocation, evidence, independent review/approval and comment close-out. Current records, versions and superseded history remain available. The landscape A4 PDF is a protected current-dashboard snapshot, including draft and blocked states, not an approval action. Staff exports use the staff projection and exclude private personnel readiness declarations and restricted evidence.
 
-## Controlled implementation in the existing app
+`sql/2026-12-10-deliverable-qa.sql` extends the service-only compare-and-swap transaction, locked source and membership checks, append-only audit, atomic notifications, lifecycle gates and overdue reminders. The four earlier QA migrations must not be reapplied. Matching migration installation and application release require separate activation. No live test sign-offs, timesheets or project records were created, and no production merge or promotion was made.
 
-Extend the existing GitHub/Vercel/Supabase application rather than introduce disconnected forms or a second portal. The current 251-control Stage 00–10 catalogue, saved versions, independent signing, controlled plans, private notifications and audit records are the starting point. Decide how versioned deliverable instances and their components coexist with that catalogue before changing live state.
-
-Changes to deliverables or triggers must produce a reviewed plan revision. They must retain prior evidence, decisions and links, identify affected acceptance and reopen the relevant hold points. Template updates must not silently rewrite an already reviewed project plan. Authorisation of the generated plan is separate from G0 commencement and later fieldwork/final issue decisions.
-
-The 26 proposed supporting forms should become views or exports over the common records where useful, not 26 disconnected mandatory navigation steps. Evidence remains traceable to the exact document or dataset checked. Approval history must show who checked which version, the findings, amendments and verified close-out.
-
-No next-phase migration, generated checklist, trigger automation, supporting form or deliverable-specific approval is included in the current update. Implementation and technical validation of this model are deferred.
+Backup repair remains deferred at Aaron's request. Training, WHS, forms, planning, the external timesheet link and newer governance work are preserved. Proposed supporting forms and extra statuses from the supplied master are not exposed as disconnected forms or unrestricted status editors.

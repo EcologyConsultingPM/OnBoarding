@@ -248,7 +248,8 @@ export default function StaffTimesheetsWorkspace() {
         entry.activity_category || entry.category || entry.task_category || "",
       "Activity information": entry.information || entry.title || "",
       Status: STATUS[entry.status]?.label || entry.status || "",
-      Hours: entry.hours ?? entry.budget_hours ?? "",
+      "Recorded hours": entry.entry_type === "tracker_entry" ? entry.hours ?? "" : "",
+      "Planned activity hours": entry.entry_type === "activity_status" ? entry.budget_hours ?? "" : "",
       "Notable issues": entry.notable_issues || entry.note || "",
       "Record type":
         entry.entry_type === "tracker_entry"
@@ -271,7 +272,8 @@ export default function StaffTimesheetsWorkspace() {
       { wch: 24 },
       { wch: 52 },
       { wch: 18 },
-      { wch: 10 },
+      { wch: 18 },
+      { wch: 24 },
       { wch: 42 },
       { wch: 24 },
       { wch: 24 },

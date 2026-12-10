@@ -18,6 +18,7 @@ function load(file, extra = '') {
     if (spec.endsWith('AuthProvider')) return { useAuth: () => auth };
     if (spec.endsWith('.module.css')) return { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) };
     if (spec.endsWith('ProjectQADashboard')) return dashboard;
+    if (spec.endsWith('DeliverableQAWorkspace')) return load('components/DeliverableQAWorkspace.js');
     return old(spec);
   };
   const code = babel.transformSync(fs.readFileSync(m.filename, 'utf8') + extra, { presets: [['next/babel', { 'preset-env': { modules: 'commonjs' } }]], filename: m.filename, babelrc: false, configFile: false }).code;

@@ -7,9 +7,9 @@ const text = (value, maximum = 3000) => { const clean = String(value || "").trim
 const EVENT_SEVERITIES = new Set(["information", "review", "approval", "action_required", "critical"]);
 
 async function event(admin, recipientId, assignment, title, body, severity = "information") {
-  if (!recipientId) return;
+  if (!recipientId) return { notificationSent: false, notificationWarning: "No notification recipient was available." };
   try {
-    await admin.from("portal_events").insert({
+    const { error } = await admin.from("portal_events").insert({
       recipient_id: recipientId,
       event_type: "learning_assignment_status",
       severity: EVENT_SEVERITIES.has(severity) ? severity : "information",
@@ -19,8 +19,11 @@ async function event(admin, recipientId, assignment, title, body, severity = "in
       source_table: "learning_assignments",
       source_id: assignment.id,
     });
+    if (error) throw error;
+    return { notificationSent: true, notificationWarning: null };
   } catch (error) {
     console.warn("Learning assignment event failed", error.message);
+    return { notificationSent: false, notificationWarning: "The learning workflow was saved, but its portal notification could not be recorded." };
   }
 }
 
@@ -117,8 +120,10 @@ export async function PATCH(request, { params }) {
       afterData: compactAuditRecord(data, ["status", "locked"]),
       reason: text(body.note) || text(body.submissionNote),
     });
-    if (target) await event(access.admin, target, data, title, bodyText, action === "return" ? "action_required" : action === "assess" ? "review" : "information");
-    return Response.json({ assignment: data });
+    const notification = target
+      ? await event(access.admin, target, data, title, bodyText, action === "return" ? "action_required" : action === "assess" ? "review" : "information")
+      : { notificationSent: false, notificationWarning: null };
+    return Response.json({ assignment: data, ...notification });
   } catch (error) {
     return serverError(error);
   }
