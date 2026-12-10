@@ -25,7 +25,10 @@ export default function StaffMyProjects() {
             hours, budget position and full work activity plan.
           </p>
         </div>
-        <WorkspaceNav audience="staff" />
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+          <a className="ec-btn ec-btn--neutral" href="/staff/qa">My QA tasks</a>
+          <WorkspaceNav audience="staff" />
+        </div>
       </header>
 
       <StaffProjectTracker embedded />

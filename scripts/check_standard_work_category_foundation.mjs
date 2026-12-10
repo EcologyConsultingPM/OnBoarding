@@ -111,7 +111,7 @@ function database(seed) {
 async function routes(path, db, names) {
   let source = await read(path);
   source = source.replace(/^import .*?;\s*$/gm, "").replace(/^export\s+/gm, "");
-  const context = { Response, URL, console, STANDARD_WORK_CATEGORIES: categories, requireSession: async () => db.access,
+  const context = { guardQAGate: async () => null, Response, URL, console, STANDARD_WORK_CATEGORIES: categories, requireSession: async () => db.access,
     serverError: (error) => Response.json({ error: error.message }, { status: 500 }),
     // Stub out the unrelated budget generator: tests must never touch budgets.
     generateTrackerFromActivities: async () => ({ skipped: true }) };

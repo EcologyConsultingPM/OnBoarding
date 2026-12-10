@@ -108,6 +108,7 @@ function loadRoutes(db, isAdmin = true) {
   const common = {
     ...chargeRates, ...trackerActuals, ...allTimesheet, ...helpers, ...scheduling, STANDARD_WORK_CATEGORIES, Response, Request, URL, Date, console,
     requireSession: async () => access, serverError: (error) => Response.json({ error: error.message }, { status: 500 }),
+    guardQAGate: async () => null, loadQADeadlineEvents: async () => ({events: [], ready: true}),
     requirePortalResource: async () => null, listDirectoryUsers: async () => db.directory,
     compactAuditRecord: (v) => v, recordAudit: async () => {},
   };

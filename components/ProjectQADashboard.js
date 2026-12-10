@@ -1,0 +1,1207 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardCheck, Clock3, ExternalLink, FileCheck2, FileText, FolderOpen, History, Info, ListChecks, LockKeyhole, MessageSquare, Plus, RefreshCw, Search, Settings2, ShieldCheck, ShieldAlert, Users, X } from "lucide-react";
+import { PROJECT_SOURCES_CHANGED, signalProjectSourceChange } from "../lib/projectSourceSignals";
+import { useAuth } from "../lib/AuthProvider";
+import catalogue from "../lib/qa/catalogue.json";
+import styles from "./ProjectQADashboard.module.css";
+const DEFINITIONS = catalogue.stages.flatMap(stage => stage.sections.flatMap(section => section.tasks.map(task => ({
+  ...task,
+  stageId: stage.id,
+  sectionId: section.id,
+  sectionTitle: section.title
+}))));
+const DEFINITION_MAP = Object.fromEntries(DEFINITIONS.map(task => [task.id, task]));
+const GATE_NAMES = {
+  G0: "Commencement",
+  G1: "Fieldwork release",
+  G2: "Data acceptance",
+  G3: "Assessment acceptance",
+  G4: "Draft report acceptance",
+  GF: "Final issue"
+};
+const GATE_REQUIREMENTS = {
+  G0: "Stage 00 establishment, governance and commercial controls",
+  G1: "Approved plan, current personal acknowledgements and verified readiness",
+  G2: "Complete data handover and accepted specialist outputs",
+  G3: "Accepted GIS and applicable BAM-C assessment checks",
+  G4: "Independent draft review and verified comment close-out",
+  GF: "Prior gates, final evidence reconciliation and certification"
+};
+const EMPTY_STAFF = [];
+const CONTROLLED_TASKS = {
+  "00.07.08": "G0",
+  "02.5.10": "plan",
+  "02.8.AC10": "G1",
+  "10.09": "GF",
+  "10.11": "GF",
+  "10.12": "GF"
+};
+const currentEvidence = record => {
+  const superseded = new Set(list(record?.evidence).map(item => item.supersedesId).filter(Boolean));
+  return list(record?.evidence).filter(item => !superseded.has(item.id));
+};
+const issueStatus = issue => issue.verifiedAt ? "verified" : issue.resolvedAt ? "resolved" : "open";
+const ACCEPTED = ["approved", "closed", "na_approved"];
+const REVIEW = ["submitted", "resubmitted", "review_in_progress"];
+const LABELS = {
+  not_started: "Not started",
+  assigned: "Assigned",
+  in_progress: "In progress",
+  submitted: "Submitted for review",
+  resubmitted: "Resubmitted",
+  review_in_progress: "Review in progress",
+  amendments_required: "Amendments required",
+  awaiting_approval: "Awaiting approval",
+  approved: "Approved",
+  closed: "Closed",
+  na_proposed: "N/A proposed",
+  na_approved: "N/A authorised",
+  ready: "Ready for approval",
+  blocked: "Blocked",
+  pending: "Pending",
+  accepted: "Accepted",
+  acknowledged: "Acknowledged",
+  verified: "Verified",
+  open: "Open",
+  resolved: "Resolved — verification pending",
+  revoked: "Revoked",
+  expired: "Expired",
+  submitted_release: "Submitted"
+};
+const TABS = [["dashboard", "Dashboard", ClipboardCheck], ["stages", "Stage explorer", ListChecks], ["reviews", "Reviews & approvals", FileCheck2], ["fieldwork", "Fieldwork readiness", Users], ["evidence", "Evidence & references", FolderOpen], ["issues", "Issues & changes", ShieldAlert], ["audit", "Audit history", History], ["dates", "QA dates", CalendarDays]];
+const list = value => Array.isArray(value) ? value : value && typeof value === "object" ? Object.values(value) : [];
+const display = value => LABELS[value] || String(value || "Not recorded").replaceAll("_", " ");
+const isAccepted = task => ACCEPTED.includes(task?.status);
+const isApplicableAccepted = task => ["approved", "closed"].includes(task?.status);
+const commentAction = (type, record, comment) => ({
+  type,
+  commentId: comment.id,
+  ...(record.gateId || record.kind === "gate" ? { gateId: record.gateId || record.id, gateVersion: record.version } : record.planId || record.kind === "plan" ? { planId: record.planId || record.id, planVersion: record.version } : { taskId: record.id, taskVersion: record.version }),
+  title: type === "resolve_comment" ? "Resolve review comment" : "Verify comment close-out"
+});
+const releaseLifecycle = workspace => {
+  const gateVersion = workspace?.gates?.GF?.version;
+  const release = workspace?.release || {};
+  const submissions = list(release.submissions);
+  const archives = list(release.archives);
+  return {
+    gateVersion,
+    status: release.status || "not_recorded",
+    currentSubmission: submissions.find(item => item.finalGateVersion === gateVersion) || null,
+    currentArchive: archives.find(item => item.finalGateVersion === gateVersion) || null,
+    canSubmit: release.status === "approved_for_issue" && !submissions.some(item => item.finalGateVersion === gateVersion),
+    canArchive: release.status === "submitted" && submissions.some(item => item.finalGateVersion === gateVersion) && !archives.some(item => item.finalGateVersion === gateVersion),
+    submissions,
+    archives
+  };
+};
+const date = (value, time = false) => {
+  if (!value || Number.isNaN(new Date(value).getTime())) return "Not recorded";
+  return new Intl.DateTimeFormat("en-AU", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    ...(time ? {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZoneName: "short"
+    } : {}),
+    timeZone: "Australia/Sydney"
+  }).format(new Date(value));
+};
+const safeUrl = value => {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+};
+const text = value => typeof value === "string" ? value : value?.message || value?.reason || value?.title || value?.code || "Prerequisite outstanding";
+function tone(status) {
+  return ACCEPTED.includes(status) || ["accepted", "acknowledged", "verified"].includes(status) ? "green" : ["blocked", "amendments_required", "critical", "major", "revoked", "expired"].includes(status) ? "red" : ["awaiting_approval", "na_proposed", "ready", "pending", "resolved"].includes(status) ? "amber" : ["in_progress", "submitted", "resubmitted", "assigned", "review_in_progress"].includes(status) ? "blue" : "";
+}
+function Status({
+  value,
+  label
+}) {
+  const colour = tone(value);
+  const Icon = colour === "green" ? CheckCircle2 : colour === "red" ? ShieldAlert : colour === "amber" ? Clock3 : colour === "blue" ? FileText : Info;
+  return <span className={`${styles.status} ${styles[colour] || ""}`}><Icon size={11} aria-hidden="true" />{label || display(value)}</span>;
+}
+function Empty({
+  title,
+  children,
+  icon: Icon = ClipboardCheck
+}) {
+  return <div className={styles.empty}><Icon size={28} aria-hidden="true" /><h3>{title}</h3><p>{children}</p></div>;
+}
+function Button({
+  children,
+  icon: Icon,
+  primary = false,
+  ...props
+}) {
+  return <button type="button" className={primary ? styles.primary : styles.button} {...props}>{Icon && <Icon size={14} aria-hidden="true" />}{children}</button>;
+}
+function Field({
+  label,
+  value,
+  onChange,
+  type = "text",
+  options,
+  multiline,
+  required = false,
+  ...props
+}) {
+  return <label className={styles.field}><span>{label}{required ? " *" : ""}</span>{options ? <select className={styles.select} value={value ?? ""} onChange={event => onChange(event.target.value)} required={required} {...props}>{options.map(option => <option key={option.value ?? option} value={option.value ?? option}>{option.label ?? option}</option>)}</select> : multiline ? <textarea className={styles.textarea} value={value ?? ""} onChange={event => onChange(event.target.value)} maxLength={5000} required={required} {...props} /> : <input className={styles.input} type={type} value={value ?? ""} onChange={event => onChange(event.target.value)} maxLength={type === "date" || type === "datetime-local" ? undefined : 2000} required={required} {...props} />}</label>;
+}
+function RecordLink({
+  url,
+  children
+}) {
+  const href = safeUrl(url);
+  return href ? <a href={href} target="_blank" rel="noopener noreferrer">{children} <ExternalLink size={11} aria-hidden="true" /></a> : <span>{children}</span>;
+}
+function acceptedSummary(workspace, now) {
+  const tasks = list(workspace?.tasks);
+  const applicable = tasks.filter(task => task.status !== "na_approved");
+  const accepted = applicable.filter(isApplicableAccepted).length;
+  const naApproved = tasks.filter(task => task.status === "na_approved").length;
+  return {
+    total: applicable.length,
+    accepted,
+    naApproved,
+    percentage: applicable.length ? Math.round(accepted / applicable.length * 100) : 0,
+    mandatory: applicable.filter(task => DEFINITION_MAP[task.id]?.applicability === "mandatory" && !isApplicableAccepted(task)).length,
+    overdue: applicable.filter(task => task.dueDate && task.dueDate.slice(0, 10) < now && !isApplicableAccepted(task)).length,
+    reviews: tasks.filter(task => REVIEW.includes(task.status)).length,
+    approvals: tasks.filter(task => ["awaiting_approval", "na_proposed"].includes(task.status)).length,
+    acknowledgements: list(workspace?.plans).reduce((total, plan) => total + list(plan.requirements).filter(req => !list(workspace?.acknowledgements).some(ack => ack.planId === plan.id && ack.planVersion === plan.version && ack.requirementsVersion === (plan.requirementsVersion || 1) && ack.userId === req.userId && ack.activityId === req.activityId)).length, 0),
+    blockers: list(workspace?.issues).filter(issue => ["major", "critical"].includes(issue.severity) && !["verified", "closed"].includes(issue.status)).length
+  };
+}
+export default function ProjectQADashboard({
+  projectId = null,
+  onBack = null,
+  readOnly = false,
+  initialWorkspace = null,
+  initialProject = null,
+  initialStaff = EMPTY_STAFF,
+  staffMode = false
+}) {
+  const auth = useAuth(true);
+  const session = auth.session;
+  const userId = session?.user?.id;
+  const [selectedProjectId, setSelectedProjectId] = useState(projectId);
+  const [data, setData] = useState(() => readOnly ? {
+    workspace: initialWorkspace,
+    project: initialProject,
+    staff: initialStaff,
+    audit: initialWorkspace?.audit || [],
+    capabilities: {}
+  } : null);
+  const [procedureBusy, setProcedureBusy] = useState(false);
+  const [portfolio, setPortfolio] = useState(null);
+  const [offset, setOffset] = useState(0);
+  const [loading, setLoading] = useState(!readOnly);
+  const [error, setError] = useState(null);
+  const [message, setMessage] = useState("");
+  const [tab, setTab] = useState("dashboard");
+  const [stageId, setStageId] = useState(readOnly ? initialWorkspace?.previewStageId || "00" : "00");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [roleFilter, setRoleFilter] = useState(staffMode ? "mine" : "all");
+  const [queue, setQueue] = useState("all");
+  const [detail, setDetail] = useState(null);
+  const [action, setAction] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [calendarView, setCalendarView] = useState("list");
+  const [month, setMonth] = useState(() => readOnly ? "2026-12" : new Date().toISOString().slice(0, 7));
+  const requestId = useRef(0);
+  const operation = useRef(false);
+  const actionFocus = useRef(null);
+  const drawerRef = useRef(null);
+  const closeRef = useRef(null);
+  const today = readOnly ? "2026-12-10" : new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Australia/Sydney",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(new Date());
+  const workspace = data?.workspace;
+  const project = data?.project || initialProject || {};
+  const staff = data?.staff || initialStaff;
+  const capabilities = data?.capabilities || {};
+  const governance = workspace?.governance || {};
+  const name = useCallback(id => staff.find(person => person.id === id || person.user_id === id)?.name || staff.find(person => person.id === id || person.user_id === id)?.display_name || (id ? "Allocated person" : "Unassigned"), [staff]);
+  const canManage = !readOnly && Boolean(userId) && capabilities.canAllocate === true && capabilities.actorId === userId && workspace?.release?.status !== "archived";
+  const isAdmin = !readOnly && Boolean(userId) && capabilities.canConfigure === true && capabilities.actorId === userId && workspace?.release?.status !== "archived";
+  const canDelegate = !readOnly && capabilities.actorId === userId && list(governance.delegatingAuthorityIds).includes(userId) && workspace?.release?.status !== "archived";
+  const personalActions = !readOnly && capabilities.actorId === userId && workspace?.release?.status !== "archived";
+  const endpoint = useCallback(id => `/api/project-qa?${new URLSearchParams({
+    ...(id ? {
+      projectId: id
+    } : {
+      offset: String(offset),
+      limit: "25"
+    }),
+    ...(staffMode ? {
+      audience: "staff"
+    } : {})
+  })}`, [offset, staffMode]);
+  const request = useCallback(async (id, body, signal) => {
+    if (!session?.access_token) throw Object.assign(new Error("Sign in to access your authorised project QA records."), {
+      code: "SIGN_IN_REQUIRED"
+    });
+    const response = await fetch(endpoint(id), {
+      method: body ? "POST" : "GET",
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        ...(body ? {
+          "Content-Type": "application/json"
+        } : {})
+      },
+      ...(body ? {
+        body: JSON.stringify(body)
+      } : {}),
+      cache: "no-store",
+      signal
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw Object.assign(new Error(payload.error || "Project QA could not be loaded. Please try again."), {
+      code: payload.code,
+      status: response.status,
+      details: payload.details
+    });
+    return payload;
+  }, [session?.access_token, endpoint]);
+  const load = useCallback(async () => {
+    if (readOnly || !session?.access_token) return;
+    const id = ++requestId.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const payload = await request(selectedProjectId);
+      if (id !== requestId.current) return;
+      if (selectedProjectId) setData(payload);else {
+        setPortfolio(payload);
+        setData(null);
+      }
+      setConflict(false);
+    } catch (err) {
+      if (id === requestId.current) {
+        setError(err);
+        setData(null);
+        if (!selectedProjectId) setPortfolio(null);
+      }
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
+  }, [readOnly, session?.access_token, selectedProjectId, request]);
+  useEffect(() => {
+    setSelectedProjectId(projectId);
+    setDetail(null);
+    setAction(null);
+  }, [projectId]);
+  useEffect(() => {
+    if (readOnly) {
+      setData({
+        workspace: initialWorkspace,
+        project: initialProject,
+        staff: initialStaff,
+        audit: initialWorkspace?.audit || [],
+        capabilities: {}
+      });
+      return;
+    }
+    setData(null);
+    setPortfolio(null);
+    setDetail(null);
+    setAction(null);
+    setConflict(false);
+    if (session?.access_token) load();else setLoading(auth.loading === true);
+    return () => {
+      requestId.current += 1;
+    };
+  }, [readOnly, selectedProjectId, session?.user?.id, session?.access_token, load, initialWorkspace, initialProject, initialStaff, auth.loading]);
+  const refreshDeferred = useRef(false);
+  useEffect(() => {
+    if (readOnly || !session?.access_token) return;
+    const refresh = event => {
+      let changedId = event?.detail?.projectId;
+      if (event?.type === "storage") {
+        if (event.key !== PROJECT_SOURCES_CHANGED) return;
+        try {
+          changedId = JSON.parse(event.newValue || "{}").projectId;
+        } catch {
+          return;
+        }
+      }
+      if (selectedProjectId && changedId && changedId !== selectedProjectId) return;
+      if (operation.current || action || conflict) {
+        refreshDeferred.current = true;
+        return;
+      }
+      load();
+    };
+    const visible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener(PROJECT_SOURCES_CHANGED, refresh);
+    window.addEventListener("storage", refresh);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener(PROJECT_SOURCES_CHANGED, refresh);
+      window.removeEventListener("storage", refresh);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [readOnly, session?.access_token, selectedProjectId, action, conflict, load]);
+  useEffect(() => {
+    if (refreshDeferred.current && !busy && !action && !conflict) {
+      refreshDeferred.current = false;
+      load();
+    }
+  }, [busy, action, conflict, load]);
+  const openDetail = target => {
+    actionFocus.current = document.activeElement;
+    setAction(null);
+    setDetail(target);
+  };
+  const openAction = target => {
+    actionFocus.current = document.activeElement;
+    setAction(target);
+  };
+  const closeDrawer = useCallback(() => {
+    if (busy) return;
+    setDetail(null);
+    setAction(null);
+    requestAnimationFrame(() => actionFocus.current?.focus?.());
+  }, [busy]);
+  useEffect(() => {
+    if (!detail && !action) return;
+    closeRef.current?.focus();
+    const old = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const keyboard = event => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeDrawer();
+      }
+      if (event.key === "Tab") {
+        const items = [...(drawerRef.current?.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]') || [])].filter(el => el.getClientRects().length);
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", keyboard);
+    return () => {
+      document.body.style.overflow = old;
+      document.removeEventListener("keydown", keyboard);
+    };
+  }, [detail, action, closeDrawer]);
+  const mutate = async payload => {
+    if (readOnly || !session?.access_token || !workspace || operation.current || conflict || !list(capabilities.supportedActions).includes(payload.type)) return false;
+    operation.current = true;
+    setBusy(true);
+    setMessage("");
+    setError(null);
+    const scopeId = requestId.current;
+    try {
+      const next = await request(workspace.projectId || selectedProjectId, {
+        projectId: workspace.projectId || selectedProjectId,
+        expectedVersion: workspace.version,
+        action: payload
+      });
+      if (scopeId !== requestId.current) return false;
+      setData(next);
+      setMessage("Action saved. The workspace and audit record have been updated.");
+      setAction(null);
+      signalProjectSourceChange(`/api/projects/${workspace.projectId || selectedProjectId}`);
+      return true;
+    } catch (err) {
+      if (scopeId === requestId.current) {
+        setError(err);
+        if (err.code === "QA_STALE_VERSION" || err.code === "QA_STATE_CONFLICT") setConflict(true);
+      }
+      return false;
+    } finally {
+      operation.current = false;
+      setBusy(false);
+    }
+  };
+  const downloadProcedure = async () => {
+    if (readOnly || !session?.access_token || procedureBusy) return;
+    setProcedureBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/project-qa/procedure${staffMode ? "?audience=staff" : ""}`, {
+        headers: {
+          Authorization: `Bearer ${session.access_token}`
+        },
+        cache: "no-store"
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || "The draft QA procedure could not be downloaded.");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "EC_Ecological_Project_QA_Procedure_Draft.docx";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMessage("Draft QA procedure downloaded. It remains subject to internal approval.");
+    } catch (err) {
+      setError(err);
+    } finally {
+      setProcedureBusy(false);
+    }
+  };
+  const openedQueryTask = useRef("");
+  const [pendingTask, setPendingTask] = useState(null);
+  useEffect(() => {
+    if (workspace && pendingTask && workspace.tasks?.[pendingTask]) {
+      setDetail({
+        kind: "task",
+        id: pendingTask
+      });
+      setPendingTask(null);
+    }
+  }, [workspace, pendingTask]);
+  useEffect(() => {
+    if (!workspace || readOnly || typeof window === "undefined") return;
+    const taskId = new URLSearchParams(window.location.search).get("taskId");
+    if (taskId && workspace.tasks?.[taskId] && openedQueryTask.current !== `${workspace.projectId}:${taskId}`) {
+      openedQueryTask.current = `${workspace.projectId}:${taskId}`;
+      setStageId(DEFINITION_MAP[taskId]?.stageId || "00");
+      setDetail({
+        kind: "task",
+        id: taskId
+      });
+    }
+  }, [workspace, readOnly]);
+  const tasks = useMemo(() => DEFINITIONS.map(def => ({
+    ...def,
+    ...(workspace?.tasks?.[def.id] || {
+      id: def.id,
+      status: "not_started"
+    }),
+    definition: def
+  })), [workspace]);
+  const localSummary = acceptedSummary(workspace, today);
+  const summary = !readOnly && data?.summary ? (() => {
+    const naValue = data.summary.approvedNATasks ?? data.summary.naApprovedTasks;
+    const applicable = data.summary.applicableTasks ?? data.summary.totalApplicableTasks ?? (data.summary.totalTasks != null && naValue != null ? Math.max(0, data.summary.totalTasks - naValue) : undefined);
+    const explicitAccepted = data.summary.applicableAcceptedTasks ?? data.summary.approvedClosedTasks ?? data.summary.completedApplicableTasks;
+    const hasApplicableMetrics = applicable !== undefined || explicitAccepted !== undefined || naValue !== undefined;
+    const total = applicable ?? (hasApplicableMetrics ? data.summary.totalTasks ?? localSummary.total : localSummary.total);
+    const accepted = explicitAccepted ?? localSummary.accepted;
+    const naApproved = naValue ?? localSummary.naApproved;
+    return {
+      total,
+      accepted,
+      naApproved,
+      percentage: total ? (explicitAccepted !== undefined ? data.summary.completionPercent ?? Math.round(accepted / total * 100) : Math.round(accepted / total * 100)) : 0,
+      mandatory: data.summary.mandatoryOutstanding ?? localSummary.mandatory,
+      overdue: data.summary.overdueTasks ?? localSummary.overdue,
+      reviews: data.summary.pendingReviews ?? localSummary.reviews,
+      approvals: data.summary.pendingApprovals ?? localSummary.approvals,
+      acknowledgements: data.summary.outstandingAcknowledgements ?? localSummary.acknowledgements,
+      blockers: data.summary.blockingIssues ?? localSummary.blockers
+    };
+  })() : localSummary;
+  const mine = task => Boolean(userId) && [task.ownerId, task.reviewerId, task.approverId].includes(userId);
+  const overdue = task => Boolean(task.dueDate) && task.dueDate.slice(0, 10) < today && !isAccepted(task);
+  const filtered = tasks.filter(task => (!search || `${task.id} ${task.title} ${task.sectionTitle} ${name(task.ownerId)}`.toLowerCase().includes(search.toLowerCase())) && (statusFilter === "all" || statusFilter === "outstanding" && !isAccepted(task) || statusFilter === "overdue" && overdue(task) || statusFilter === task.status) && (roleFilter === "all" || roleFilter === "mine" && mine(task) || roleFilter === "owner" && task.ownerId === userId || roleFilter === "reviewer" && task.reviewerId === userId || roleFilter === "approver" && task.approverId === userId));
+  const stage = catalogue.stages.find(item => item.id === stageId) || catalogue.stages[0];
+  const selectedTask = detail?.kind === "task" ? tasks.find(task => task.id === detail.id) : null;
+  const gateSummary = id => {
+    const records = data?.summary?.gates;
+    return (Array.isArray(records) ? records.find(gate => gate.id === id || gate.gateId === id) : records?.[id]) || {};
+  };
+  const gateRecord = id => ({
+    id,
+    ...(workspace?.gates?.[id] || {}),
+    ...gateSummary(id)
+  });
+  const gateStatus = gate => gate.approvedAt || gate.status === "approved" ? "approved" : gate.ready === true || gate.canApprove === true || gate.status === "ready" ? "ready" : gate.status === "awaiting_approval" ? "awaiting_approval" : "blocked";
+  const validDelegation = scope => list(workspace?.delegations).some(delegation => delegation.delegateId === userId && delegation.acceptedAt && !delegation.revokedAt && delegation.status !== "revoked" && new Date(delegation.effectiveFrom).getTime() <= Date.now() && new Date(delegation.expiresAt).getTime() > Date.now() && list(delegation.scopes).some(value => value === scope || value === `stage:${scope.startsWith("plan:") ? "02" : scope.split(".")[0]}`));
+  const audit = list(data?.audit).slice().sort((a, b) => String(b.at || b.created_at || b.timestamp).localeCompare(String(a.at || a.created_at || a.timestamp)));
+  const events = tasks.filter(task => task.dueDate).map(task => ({
+    id: `task:${task.id}`,
+    title: task.title,
+    date: task.dueDate,
+    type: "Task deadline",
+    status: task.status,
+    person: name(task.ownerId),
+    taskId: task.id
+  })).concat(list(workspace?.gates).filter(gate => gate.dueDate).map(gate => ({
+    id: `gate:${gate.id}`,
+    title: `${gate.id} · ${GATE_NAMES[gate.id]}`,
+    date: gate.dueDate,
+    type: "Gate decision",
+    status: gate.status,
+    person: name(gate.approverId),
+    gateId: gate.id
+  })), list(workspace?.plans).filter(plan => plan.surveyDate || plan.dueDate).map(plan => ({
+    id: `plan:${plan.id}`,
+    title: plan.title,
+    date: plan.surveyDate || plan.dueDate,
+    type: "Survey / plan deadline",
+    status: plan.status,
+    person: name(plan.ownerId),
+    planId: plan.id
+  })), list(workspace?.calendar || workspace?.dates).map((entry, index) => ({
+    ...entry,
+    id: entry.id || `event:${index}`,
+    title: entry.title || entry.name,
+    date: entry.date || entry.startAt
+  }))).filter(event => event.date).sort((a, b) => a.date.localeCompare(b.date));
+  const openEvent = event => openDetail(event.taskId ? {
+    kind: "task",
+    id: event.taskId
+  } : event.gateId ? {
+    kind: "gate",
+    id: event.gateId
+  } : event.planId ? {
+    kind: "plan",
+    id: event.planId
+  } : {
+    kind: "event",
+    record: event
+  });
+  const filters = <div className={styles.filters}><label className={styles.search}><span className={styles.srOnly}>Search task ID, requirement or owner</span><Search size={14} aria-hidden="true" /><input className={styles.input} placeholder="Search requirements, IDs or people" value={search} onChange={event => setSearch(event.target.value)} /></label><select className={styles.select} aria-label="Filter task status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="outstanding">Outstanding</option><option value="overdue">Overdue</option>{Object.entries(LABELS).filter(([key]) => ["assigned", "in_progress", "submitted", "resubmitted", "amendments_required", "awaiting_approval", "approved", "closed", "na_proposed", "na_approved", "not_started"].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>{!readOnly && userId && <select className={styles.select} aria-label="Filter my task role" value={roleFilter} onChange={event => setRoleFilter(event.target.value)}><option value="all">All authorised tasks</option><option value="mine">My allocations</option><option value="owner">I am responsible</option><option value="reviewer">I am reviewer</option><option value="approver">I am approver</option></select>}</div>;
+  const taskTable = rows => rows.length ? <div className={styles.tableWrap}><table className={styles.table}><thead><tr>{["Requirement", "Responsible", "Due", "Status", "Reviewer", "Approver"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{rows.map(task => <tr key={task.id}><td><button type="button" className={styles.taskButton} onClick={() => openDetail({
+              kind: "task",
+              id: task.id
+            })}><span className={styles.taskId}>{task.id}</span>{task.title}</button><span className={styles.taskNote}>{task.applicability === "mandatory" ? "Mandatory" : "Conditional"}{task.source_type === "added_control" ? " · Added control" : ""}{task.evidence?.length ? ` · ${task.evidence.length} evidence record${task.evidence.length === 1 ? "" : "s"}` : ""}</span></td><td data-label="Responsible">{name(task.ownerId)}</td><td data-label="Due" className={overdue(task) ? styles.overdue : ""}>{task.dueDate ? date(task.dueDate).replace(/ 2026$/, "") : "Not set"}{overdue(task) && <span className={styles.taskNote}>Overdue</span>}</td><td data-label="Status"><Status value={task.status} /></td><td data-label="Reviewer">{name(task.reviewerId)}</td><td data-label="Approver">{task.approverId ? name(task.approverId) : "Not allocated"}</td></tr>)}</tbody></table></div> : <Empty title="No matching requirements">Adjust the search or filters to see this section’s controls.</Empty>;
+  const renderAudit = (rows, compact = false) => rows.length ? <div className={styles.timeline}>{rows.map((entry, index) => <div className={styles.timelineItem} key={entry.id || index}><span className={styles.timelineIcon}><History size={15} aria-hidden="true" /></span><div><h3>{display(entry.action || entry.type || entry.actionType)}</h3><p>{entry.description || entry.message || [entry.taskId || entry.entityId || entry.entity_id, entry.actorName || name(entry.actorId || entry.actor_id)].filter(Boolean).join(" · ")}</p><small>{date(entry.at || entry.created_at || entry.timestamp, true)}{entry.version != null ? ` · Workspace v${entry.version}` : ""}</small>{!compact && <>{entry.correlationId && <small>Correlation: <code>{entry.correlationId}</code></small>}{(entry.before || entry.after || entry.previous || entry.next) && <details><summary>Inspect retained change</summary><pre style={{
+              whiteSpace: "pre-wrap",
+              fontSize: 10
+            }}>{JSON.stringify({
+                previous: entry.before || entry.previous,
+                next: entry.after || entry.next
+              }, null, 2)}</pre></details>}</>}</div></div>)}</div> : <Empty title="No audit events recorded" icon={History}>Saved server actions will appear here with the authenticated actor and decision timestamp.</Empty>;
+  const renderEvidence = evidence => list(evidence).length ? <div className={styles.stack}>{list(evidence).map((item, index) => <div className={styles.record} key={item.id || index}><div className={styles.recordHeader}><h3><RecordLink url={item.url}>{item.restricted ? "Restricted evidence reference" : item.title || "Evidence reference"}</RecordLink></h3><span className={styles.pill}>{item.classification || "Internal"}</span></div>{item.restricted ? <p>Access to the document, author and version metadata is restricted. The reference remains retained on the server.</p> : <div className={styles.recordMeta}><span>Document version<strong>{item.documentVersion || "Not recorded"}</strong></span><span>Evidence type<strong>{item.type || "Not recorded"}</strong></span><span>Added by<strong>{name(item.authorId || item.addedBy || item.actorId)}</strong></span><span>Retained timestamp<strong>{date(item.createdAt || item.addedAt || item.at, true)}</strong></span></div>}{item.reason && <p>Correction reason: {item.reason}</p>}{item.supersedesId && <p>Supersedes evidence {item.supersedesId}; the original is retained.</p>}</div>)}</div> : <p className={styles.note}>No evidence references retained.</p>;
+  const renderReviewComments = (record, kind, canAct = false) => <section className={styles.drawerSection}><h3><MessageSquare size={15} />Review comments</h3>{list(record.comments).map(comment => <div className={styles.record} key={comment.id}><div className={styles.recordHeader}><p>{comment.text}</p><Status value={comment.verifiedAt ? "verified" : comment.resolvedAt ? "resolved" : comment.blocking ? "blocked" : "open"} /></div><p>{name(comment.authorId || comment.actorId)} · {date(comment.createdAt || comment.at, true)}{comment.blocking ? " · Blocking comment" : ""}</p>{comment.resolution && <p>Resolution: {comment.resolution}</p>}{comment.findings && <p>Independent verification: {comment.findings}</p>}{canAct && !comment.verifiedAt && <div className={styles.actions}>{userId === record.ownerId && !comment.resolvedAt && <Button disabled={busy || conflict} onClick={() => openAction(commentAction("resolve_comment", { ...record, kind }, comment))}>Record resolution</Button>}{userId === record.reviewerId && userId !== record.ownerId && comment.resolvedAt && <Button disabled={busy || conflict} onClick={() => openAction(commentAction("verify_comment", { ...record, kind }, comment))}>Verify close-out</Button>}</div>}</div>)}{!list(record.comments).length && <p>No review comments retained.</p>}</section>;
+  const taskAction = (type, task, title) => openAction({
+    type,
+    taskId: task.id,
+    taskVersion: task.version,
+    title,
+    task
+  });
+  const planAction = (type, plan, title) => openAction({
+    type,
+    planId: plan.id,
+    planVersion: plan.version,
+    title,
+    plan
+  });
+  const gateAction = (type, gate, title) => openAction({
+    type,
+    gateId: gate.id,
+    gateVersion: gate.version,
+    title,
+    gate
+  });
+  const renderExplorer = <div className={styles.explorer}><aside className={styles.stageRail} aria-label="QA stages"><p className={styles.railHeading}>Project lifecycle · 11 stages</p>{catalogue.stages.map(item => {
+        const stageTasks = tasks.filter(task => task.stageId === item.id);
+        const count = stageTasks.filter(isApplicableAccepted).length;
+        const naCount = stageTasks.filter(task => task.status === "na_approved").length;
+        return <button type="button" key={item.id} className={`${styles.stageButton} ${item.id === stageId ? styles.stageSelected : ""}`} aria-pressed={item.id === stageId} onClick={() => setStageId(item.id)}><span className={styles.stageNum}>{item.id}</span><span><strong>{item.title}</strong><small>{count} / {stageTasks.length - naCount} applicable · {naCount} N/A</small></span></button>;
+      })}</aside><section className={styles.stageContent}><div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Stage {stage.id}</p><h2>{stage.title}</h2></div><span className={styles.pill}>{tasks.filter(task => task.stageId === stage.id).length} controls</span></div><p className={styles.objective}>{stage.objective}</p>{stage.id !== "00" && gateStatus(gateRecord("G0")) !== "approved" && <div className={styles.notice}><LockKeyhole size={13} aria-hidden="true" /> G0 has not authorised technical commencement. Permitted planning can be prepared; acceptance remains subject to gate prerequisites.</div>}{filters}{stage.sections.map((section, index) => {
+        const rows = filtered.filter(task => task.sectionId === section.id);
+        const allRows = tasks.filter(task => task.sectionId === section.id);
+        return <details className={styles.taskSection} key={`${stage.id}:${section.id}`} open={index === 0 || Boolean(search)}><summary><span className={styles.sectionSummary}><ChevronRight size={14} aria-hidden="true" />{section.title}</span><span className={styles.count}>{allRows.filter(isApplicableAccepted).length}/{allRows.filter(task => task.status !== "na_approved").length} applicable · {allRows.filter(task => task.status === "na_approved").length} N/A · {rows.length} shown</span></summary>{taskTable(rows)}</details>;
+      })}<p className={styles.note}>Completion, independent review and delegated approval are separate records. N/A remains outstanding until authorised.</p></section></div>;
+  const renderSidebar = <aside className={styles.sidebar}><section className={styles.sideCard}><h3><ClipboardCheck size={16} aria-hidden="true" />{readOnly ? "Illustrative next actions" : "Your next actions"}</h3>{(readOnly ? tasks.filter(task => REVIEW.includes(task.status) || task.status === "awaiting_approval") : tasks.filter(task => mine(task) && !isAccepted(task))).slice(0, 4).map(task => <button type="button" key={task.id} className={styles.sideItem} onClick={() => openDetail({
+        kind: "task",
+        id: task.id
+      })}><strong>{task.title}</strong><small>{task.id} · {display(task.status)}</small></button>)}{!readOnly && !tasks.some(task => mine(task) && !isAccepted(task)) && <p>No outstanding task allocations for your signed-in identity.</p>}</section><section className={styles.sideCard}><h3><CalendarDays size={16} aria-hidden="true" />Key QA dates</h3>{events.filter(event => !isAccepted(event)).slice(0, 4).map(event => <button type="button" key={event.id} className={styles.sideItem} onClick={() => openEvent(event)}><strong>{date(event.date)}</strong><small>{event.title}</small></button>)}{!events.length && <p>No QA dates have been recorded.</p>}<button type="button" className={styles.linkButton} onClick={() => setTab("dates")}>View QA calendar <ArrowRight size={13} aria-hidden="true" /></button></section><section className={styles.sideCard}><h3><History size={16} aria-hidden="true" />Recent activity</h3>{renderAudit(audit.slice(0, 3), true)}<button type="button" className={styles.linkButton} onClick={() => setTab("audit")}>View audit history <ArrowRight size={13} aria-hidden="true" /></button></section></aside>;
+  const renderPlans = <section><div className={styles.panelHeading}><div><h2>Fieldwork readiness</h2><p>Clearance is specific to the approved plan version, person and activity.</p></div>{canManage && <Button icon={Plus} onClick={() => openAction({
+        type: "create_plan",
+        title: "Create a controlled fieldwork plan"
+      })}>Create plan</Button>}</div><div className={styles.notice}>Technical plan acceptance precedes personal acknowledgement. G1 authorises mobilisation only after current acknowledgements and evidenced readiness verification.</div><div className={styles.stack}>{list(workspace?.plans).map(plan => <section className={styles.card} key={plan.id}><div className={styles.recordHeader}><div><p className={styles.eyebrow}>{plan.id} · Controlled v{plan.version}</p><h3>{plan.title}</h3><p className={styles.note}>Responsible: {name(plan.ownerId)} · Reviewer: {name(plan.reviewerId)} · Approver: {name(plan.approverId)}</p></div><Status value={plan.status} /></div><Button icon={FileText} onClick={() => openDetail({
+          kind: "plan",
+          id: plan.id
+        })}>Inspect plan & evidence</Button><div className={styles.tableWrap}><table className={styles.table}><thead><tr>{["Person / activity", "Acknowledgement", "Competence", "WHS / access", "Equipment / emergency"].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{list(plan.requirements).map((requirement, index) => {
+                const ack = list(workspace?.acknowledgements).find(item => item.planId === plan.id && item.planVersion === plan.version && item.requirementsVersion === (plan.requirementsVersion || 1) && item.userId === requirement.userId && item.activityId === requirement.activityId);
+                const rawReadiness = requirement.readiness || list(plan.readiness).find(item => item.userId === requirement.userId && item.activityId === requirement.activityId) || {};
+                const safeReadiness = requirement.readinessStatus;
+                const readiness = safeReadiness ? { ...rawReadiness, planVersion: safeReadiness.readinessPlanVersion, competenceStatus: safeReadiness.competenceStatus, ...Object.fromEntries(Object.entries(safeReadiness.flags).map(([key, flag]) => [key, flag && safeReadiness.current])) } : { ...rawReadiness, competenceStatus: rawReadiness.competenceStatus || (rawReadiness.competenceExpiresAt ? (Date.parse(rawReadiness.competenceExpiresAt) > Date.now() ? "current" : "expired") : "outstanding") };
+                return <tr key={`${requirement.userId}:${requirement.activityId}:${index}`}><td><strong>{name(requirement.userId)}</strong><span className={styles.taskNote}>{requirement.activityId}</span>{personalActions && userId === requirement.userId && !ack && plan.status === "approved" && plan.approval?.version === plan.version && <button type="button" className={styles.linkButton} disabled={busy || conflict} onClick={() => openAction({
+                      type: "acknowledge_plan",
+                      planId: plan.id,
+                      planVersion: plan.version,
+                      activityId: requirement.activityId,
+                      title: "Personally acknowledge this activity",
+                      plan
+                    })}>Acknowledge current version</button>}</td><td data-label="Acknowledgement"><Status value={ack ? "acknowledged" : "pending"} />{ack && <span className={styles.taskNote}>{date(ack.acknowledgedAt || ack.at, true)}</span>}</td><td data-label="Competence">{readiness.planVersion && readiness.planVersion !== plan.version ? "Superseded — verify current version" : readiness.competenceStatus ? `Competence ${display(readiness.competenceStatus).toLowerCase()}` : "Competence outstanding"}</td><td data-label="WHS / access">{readiness.whs ? "WHS verified" : "WHS outstanding"}<br />{readiness.access ? "Access verified" : "Access outstanding"}</td><td data-label="Equipment / emergency">{readiness.equipment ? "Equipment verified" : "Equipment outstanding"}<br />{readiness.emergency ? "Emergency verified" : "Emergency outstanding"}{personalActions && [governance.seniorEcologistId, plan.reviewerId].includes(userId) && requirement.userId !== userId && <button type="button" className={styles.linkButton} disabled={busy || conflict} onClick={() => openAction({
+                      type: "verify_readiness",
+                      planId: plan.id,
+                      planVersion: plan.version,
+                      userId: requirement.userId,
+                      activityId: requirement.activityId,
+                      title: "Verify activity readiness",
+                      plan
+                    })}>Verify readiness</button>}</td></tr>;
+              })}</tbody></table></div>{!list(plan.requirements).length && <p className={styles.note}>No personnel/activity requirements recorded. No activity clearance is inferred.</p>}</section>)}</div>{!list(workspace?.plans).length && <Empty title="No controlled fieldwork plans">Create a plan, allocate independent reviewers and approvers, and record each required person/activity pair. A blank register is not fieldwork clearance.</Empty>}</section>;
+  const renderIssues = <section className={styles.card}><div className={styles.panelHeading}><div><h2>Issues & changes</h2><p>Resolution and independent verification remain separate events.</p></div>{personalActions && <Button icon={Plus} disabled={busy || conflict} onClick={() => openAction({
+        type: "raise_issue",
+        title: "Raise a QA issue"
+      })}>Raise issue</Button>}</div>{list(workspace?.issues).length ? <div className={styles.stack}>{list(workspace.issues).map(issue => <div className={styles.record} key={issue.id}><div className={styles.recordHeader}><div><p className={styles.eyebrow}>{issue.id} · Stage {issue.stageId || "Project-wide"}</p><h3>{issue.title}</h3></div><div className={styles.stack}><Status value={issue.severity} /><Status value={issueStatus(issue)} /></div></div><p>Raised by {name(issue.raisedBy || issue.actorId)} · {date(issue.raisedAt || issue.createdAt || issue.at, true)}</p>{issue.resolution && <p>Resolution: {issue.resolution}</p>}{issue.verification && <p>Verification findings: {issue.verification}</p>}{personalActions && <div className={styles.actions}>{[issue.raisedBy, governance.projectManagerId].includes(userId) && !["resolved", "verified"].includes(issueStatus(issue)) && <Button disabled={busy || conflict} onClick={() => openAction({
+            type: "resolve_issue",
+            issueId: issue.id,
+            title: "Record issue resolution"
+          })}>Record resolution</Button>}{issueStatus(issue) === "resolved" && userId === governance.seniorEcologistId && userId !== issue.resolvedBy && <Button disabled={busy || conflict} onClick={() => openAction({
+            type: "verify_issue",
+            issueId: issue.id,
+            title: "Independently verify issue closure"
+          })}>Verify closure</Button>}{["resolved", "verified"].includes(issueStatus(issue)) && [issue.raisedBy, governance.projectManagerId, governance.seniorEcologistId].includes(userId) && <Button disabled={busy || conflict} onClick={() => openAction({
+            type: "reopen_issue",
+            issueId: issue.id,
+            title: "Reopen issue with reason"
+          })}>Reopen issue</Button>}</div>}</div>)}</div> : <Empty title="No QA issues recorded" icon={ShieldCheck}>Open major issues block affected and downstream gates. Open critical issues block every gate.</Empty>}</section>;
+  const renderDates = () => {
+    const monthEvents = events.filter(event => event.date.slice(0, 7) === month);
+    const [year, monthNumber] = month.split("-").map(Number);
+    const first = new Date(year, monthNumber - 1, 1);
+    const days = new Date(year, monthNumber, 0).getDate();
+    const padding = (first.getDay() + 6) % 7;
+    const shift = amount => {
+      const next = new Date(year, monthNumber - 1 + amount, 1);
+      setMonth(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`);
+    };
+    return <section className={styles.card}><div className={styles.panelHeading}><div><h2>QA dates</h2><p>Project-source deadlines and survey dates · Australia/Sydney</p></div><div className={styles.actions}><Button onClick={() => setCalendarView(calendarView === "list" ? "calendar" : "list")} icon={CalendarDays}>{calendarView === "list" ? "Calendar view" : "List view"}</Button></div></div><div className={styles.filters}><button type="button" className={styles.iconButton} aria-label="Previous month" onClick={() => shift(-1)}><ChevronLeft size={16} /></button><label className={styles.field}><span className={styles.srOnly}>Calendar month</span><input className={styles.input} type="month" value={month} onChange={event => event.target.value && setMonth(event.target.value)} /></label><button type="button" className={styles.iconButton} aria-label="Next month" onClick={() => shift(1)}><ChevronRight size={16} /></button><span className={styles.note}>{monthEvents.length} recorded dates</span></div>{calendarView === "calendar" ? <div className={styles.calendar}>{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(day => <div className={styles.calendarWeek} key={day}>{day}</div>)}{Array.from({
+          length: padding
+        }, (_, i) => <div className={styles.calendarDay} key={`pad:${i}`} aria-hidden="true" />)}{Array.from({
+          length: days
+        }, (_, i) => {
+          const day = `${month}-${String(i + 1).padStart(2, "0")}`;
+          return <div className={styles.calendarDay} key={day}><span>{i + 1}</span>{monthEvents.filter(event => event.date.slice(0, 10) === day).map(event => <button type="button" className={styles.calendarEvent} key={event.id} title={`${event.title} · ${event.type}`} onClick={() => openEvent(event)}>{event.title}</button>)}</div>;
+        })}</div> : monthEvents.length ? monthEvents.map(event => <div className={styles.dateGroup} key={event.id}><div className={styles.dateBadge}><strong>{new Date(event.date).getUTCDate()}</strong>{new Intl.DateTimeFormat("en-AU", {
+            month: "short",
+            timeZone: "UTC"
+          }).format(new Date(event.date))}</div><div><button type="button" className={styles.taskButton} onClick={() => openEvent(event)}>{event.title}</button><p className={styles.note}>{event.type} · {event.person || "Project milestone"} · {date(event.date)}</p><Status value={event.status} /></div></div>) : <Empty title="No QA dates this month" icon={CalendarDays}>Recorded task, gate, plan and project milestone dates will appear here. Company calendars and private leave details are not inferred.</Empty>}<p className={styles.note}>Company-wide deadlines and availability overlays require authorised source records. No statutory, tax, tender or leave dates are hard-coded.</p></section>;
+  };
+  const renderPortfolio = () => {
+    const rows = list(portfolio?.projects).filter(item => !search || `${item.name} ${item.client_name || item.clientName || ""} ${item.project_number || item.projectNumber || ""}`.toLowerCase().includes(search.toLowerCase()));
+    return <section className={styles.card}><div className={styles.panelHeading}><div><h2>{staffMode ? "Your authorised projects" : "Project QA overview"}</h2><p>{staffMode ? "Project access and personal allocations are checked by the server." : "Select a project to inspect its independent review, authority and release controls."}</p></div></div><div className={styles.filters}><label className={styles.search}><span className={styles.srOnly}>Search authorised projects</span><Search size={14} /><input className={styles.input} placeholder="Search project, number or client" value={search} onChange={event => setSearch(event.target.value)} /></label><label className={styles.field}><span className={styles.srOnly}>Select project</span><select className={styles.select} value="" onChange={event => {
+            if (event.target.value) {
+              setSelectedProjectId(event.target.value);
+              setSearch("");
+            }
+          }}><option value="">Choose a project…</option>{list(portfolio?.projects).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div><div className={styles.stack}>{rows.map(item => {
+          const s = item.workspace ? acceptedSummary(item.workspace, today) : null;
+          return <div className={styles.record} key={item.id}><div className={styles.recordHeader}><div><span className={styles.eyebrow}>{item.project_number || item.projectNumber || "Project record"}</span><h3>{item.name}</h3><p>{item.client_name || item.clientName || "Client not recorded"}</p></div><Button icon={ArrowRight} onClick={() => {
+                setSelectedProjectId(item.id);
+                setSearch("");
+                setStageId("00");
+              }}>Open Internal QA</Button></div>{s ? <div className={styles.recordMeta}><span>Applicable completion<strong>{s.accepted}/{s.total} · {s.percentage}%</strong><small>{s.naApproved} N/A authorised</small></span><span>Overdue / review queue<strong>{s.overdue} overdue · {s.reviews} reviews · {s.approvals} approvals</strong></span></div> : <p>QA summary not available for this record.</p>}{staffMode && item.workspace && <div className={styles.stack} style={{
+              marginTop: 12
+            }}>{list(item.workspace.tasks).filter(task => [task.ownerId, task.reviewerId, task.approverId].includes(userId) && !isAccepted(task)).slice(0, 4).map(task => <button key={task.id} type="button" className={styles.sideItem} onClick={() => {
+                setSelectedProjectId(item.id);
+                setSearch("");
+                openedQueryTask.current = "";
+                setStageId(DEFINITION_MAP[task.id]?.stageId || "00");
+                setPendingTask(task.id);
+              }}><strong>{DEFINITION_MAP[task.id]?.title || task.id}</strong><small>{task.id} · {task.ownerId === userId ? "Your work" : task.reviewerId === userId ? "Your independent review" : "Your delegated approval"} · {display(task.status)}</small></button>)}{!list(item.workspace.tasks).some(task => [task.ownerId, task.reviewerId, task.approverId].includes(userId) && !isAccepted(task)) && <p className={styles.note}>No outstanding personal task allocations in this project. Inspect your plan/activity acknowledgements and delegation acceptance in Internal QA.</p>}</div>}</div>;
+        })}</div>{!rows.length && <Empty title="No authorised projects to display">Only projects returned by the permission-checked API are shown. Adjust your search or ask the project manager to confirm your allocation.</Empty>}<div className={styles.actions} style={{
+        marginTop: 16
+      }}><Button icon={ChevronLeft} disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - 25))}>Previous</Button><span className={styles.note}>Projects {list(portfolio?.projects).length ? offset + 1 : 0}–{offset + list(portfolio?.projects).length}</span><Button icon={ChevronRight} disabled={loading || !(portfolio?.pagination?.hasMore === true)} onClick={() => setOffset(offset + 25)}>Next</Button></div></section>;
+  };
+  const renderTaskDetail = task => <><div className={styles.inline}><Status value={task.status} /><span className={styles.pill}>Evidence/work v{task.version || 0} · {task.applicability}</span></div><section className={styles.drawerSection}><h3>Requirement & acceptance criteria</h3><p>{task.description || task.definition.title}</p><ul className={styles.list}>{task.acceptance_criteria.map((criterion, index) => <li key={index}>{criterion}</li>)}</ul>{task.source_type === "added_control" && <p>Added control from the detailed fieldwork briefing/release requirements.</p>}{task.requirementResponse && <p>Stage 00 requirement response: <strong>{task.requirementResponse}</strong>. This is separate from workflow acceptance.</p>}</section><section className={styles.drawerSection}><h3><Users size={15} />Named allocation</h3><div className={styles.recordMeta}><span>Responsible<strong>{name(task.ownerId)}</strong></span><span>Independent reviewer<strong>{name(task.reviewerId)}</strong></span><span>Delegated approver<strong>{name(task.approverId)}</strong></span><span>Catalogue default roles<strong>{task.default_owner_role} / {task.default_reviewer_role}</strong></span></div>{canManage && !task.restricted && !CONTROLLED_TASKS[task.id] && <div className={styles.actions}><Button icon={Settings2} disabled={busy || conflict} onClick={() => taskAction("assign_task", task, "Allocate responsible, reviewer and approver")}>Edit allocation & due date</Button></div>}</section><section className={styles.drawerSection}><h3><CalendarDays size={15} />Work & decision dates</h3><div className={styles.recordMeta}>{[["Planned start", task.plannedStart], ["Due", task.dueDate], ["Work completed", task.completedAt], ["Reviewed", task.reviewedAt], ["Approved", task.approvedAt], ["Closed", task.closedAt]].map(([label, value]) => <span key={label}>{label}<strong>{date(value, !["Due", "Planned start"].includes(label))}</strong></span>)}</div><p className={styles.note}>Decision timestamps and identities are captured by the server, not typed into this form.</p></section><section className={styles.drawerSection}><h3><FolderOpen size={15} />Evidence & controlled versions</h3><p>Required evidence:</p><ul className={styles.list}>{task.required_evidence.map((item, index) => <li key={index}>{item}</li>)}</ul>{renderEvidence(task.evidence)}{personalActions && !task.restricted && !CONTROLLED_TASKS[task.id] && userId === task.ownerId && <div className={styles.actions}><Button icon={Plus} disabled={busy || conflict} onClick={() => taskAction("add_evidence", task, "Retain a controlled evidence link")}>{isAccepted(task) ? "Link revised controlled evidence" : "Link controlled evidence"}</Button></div>}{list(task.snapshots).length > 0 && <details><summary>Inspect retained accepted snapshots</summary><pre style={{
+          fontSize: 10,
+          whiteSpace: "pre-wrap"
+        }}>{JSON.stringify(task.snapshots, null, 2)}</pre></details>}</section>{renderReviewComments(task, "task", personalActions && !task.restricted)}{personalActions && !task.restricted && userId === task.reviewerId && !CONTROLLED_TASKS[task.id] && <div className={styles.actions}><Button icon={MessageSquare} disabled={busy || conflict} onClick={() => taskAction("add_comment", task, "Add a QA review comment")}>Add comment</Button></div>}<section className={styles.drawerSection}><h3><ShieldCheck size={15} />Independent workflow actions</h3>{readOnly ? <p>Design preview: decisions and allocations are inspectable only. No project changes can be made.</p> : !personalActions || task.restricted || CONTROLLED_TASKS[task.id] ? <><p>{task.restricted ? "This control’s evidence and decisions are restricted to the authorised administrator workspace." : CONTROLLED_TASKS[task.id] ? "This control is completed by its linked gate, controlled plan or final-release action, not an ordinary task tick." : "Decision controls are unavailable for this workspace."}</p>{CONTROLLED_TASKS[task.id] && <Button onClick={() => {
+          if (CONTROLLED_TASKS[task.id] === "plan") {
+            setDetail(null);
+            setTab("fieldwork");
+          } else setDetail({
+            kind: "gate",
+            id: CONTROLLED_TASKS[task.id]
+          });
+        }}>Inspect linked release control</Button>}</> : <><p>Each action is rechecked by the server against named allocation, independence, current evidence and delegated authority.</p><div className={styles.actions}>{userId === task.ownerId && !isAccepted(task) && <>{["assigned"].includes(task.status) && <Button disabled={busy || conflict} onClick={() => taskAction("start_task", task, "Start allocated work")}>Start work</Button>}{["assigned", "in_progress", "amendments_required"].includes(task.status) && <Button primary disabled={busy || conflict} onClick={() => taskAction("submit_task", task, "Submit completed work for independent review")}>Submit for review</Button>}{task.applicability === "conditional" && !["09.11", "09.12", "09.13", "09.14", "09.15"].includes(task.id) && !(workspace.projectType === "BDAR" && (["00.03.03", "10.07", "10.08"].includes(task.id) || task.stageId === "08" && task.id !== "08.11")) && ![...REVIEW, "awaiting_approval", "na_proposed"].includes(task.status) && <Button disabled={busy || conflict} onClick={() => taskAction("propose_na", task, "Propose non-applicability")}>Propose N/A</Button>}</>}{userId === task.reviewerId && userId !== task.ownerId && REVIEW.includes(task.status) && <Button primary disabled={busy || conflict} onClick={() => taskAction("review_task", task, "Record your independent technical review")}>Review current version</Button>}{userId === task.approverId && ["awaiting_approval", "na_proposed"].includes(task.status) && <Button primary disabled={busy || conflict || !validDelegation(task.id) || [task.ownerId, task.reviewerId].includes(userId) || (task.status === "awaiting_approval" && task.review?.version !== task.version)} onClick={() => taskAction(task.status === "na_proposed" ? "approve_na" : "approve_task", task, task.status === "na_proposed" ? "Authorise the N/A disposition" : "Make a delegated approval decision")}>{task.status === "na_proposed" ? "Authorise N/A" : "Approve current version"}</Button>}{userId === task.ownerId && task.status === "approved" && <Button disabled={busy || conflict} onClick={() => taskAction("close_task", task, "Close and retain the accepted record")}>Close accepted task</Button>}</div>{userId === task.approverId && !validDelegation(task.id) && <p className={styles.note}>Approval requires your personally accepted, current delegation covering this task or stage.</p>}{!mine(task) && <p className={styles.note}>You are not allocated a decision role on this task.</p>}</>}</section><section className={styles.drawerSection}><h3><History size={15} />Task audit</h3>{renderAudit(audit.filter(entry => entry.taskId === task.id || entry.entityId === task.id || entry.entity_id === task.id), true)}</section></>;
+  const renderGateDetail = gate => <><Status value={gateStatus(gate)} /><section className={styles.drawerSection}><h3>Release prerequisites</h3><p>{GATE_REQUIREMENTS[gate.id]}</p><ul className={styles.list}>{list(gate.blockers || gate.reasons).map((reason, index) => <li key={index}>{text(reason)}</li>)}</ul>{!list(gate.blockers || gate.reasons).length && gateStatus(gate) !== "approved" && <p className={styles.note}>{gateStatus(gate) === "ready" ? "Prerequisites satisfied; the named delegated approver must still record a decision." : "A server-verified readiness decision has not been recorded."}</p>}</section><section className={styles.drawerSection}><h3>Independent gate allocation</h3><div className={styles.recordMeta}><span>Responsible<strong>{name(gate.ownerId)}</strong></span><span>Reviewer<strong>{name(gate.reviewerId)}</strong></span><span>Approver<strong>{name(gate.approverId)}</strong></span><span>Due<strong>{date(gate.dueDate)}</strong></span><span>Reviewed<strong>{date(gate.reviewedAt, true)}</strong></span><span>Decision<strong>{date(gate.approvedAt, true)}</strong></span></div>{canManage && <div className={styles.actions}><Button disabled={busy || conflict} onClick={() => gateAction("assign_gate", gate, `Allocate ${gate.id} decision roles`)}>Edit gate allocation</Button></div>}</section><section className={styles.drawerSection}><h3>Retained gate evidence</h3>{renderEvidence(gate.evidence)}</section>{renderReviewComments(gate, "gate", personalActions && !gate.restricted)}{personalActions && !gate.restricted && userId === gate.reviewerId && userId !== gate.ownerId && <div className={styles.actions}><Button icon={MessageSquare} disabled={busy || conflict} onClick={() => gateAction("add_comment", gate, `Add a ${gate.id} review comment`)}>Add comment</Button></div>}{personalActions && !gate.restricted && <section className={styles.drawerSection}><h3>Gate decision</h3><div className={styles.actions}>{userId === gate.ownerId && !["approved", "submitted", "awaiting_approval"].includes(gate.status) && <Button disabled={busy || conflict} onClick={() => gateAction("submit_gate", gate, `Submit ${gate.id} for independent review`)}>Submit gate for review</Button>}{userId === gate.reviewerId && userId !== gate.ownerId && REVIEW.includes(gate.status) && <Button disabled={busy || conflict} onClick={() => gateAction("review_gate", gate, `Review ${gate.id} release prerequisites`)}>Review gate</Button>}{userId === gate.approverId && gate.status !== "approved" && <Button primary disabled={busy || conflict || !validDelegation(`gate:${gate.id}`) || [gate.ownerId, gate.reviewerId].includes(userId) || gate.status !== "awaiting_approval" || gate.review?.version !== gate.version} onClick={() => gateAction("approve_gate", gate, `Approve ${gate.id} release`)}>Approve release</Button>}</div><p className={styles.note}>Readiness does not authorise release. The server rechecks all prerequisites and the exact gate version at decision time.</p></section>}{gate.id === "GF" && (() => { const lifecycle = releaseLifecycle(workspace); const isCurrent = record => record.finalGateVersion === lifecycle.gateVersion; return <section className={styles.drawerSection}><h3>Final report lifecycle</h3><p>Current final gate v{lifecycle.gateVersion ?? "not recorded"} · release state: <Status value={lifecycle.status} /></p><div className={styles.recordMeta}><span>Approved for issue<strong>{date(workspace.release?.approvedAt || gate.approvedAt, true)}</strong></span><span>Current submission receipt<strong>{lifecycle.currentSubmission ? date(lifecycle.currentSubmission.at, true) : "Not recorded for current GF version"}</strong></span><span>Current archive<strong>{lifecycle.currentArchive ? date(lifecycle.currentArchive.at, true) : "Not recorded for current GF version"}</strong></span><span>Certified<strong>{date(workspace.release?.certification?.at, true)}</strong></span></div>{(lifecycle.submissions.length || lifecycle.archives.length) > 0 && <div className={styles.stack}><h4>Submission and archive history</h4>{lifecycle.submissions.map((record, index) => <div className={styles.record} key={`submission:${record.id || index}`}><strong>{isCurrent(record) ? "Current" : "Historical"} submission receipt · GF v{record.finalGateVersion ?? "unknown"}</strong><p>{date(record.at, true)}</p></div>)}{lifecycle.archives.map((record, index) => <div className={styles.record} key={`archive:${record.id || index}`}><strong>{isCurrent(record) ? "Current" : "Historical"} archive · GF v{record.finalGateVersion ?? "unknown"}</strong><p>{date(record.at, true)}</p></div>)}</div>}{personalActions && <div className={styles.actions}>{!workspace.release?.certification && (userId === governance.assessorId || workspace.projectType !== "BDAR" && userId === gate.approverId) && <Button disabled={busy || conflict} onClick={() => openAction({ type: "certify_release", title: "Record certification or authorised non-BAM disposition" })}>Record certification</Button>}{userId === governance.projectManagerId && gate.status === "approved" && lifecycle.canSubmit && <Button disabled={busy || conflict} onClick={() => openAction({ type: "submit_release", title: "Record actual submission receipt" })}>Record submission receipt</Button>}{userId === governance.projectManagerId && gate.status === "approved" && lifecycle.canArchive && <Button disabled={busy || conflict} onClick={() => openAction({ type: "archive_release", title: "Record document archive" })}>Record archive</Button>}</div>}<p className={styles.note}>Internal certification does not imply external authority acceptance. Submission records a receipt; it does not send a report. A historical receipt or archive never satisfies the current final-gate version.</p></section>; })()}</>;
+  const renderPlanDetail = plan => <><Status value={plan.status} /><section className={styles.drawerSection}><h3>Controlled plan v{plan.version}</h3><p>{plan.title}</p><div className={styles.recordMeta}><span>Responsible<strong>{name(plan.ownerId)}</strong></span><span>Reviewer<strong>{name(plan.reviewerId)}</strong></span><span>Approver<strong>{name(plan.approverId)}</strong></span><span>Technical approval<strong>{date(plan.approvedAt, true)}</strong></span></div></section><section className={styles.drawerSection}><h3>Plan evidence & references</h3>{renderEvidence(plan.evidence)}{list(plan.references).map((reference, index) => <div className={styles.record} key={reference.id || index}><h3><RecordLink url={reference.url}>{reference.title}</RecordLink></h3><p>{reference.authority} · Version {reference.version || "Not recorded"} · {reference.clause || "Clause not recorded"}</p><p>Effective {date(reference.effectiveDate)} · Accessed {date(reference.accessedAt)} · Reviewer {name(reference.reviewerId)}</p></div>)}</section>{renderReviewComments(plan, "plan", personalActions && !plan.restricted)}{personalActions && !plan.restricted && userId === plan.reviewerId && userId !== plan.ownerId && <div className={styles.actions}><Button icon={MessageSquare} disabled={busy || conflict} onClick={() => planAction("add_comment", plan, "Add a controlled plan review comment")}>Add comment</Button></div>}<section className={styles.drawerSection}><h3>Person/activity acknowledgements</h3>{list(workspace.acknowledgements).filter(ack => ack.planId === plan.id).map((ack, index) => <div className={styles.record} key={ack.id || index}><h3>{name(ack.userId)} · {ack.activityId}</h3><p>Plan v{ack.planVersion} · requirements v{ack.requirementsVersion || 1} · {date(ack.acknowledgedAt || ack.at, true)}</p><p>{ack.declaration}</p>{(ack.planVersion !== plan.version || (ack.requirementsVersion || 1) !== (plan.requirementsVersion || 1)) && <Status value="blocked" label="Superseded — fresh acknowledgement required" />}</div>)}{!list(workspace.acknowledgements).some(ack => ack.planId === plan.id) && <p>No personal acknowledgements retained.</p>}</section>{personalActions && <section className={styles.drawerSection}><h3>Controlled plan workflow</h3><div className={styles.actions}>{canManage && <Button disabled={busy || conflict} onClick={() => planAction("set_plan_requirements", plan, "Set activity-specific personnel requirements")}>Set personnel & activities</Button>}{personalActions && userId === plan.ownerId && <Button disabled={busy || conflict} onClick={() => planAction("revise_plan", plan, "Materially revise controlled plan")}>Revise controlled plan</Button>}{userId === plan.ownerId && ["assigned", "in_progress", "amendments_required"].includes(plan.status) && <Button disabled={busy || conflict} onClick={() => planAction("submit_plan", plan, "Submit controlled plan for review")}>Submit plan for review</Button>}{userId === plan.reviewerId && userId !== plan.ownerId && REVIEW.includes(plan.status) && <Button disabled={busy || conflict} onClick={() => planAction("review_plan", plan, "Review controlled methodology and references")}>Record technical review</Button>}{userId === plan.approverId && plan.status === "awaiting_approval" && <Button primary disabled={busy || conflict || !validDelegation(`plan:${plan.id}`) || [plan.ownerId, plan.reviewerId].includes(userId)} onClick={() => planAction("approve_plan", plan, "Approve the exact controlled plan version")}>Approve plan version</Button>}</div><p className={styles.note}>Material revision retains earlier records, reopens impacted acceptance and requires fresh acknowledgements.</p></section>}</>;
+  const renderGovernance = <><section className={styles.drawerSection}><h3>Project governance</h3><div className={styles.recordMeta}><span>Project Manager<strong>{name(governance.projectManagerId)}</strong></span><span>Overseeing Senior Ecologist<strong>{name(governance.seniorEcologistId)}</strong></span><span>Accredited Assessor<strong>{name(governance.assessorId)}</strong></span><span>Delegating authorities<strong>{list(governance.delegatingAuthorityIds).map(name).join(", ") || "Not configured"}</strong></span></div>{isAdmin && <div className={styles.actions}><Button disabled={busy || conflict} onClick={() => openAction({
+          type: "set_governance",
+          title: "Edit named project governance"
+        })}>Edit governance</Button>{canDelegate && <Button disabled={busy || conflict} onClick={() => openAction({
+          type: "grant_delegation",
+          title: "Grant a scoped, evidenced delegation"
+        })}>Grant delegation</Button>}</div>}{canDelegate && !isAdmin && <div className={styles.actions}><Button disabled={busy || conflict} onClick={() => openAction({
+          type: "grant_delegation",
+          title: "Grant a scoped, evidenced delegation"
+        })}>Grant delegation</Button></div>}</section><section className={styles.drawerSection}><h3>Delegations & personal acceptance</h3>{list(workspace?.delegations).map(delegation => <div className={styles.record} key={delegation.id}><div className={styles.recordHeader}><h3>{name(delegation.delegateId)}</h3><Status value={delegation.revokedAt ? "revoked" : new Date(delegation.expiresAt).getTime() <= Date.now() ? "expired" : delegation.acceptedAt ? "accepted" : "pending"} /></div><p>Scope: {list(delegation.scopes).join(", ")}</p><p>Effective {date(delegation.effectiveFrom)} · Expires {date(delegation.expiresAt)}</p><p>Competence evidence: {delegation.competenceEvidence || "Not recorded"}</p><p>Personally accepted: {date(delegation.acceptedAt, true)}</p>{personalActions && !delegation.revokedAt && <div className={styles.actions}>{delegation.delegateId === userId && !delegation.acceptedAt && new Date(delegation.expiresAt).getTime() > Date.now() && <Button disabled={busy || conflict} onClick={() => openAction({
+            type: "accept_delegation",
+            delegationId: delegation.id,
+            title: "Personally accept this delegation"
+          })}>Accept my delegation</Button>}{canDelegate && <Button disabled={busy || conflict} onClick={() => openAction({
+            type: "revoke_delegation",
+            delegationId: delegation.id,
+            title: "Revoke delegation with reason"
+          })}>Revoke delegation</Button>}</div>}</div>)}{!list(workspace?.delegations).length && <p>No scoped delegations recorded. Admin access alone never grants technical signing authority.</p>}</section></>;
+  const detailTitle = action?.title || (selectedTask ? selectedTask.title : detail?.kind === "gate" ? `${detail.id} · ${GATE_NAMES[detail.id]}` : detail?.kind === "plan" ? workspace?.plans?.[detail.id]?.title || "Controlled plan" : detail?.kind === "governance" ? "Governance & delegated authority" : detail?.record?.title || "QA record");
+  return <article className={styles.root} aria-busy={loading || busy}>{readOnly && <div className={styles.previewBanner}>Design preview · illustrative data · no live project changes</div>}<header className={styles.header}><div className={styles.topline}><img src="/ec-qa-logo.png" className={styles.logo} alt="Ecology Consulting" /><div className={styles.breadcrumb}><span>Project Operations</span><ChevronRight size={12} /><strong>{staffMode && !workspace ? "My QA tasks" : "Internal QA"}</strong></div></div><div className={styles.headingRow}><div><p className={styles.eyebrow}><ShieldCheck size={14} />Project quality assurance</p><h1>{workspace ? project.name || "Project Internal QA" : staffMode ? "My QA tasks" : "Project QA overview"}</h1><p className={styles.subtitle}>{workspace ? <><span className={styles.projectNumber}>{project.project_number || project.projectNumber || project.number || "Number not recorded"}</span>{project.client_name || project.clientName || project.client || "Client not recorded"} · {workspace.projectType} · Template {workspace.templateVersion}</> : "Independent review. Named authority. A retained record of every decision."}</p></div><div className={styles.actions}>{onBack && <Button icon={ArrowLeft} onClick={onBack}>Back</Button>}{!projectId && selectedProjectId && !readOnly && <Button icon={ArrowLeft} disabled={busy} onClick={() => {
+            setSelectedProjectId(null);
+            setDetail(null);
+            setAction(null);
+            setSearch("");
+          }}>All projects</Button>}{workspace && <Button icon={Users} onClick={() => openDetail({
+            kind: "governance"
+          })}>Governance</Button>}{!readOnly && session?.access_token && <Button icon={FileText} disabled={procedureBusy} onClick={downloadProcedure}>{procedureBusy ? "Downloading…" : "QA procedure · draft"}</Button>}{!readOnly && session?.access_token && <Button icon={RefreshCw} disabled={busy || loading} onClick={() => {
+            setDetail(null);
+            setAction(null);
+            load();
+          }}>Refresh</Button>}{workspace && <span className={styles.pill}>{readOnly ? "Read-only preview" : `Server workspace v${workspace.version}`}</span>}</div></div></header><div className={styles.body}>{!readOnly && !session?.access_token ? <section className={styles.card}><Empty title={auth.loading ? "Checking your session…" : "Sign-in required"} icon={LockKeyhole}>{auth.loading ? "The existing portal is checking your authenticated session." : "Sign in through the staff portal to view authorised project QA records. No illustrative records are shown in live mode."}</Empty>{!auth.loading && <div className={styles.actions}><a href="/" className={styles.button}>Return to portal sign-in</a></div>}</section> : <>{error && <div className={styles.error} role="alert"><strong>{error.code === "QA_SCHEMA_REQUIRED" ? "Project QA setup required" : conflict ? "Workspace changed — action not saved" : "Action could not be completed"}</strong><p>{error.code === "QA_SCHEMA_REQUIRED" ? "The QA database schema and atomic save service have not been applied. An authorised administrator must complete the project QA migration before live records can be loaded or saved." : error.message}</p>{error.code && <p>Error code: {error.code}</p>}{list(error.details).length > 0 && <ul className={styles.list}>{list(error.details).map((item, index) => <li key={index}>{text(item)}</li>)}</ul>}{conflict && <p>Your form has been retained. Inspect or copy your input, then close it and refresh the current server version before retrying.</p>}{!workspace && <Button icon={RefreshCw} onClick={load} disabled={loading}>Check again</Button>}</div>}{message && <p className={styles.success} role="status">{message}</p>}{loading ? <section className={styles.card}><Empty title="Loading authorised QA records…">Project access, workspace versions and decision capabilities are being checked.</Empty></section> : workspace ? <><section className={styles.governance} aria-label="Project governance summary"><div><span className={styles.label}>Project Manager</span><strong className={styles.metaValue}>{name(governance.projectManagerId)}</strong><span className={styles.metaSub}>Delivery & accountable allocation</span></div><div><span className={styles.label}>Overseeing Senior Ecologist</span><strong className={styles.metaValue}>{name(governance.seniorEcologistId)}</strong><span className={styles.metaSub}>Technical oversight & competence</span></div><div><span className={styles.label}>Primary external contact</span><strong className={styles.metaValue}>{project.primaryContact?.name || project.primary_contact_name || "Not recorded"}</strong><span className={styles.metaSub}>{project.primaryContact?.email || project.primary_contact_email || "Email not recorded"}</span></div><div><span className={styles.label}>QA template & authority</span><strong className={styles.metaValue}>{workspace.templateVersion}</strong><span className={styles.metaSub}>{list(workspace?.delegations).filter(item => item.acceptedAt && !item.revokedAt).length} accepted delegation records</span></div><div className={styles.integrations}>{[["Project folder", project.sharepoint_url || project.folderUrl, FolderOpen], ["DASH record", project.dash_url || project.dashUrl, FileText], ["Teams channel", project.teams_url || project.teamsUrl, Users], ["Timesheet", project.timesheetUrl, Clock3]].map(([label, url, Icon]) => <span className={styles.integration} key={label}><Icon size={13} aria-hidden="true" />{url ? <RecordLink url={url}>{label} · Link only</RecordLink> : `${label} · Not linked`}</span>)}</div></section><section className={styles.summary} aria-label="QA summary">{[["Applicable completion", `${summary.percentage}%`, `${summary.accepted} / ${summary.total} applicable · ${summary.naApproved} N/A authorised`, CheckCircle2, ""], ["Mandatory outstanding", summary.mandatory, "Applicable acceptance required", ListChecks, "statPending"], ["Overdue tasks", summary.overdue, "Sydney project date", Clock3, "statAlert"], ["Pending reviews", summary.reviews, "Independent technical review", FileCheck2, "statActive"], ["Pending approvals", summary.approvals, "Named delegated decisions", ShieldCheck, "statPending"], ["Acknowledgements", summary.acknowledgements, "Current person / plan / activity", Users, "statPending"], ["Blocking issues", summary.blockers, "Major or critical; unverified", ShieldAlert, "statAlert"]].map(([label, value, hint, Icon, className]) => <div className={`${styles.stat} ${value === 0 ? "" : styles[className] || ""}`} key={label}><Icon className={styles.statIcon} size={16} aria-hidden="true" /><strong>{value}</strong><span>{label}</span><small>{hint}</small>{label === "Applicable completion" && <div className={styles.progress}><span style={{
+                  width: `${summary.percentage}%`
+                }} /></div>}</div>)}</section><div className={styles.panelHeading}><div><h2>Approval gates</h2><p>Approved is a recorded decision. Ready is a prerequisite assessment.</p></div><span className={styles.count}>{Object.keys(GATE_NAMES).filter(id => gateStatus(gateRecord(id)) === "approved").length} / 6 approved</span></div><section className={styles.gates} aria-label="Project approval gates">{Object.entries(GATE_NAMES).map(([id, title]) => {
+              const gate = gateRecord(id);
+              const status = gateStatus(gate);
+              const blockers = list(gate.blockers || gate.reasons);
+              return <button type="button" key={id} className={`${styles.gate} ${status === "approved" ? styles.gateGreen : status === "ready" ? styles.gateBlue : styles.gateRed}`} onClick={() => openDetail({
+                kind: "gate",
+                id
+              })} aria-label={`Inspect ${id} ${title}, ${display(status)}`}><span className={styles.gateTop}><span className={styles.gateCode}>{id}</span>{status === "approved" ? <CheckCircle2 size={15} color="#3b7438" /> : <LockKeyhole size={14} color="#8a705c" />}</span><span className={styles.gateTitle}>{title}</span><Status value={status} /><small>{status === "approved" ? date(gate.approvedAt) : blockers.length ? `${blockers.length} blocker${blockers.length === 1 ? "" : "s"} · ${text(blockers[0])}` : "Inspect release prerequisites"}</small></button>;
+            })}</section><nav className={styles.tabs} aria-label="Project QA views">{TABS.map(([id, label, Icon]) => <button type="button" key={id} className={`${styles.tab} ${tab === id ? styles.activeTab : ""}`} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}><Icon size={14} aria-hidden="true" />{label}</button>)}</nav><div>{tab === "dashboard" ? <div className={styles.workspaceGrid}>{renderExplorer}{renderSidebar}</div> : tab === "stages" ? renderExplorer : tab === "reviews" ? <section className={styles.card}><div className={styles.panelHeading}><div><h2>Review & approval queue</h2><p>Independent technical reviews and delegated acceptance decisions.</p></div><select className={styles.select} aria-label="Queue type" value={queue} onChange={event => setQueue(event.target.value)}><option value="all">Reviews & approvals</option><option value="review">Review queue</option><option value="approval">Approval queue</option></select></div>{filters}{taskTable(filtered.filter(task => queue === "review" ? REVIEW.includes(task.status) : queue === "approval" ? ["awaiting_approval", "na_proposed"].includes(task.status) : [...REVIEW, "awaiting_approval", "na_proposed"].includes(task.status)))}</section> : tab === "fieldwork" ? renderPlans : tab === "evidence" ? <section className={styles.card}><div className={styles.panelHeading}><div><h2>Evidence & technical references</h2><p>Controlled links, evidence versions and methodology-linked authorities.</p></div></div>{tasks.some(task => task.evidence?.length) ? tasks.filter(task => task.evidence?.length).map(task => <details className={styles.taskSection} key={task.id}><summary><span className={styles.sectionSummary}><ChevronRight size={14} />{task.id} · {task.title}</span><span className={styles.count}>{task.evidence.length} records</span></summary>{renderEvidence(task.evidence)}<button type="button" className={styles.linkButton} onClick={() => openDetail({
+                  kind: "task",
+                  id: task.id
+                })}>Inspect task, decisions & accepted versions <ArrowRight size={13} /></button></details>) : <Empty title="No evidence references retained" icon={FolderOpen}>Allocated people can add controlled HTTPS references from task details. File upload and live document connectors are not configured.</Empty>}{list(workspace.plans).map(plan => <details className={styles.taskSection} key={plan.id}><summary><span className={styles.sectionSummary}><ChevronRight size={14} />{plan.title} · Methodology references</span><span className={styles.count}>v{plan.version}</span></summary>{renderEvidence(plan.evidence)}<button type="button" className={styles.linkButton} onClick={() => openDetail({
+                  kind: "plan",
+                  id: plan.id
+                })}>Inspect reference authority, clause & version <ArrowRight size={13} /></button></details>)}</section> : tab === "issues" ? renderIssues : tab === "audit" ? <section className={styles.card}><div className={styles.panelHeading}><div><h2>Retained audit history</h2><p>Authenticated actors, exact versions and server decision timestamps. The API returns the most recent 50 project events.</p></div></div>{renderAudit(audit)}</section> : renderDates()}</div></> : portfolio ? renderPortfolio() : !error && <section className={styles.card}><Empty title={readOnly ? "Preview workspace not supplied" : "No QA workspace loaded"}>Select an authorised project or refresh the portfolio.</Empty></section>}</>}</div>{(detail || action) && workspace && <div className={styles.overlay} onClick={event => {
+      if (event.target === event.currentTarget) closeDrawer();
+    }}><section className={styles.drawer} ref={drawerRef} role="dialog" aria-modal="true" aria-labelledby="qa-detail-title"><header className={styles.drawerHeader}><div><p className={styles.eyebrow}>{action ? "Authorised server action" : selectedTask ? `${selectedTask.id} · Stage ${selectedTask.stageId}` : "QA record inspection"}</p><h2 id="qa-detail-title">{detailTitle}</h2></div><button type="button" className={styles.iconButton} ref={closeRef} disabled={busy} onClick={closeDrawer} aria-label="Close QA detail"><X size={18} /></button></header><div className={styles.drawerBody}>{error && <div className={styles.error} role="alert"><strong>{conflict ? "Stale workspace — refresh required" : "Action not saved"}</strong><p>{error.message}</p>{error.code && <p>{error.code}</p>}{list(error.details).map((item, index) => <p key={index}>{text(item)}</p>)}{conflict && <p>Your form is retained. Copy any required input, close this drawer and refresh before retrying.</p>}</div>}{action ? <QAActionForm key={`${action.type}:${action.taskId || action.planId || action.gateId || action.issueId || ""}`} action={action} workspace={workspace} staff={staff} isAdmin={isAdmin} busy={busy || conflict} onSubmit={mutate} onCancel={() => setAction(null)} /> : selectedTask ? renderTaskDetail(selectedTask) : detail?.kind === "gate" ? renderGateDetail(gateRecord(detail.id)) : detail?.kind === "plan" ? renderPlanDetail(list(workspace.plans).find(plan => plan.id === detail.id) || {}) : detail?.kind === "governance" ? renderGovernance : <><p>{detail.record?.type}</p><p>{date(detail.record?.date, true)}</p><p className={styles.note}>Read-only source calendar record.</p></>}</div></section></div>}</article>;
+}
+function QAActionForm({
+  action,
+  workspace,
+  staff,
+  isAdmin,
+  busy,
+  onSubmit,
+  onCancel
+}) {
+  const record = action.task || action.gate || action.plan || {};
+  const [values, setValues] = useState({
+    ownerId: record.ownerId || "",
+    reviewerId: record.reviewerId || "",
+    approverId: record.approverId || "",
+    dueDate: record.dueDate?.slice(0, 10) || "",
+    projectManagerId: workspace.governance?.projectManagerId || "",
+    projectType: workspace.projectType || "BDAR",
+    seniorEcologistId: workspace.governance?.seniorEcologistId || "",
+    assessorId: workspace.governance?.assessorId || "",
+    delegatingAuthorityIds: list(workspace.governance?.delegatingAuthorityIds).join(", "),
+    decision: "accepted",
+    classification: "internal",
+    certificationDecision: workspace.projectType === "NON_BAM" ? "na" : "certified",
+    type: "document",
+    documentVersion: "1",
+    scopes: "",
+    effectiveFrom: "",
+    expiresAt: "",
+    severity: "major",
+    stageId: "00",
+    requirements: list(record.requirements).map(req => `${req.userId},${req.activityId}`).join("\n"),
+    requirementRows: list(record.requirements).length ? list(record.requirements).map(req => ({
+      userId: req.userId,
+      activityId: req.activityId
+    })) : [{
+      userId: "",
+      activityId: ""
+    }],
+    ...(action.activityId ? {
+      activityId: action.activityId
+    } : {})
+  });
+  const [confirmed, setConfirmed] = useState(false);
+  const [formError, setFormError] = useState("");
+  const set = key => value => setValues(current => ({
+    ...current,
+    [key]: value
+  }));
+  const people = [{
+    value: "",
+    label: "Select a named project person"
+  }, ...staff.map(person => ({
+    value: person.id || person.user_id,
+    label: person.name || person.display_name || "Project team member"
+  }))];
+  const f = (key, label, props = {}) => <Field label={label} value={values[key] || ""} onChange={set(key)} disabled={busy} {...props} />;
+  const evidence = <><div className={styles.formGrid}>{f("url", "Controlled HTTPS evidence URL", {
+        type: "url",
+        required: true,
+        placeholder: "https://…"
+      })}{f("title", "Evidence title", {
+        required: true
+      })}{f("documentVersion", "Exact document version", {
+        required: true
+      })}{f("type", "Evidence type", {
+        required: true
+      })}{f("classification", "Access classification", {
+        options: ["internal", "restricted"]
+      })}{f("supersedesId", "Supersedes evidence ID (if a correction)")}</div>{f("reason", "Correction / material change reason", {
+      multiline: true
+    })}</>;
+  const declaration = <div className={styles.declaration}>{f("declaration", "Your personal declaration", {
+      multiline: true,
+      required: true,
+      placeholder: "Record what you personally completed, reviewed or authorised for this exact version."
+    })}<label className={styles.check}><input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} /><span>I am making this declaration personally using my authenticated account. I understand the named role, independence and current-version requirements.{["submit_task", "submit_plan", "submit_gate"].includes(action.type) && " I confirm the acceptance criteria are met and the exact current controlled evidence set is complete."}</span></label></div>;
+  const review = <>{f("decision", "Independent review outcome", {
+      options: [{
+        value: "accepted",
+        label: "Accepted — criteria satisfied"
+      }, {
+        value: "amendments_required",
+        label: "Amendments required"
+      }]
+    })}{f("findings", "Recorded technical findings", {
+      multiline: true,
+      required: true
+    })}{f("comment", "Additional review comment (optional)", {
+      multiline: true
+    })}<label className={styles.check}><input type="checkbox" checked={Boolean(values.blocking)} disabled={busy} onChange={event => setValues(current => ({
+        ...current,
+        blocking: event.target.checked
+      }))} /><span>This additional comment blocks acceptance until independently verified closed.</span></label></>;
+  const allocation = <><div className={styles.formGrid}>{f("ownerId", "Responsible person", {
+        options: people,
+        required: true
+      })}{f("reviewerId", "Independent reviewer", {
+        options: people,
+        required: true
+      })}{f("approverId", "Delegated approver", {
+        options: people
+      })}{f("dueDate", "QA due date", {
+        type: "date"
+      })}</div>{f("reason", "Allocation / reassignment reason", {
+      multiline: true,
+      required: true
+    })}<p className={styles.note}>Critical tasks and every gate require three different named active people. Admin privilege cannot waive independence.</p></>;
+  const versionFields = {
+    ...(action.taskId ? {
+      taskId: action.taskId,
+      taskVersion: action.taskVersion
+    } : {}),
+    ...(action.planId ? {
+      planId: action.planId,
+      planVersion: action.planVersion
+    } : {}),
+    ...(action.gateId ? {
+      gateId: action.gateId,
+      gateVersion: action.gateVersion
+    } : {}),
+    ...(action.issueId ? {
+      issueId: action.issueId
+    } : {}),
+    ...(action.commentId ? {
+      commentId: action.commentId
+    } : {}),
+    ...(action.delegationId ? {
+      delegationId: action.delegationId
+    } : {})
+  };
+  const submit = async event => {
+    event.preventDefault();
+    setFormError("");
+    let payload = {
+      type: action.type,
+      ...versionFields
+    };
+    const evidenceRecord = () => ({
+      url: values.url,
+      title: values.title,
+      documentVersion: values.documentVersion,
+      type: values.type,
+      classification: values.classification,
+      ...(values.supersedesId ? {
+        supersedesId: values.supersedesId
+      } : {}),
+      ...(values.reason ? {
+        reason: values.reason
+      } : {})
+    });
+    const declared = () => {
+      if (!confirmed) throw new Error("Confirm your personal declaration before submitting.");
+      return {
+        declaration: values.declaration,
+        acceptanceConfirmed: true
+      };
+    };
+    try {
+      if (["assign_task", "assign_gate"].includes(action.type)) payload = {
+        ...payload,
+        ownerId: values.ownerId,
+        reviewerId: values.reviewerId,
+        approverId: values.approverId || null,
+        dueDate: values.dueDate || null,
+        reason: values.reason
+      };else if (action.type === "set_governance") payload = {
+        ...payload,
+        projectManagerId: values.projectManagerId,
+        seniorEcologistId: values.seniorEcologistId,
+        assessorId: values.assessorId || null,
+        ...(isAdmin ? {
+          delegatingAuthorityIds: values.delegatingAuthorityIds.split(",").map(item => item.trim()).filter(Boolean),
+          ...(workspace.version === 0 ? { projectType: values.projectType } : {})
+        } : {}),
+        reason: values.reason
+      };else if (action.type === "grant_delegation") payload = {
+        ...payload,
+        delegateId: values.delegateId,
+        scopes: values.scopes.split(",").map(item => item.trim()).filter(Boolean),
+        effectiveFrom: new Date(values.effectiveFrom).toISOString(),
+        expiresAt: new Date(values.expiresAt).toISOString(),
+        competenceEvidence: values.competenceEvidence,
+        reason: values.reason
+      };else if (action.type === "accept_delegation") payload = {
+        ...payload,
+        ...declared()
+      };else if (action.type === "add_evidence") payload = {
+        ...payload,
+        evidence: evidenceRecord()
+      };else if (["submit_task", "submit_gate", "submit_plan"].includes(action.type)) payload = {
+        ...payload,
+        ...declared(),
+        evidenceIds: currentEvidence(record).map(item => item.id),
+        ...(action.type === "submit_gate" ? {
+          evidence: [evidenceRecord()]
+        } : {}),
+        ...(values.planId ? {
+          planId: values.planId,
+          planVersion: workspace.plans?.[values.planId]?.version
+        } : {})
+      };else if (["review_task", "review_gate", "review_plan"].includes(action.type)) payload = {
+        ...payload,
+        decision: values.decision,
+        findings: values.findings,
+        ...(values.comment ? {
+          comments: [{
+            text: values.comment,
+            blocking: Boolean(values.blocking)
+          }]
+        } : {})
+      };else if (["approve_task", "approve_gate", "approve_plan", "approve_na", "close_task"].includes(action.type)) payload = {
+        ...payload,
+        ...declared(),
+        ...(values.planId ? {
+          planId: values.planId,
+          planVersion: workspace.plans?.[values.planId]?.version
+        } : {})
+      };else if (["propose_na", "revoke_delegation", "reopen_issue"].includes(action.type)) payload = {
+        ...payload,
+        reason: values.reason
+      };else if (action.type === "add_comment") payload = {
+        ...payload,
+        text: values.text,
+        blocking: Boolean(values.blocking)
+      };else if (action.type === "start_task" && action.task?.stageId === "03") payload = { ...payload, planId: values.planId };else if (["resolve_comment", "resolve_issue"].includes(action.type)) payload = {
+        ...payload,
+        resolution: values.resolution
+      };else if (["verify_comment", "verify_issue"].includes(action.type)) payload = {
+        ...payload,
+        findings: values.findings
+      };else if (action.type === "raise_issue") payload = {
+        ...payload,
+        title: values.title,
+        severity: values.severity,
+        stageId: values.stageId
+      };else if (action.type === "create_plan") payload = {
+        ...payload,
+        planId: values.planId,
+        title: values.planTitle,
+        ownerId: values.ownerId,
+        reviewerId: values.reviewerId,
+        approverId: values.approverId,
+        evidence: [evidenceRecord()]
+      };else if (action.type === "revise_plan") payload = {
+        ...payload,
+        reason: values.reason,
+        evidence: [evidenceRecord()]
+      };else if (action.type === "set_plan_requirements") {
+        const requirements = (values.requirementRows || values.requirements.split("\n").map(item => {
+          const [userId, activityId] = item.split(",").map(part => part.trim());
+          return {
+            userId,
+            activityId
+          };
+        })).map(item => {
+          const userId = item.userId;
+          const activityId = item.activityId?.trim();
+          if (!staff.some(person => (person.id || person.user_id) === userId) || !activityId) throw new Error("Select an authorised project person and enter an activity ID for each requirement.");
+          return {
+            userId,
+            activityId
+          };
+        });
+        payload = {
+          ...payload,
+          requirements,
+          reason: values.reason
+        };
+      } else if (action.type === "verify_readiness") payload = {
+        ...payload,
+        userId: action.userId,
+        activityId: action.activityId,
+        competenceExpiresAt: new Date(values.competenceExpiresAt).toISOString(),
+        competenceEvidence: values.competenceEvidence,
+        whs: Boolean(values.whs),
+        access: Boolean(values.access),
+        equipment: Boolean(values.equipment),
+        emergency: Boolean(values.emergency),
+        ...declared()
+      };else if (action.type === "acknowledge_plan") payload = {
+        ...payload,
+        activityId: action.activityId,
+        ...declared()
+      };else if (action.type === "certify_release") payload = {
+        ...payload,
+        ...declared(),
+        decision: values.certificationDecision || "certified",
+        evidence: evidenceRecord(),
+        ...(values.certificationDecision === "na" ? {
+          reason: values.reason
+        } : {})
+      };else if (["submit_release", "archive_release"].includes(action.type)) payload = {
+        ...payload,
+        ...declared(),
+        evidence: evidenceRecord()
+      };
+      await onSubmit(payload);
+    } catch (err) {
+      setFormError(err.message);
+    }
+  };
+  return <form onSubmit={submit} className={styles.stack}><div className={styles.notice}>Changes are saved only after the server validates your authenticated identity, project authority and current workspace version. Workspace v{workspace.version}{record.version != null ? ` · Record v${record.version}` : ""}.</div>{formError && <p className={styles.error} role="alert">{formError}</p>}{["assign_task", "assign_gate"].includes(action.type) ? allocation : action.type === "set_governance" ? <><div className={styles.formGrid}>{f("projectManagerId", "Project Manager", {
+          options: people,
+          required: true
+        })}{f("seniorEcologistId", "Overseeing Senior Ecologist", {
+          options: people,
+          required: true
+        })}{f("assessorId", "Accredited Assessor (where required)", {
+          options: people
+        })}</div>{isAdmin && workspace.version === 0 && <Field label="Initial project type (cannot be changed after setup)" value={values.projectType} options={[{ value: "BDAR", label: "BDAR" }, { value: "NON_BAM", label: "NON_BAM" }]} disabled={busy} onChange={set("projectType")} />}{isAdmin && <section className={styles.record}><h3>Named delegating authorities</h3>{staff.map(person => {
+          const id = person.id || person.user_id;
+          const selected = values.delegatingAuthorityIds.split(",").map(value => value.trim()).filter(Boolean);
+          return <label key={id} className={styles.check}><input type="checkbox" disabled={busy} checked={selected.includes(id)} onChange={event => set("delegatingAuthorityIds")((event.target.checked ? [...selected, id] : selected.filter(value => value !== id)).join(", "))} /><span>{person.name || person.display_name}</span></label>;
+        })}<p className={styles.note}>These people may grant scoped signing delegations. They cannot grant authority to themselves.</p></section>}{f("reason", "Reason for governance change", {
+        multiline: true,
+        required: true
+      })}</> : action.type === "grant_delegation" ? <>{f("delegateId", "Named delegate", {
+        options: people,
+        required: true
+      })}{f("scopes", "Exact scopes (comma-separated)", {
+        required: true,
+        placeholder: "stage:00, gate:G0, plan:PLAN-ID, certification"
+      })}<div className={styles.formGrid}>{f("effectiveFrom", "Effective from (local time)", {
+          type: "datetime-local",
+          required: true
+        })}{f("expiresAt", "Expires at (local time)", {
+          type: "datetime-local",
+          required: true
+        })}</div>{f("competenceEvidence", "Competence evidence reference", {
+        multiline: true,
+        required: true
+      })}{f("reason", "Authority and delegation reason", {
+        multiline: true,
+        required: true
+      })}</> : action.type === "add_evidence" ? evidence : ["review_task", "review_gate", "review_plan"].includes(action.type) ? review : ["start_task", "submit_task", "submit_gate", "submit_plan", "approve_task", "approve_gate", "approve_plan", "approve_na", "close_task", "accept_delegation", "acknowledge_plan"].includes(action.type) ? <>{action.type === "submit_gate" && evidence}{["submit_task", "submit_plan"].includes(action.type) && <><p className={styles.note}>The exact current evidence IDs will be submitted: {currentEvidence(record).map(item => item.id).join(", ") || "No evidence retained — required evidence will be checked by the server."}</p><ul className={styles.list}>{list(record.acceptance_criteria).map((criterion, index) => <li key={index}>{criterion}</li>)}</ul></>}{((action.type === "submit_gate" && action.gateId === "G1") || (["submit_task", "start_task"].includes(action.type) && action.task?.stageId === "03")) && f("planId", "Applicable approved survey plan", {
+        options: [{
+          value: "",
+          label: "Select the exact approved plan"
+        }, ...list(workspace.plans).map(plan => ({
+          value: plan.id,
+          label: `${plan.title} · v${plan.version} · ${display(plan.status)}`
+        }))],
+        required: true
+      })}{action.type === "acknowledge_plan" && <p>Activity: <strong>{action.activityId}</strong> · Plan <strong>{action.planId} v{action.planVersion}</strong>. This acknowledgement is recorded only for your logged-in identity.</p>}{declaration}</> : ["propose_na", "revoke_delegation", "reopen_issue"].includes(action.type) ? f("reason", "Substantive reason (retained in audit)", {
+      multiline: true,
+      required: true
+    }) : action.type === "add_comment" ? <>{f("text", "Review comment", {
+        multiline: true,
+        required: true
+      })}<label className={styles.check}><input type="checkbox" checked={Boolean(values.blocking)} disabled={busy} onChange={event => setValues(current => ({
+          ...current,
+          blocking: event.target.checked
+        }))} /><span>Blocking comment — requires independently verified close-out.</span></label></> : ["resolve_comment", "resolve_issue"].includes(action.type) ? f("resolution", "Resolution and supporting record references", {
+      multiline: true,
+      required: true
+    }) : ["verify_comment", "verify_issue"].includes(action.type) ? f("findings", "Independent verification findings", {
+      multiline: true,
+      required: true
+    }) : action.type === "raise_issue" ? <>{f("title", "QA issue / material change", {
+        multiline: true,
+        required: true
+      })}<div className={styles.formGrid}>{f("severity", "Severity", {
+          options: ["minor", "major", "critical"]
+        })}{f("stageId", "Affected stage", {
+          options: catalogue.stages.map(stage => ({
+            value: stage.id,
+            label: `${stage.id} · ${stage.title}`
+          }))
+        })}</div></> : ["create_plan", "revise_plan"].includes(action.type) ? <>{action.type === "create_plan" && f("planId", "Unique controlled plan ID", {
+        required: true
+      })}{action.type === "create_plan" && f("planTitle", "Plan title", { required: true })}{action.type === "create_plan" && allocation}{evidence}</> : action.type === "set_plan_requirements" ? <><p className={styles.note}>Allocate each named person to an exact survey activity. Saving replaces the current requirements and reopens fieldwork release; existing personal acknowledgement history remains retained.</p>{values.requirementRows.map((row, rowIndex) => <div className={styles.record} key={rowIndex}><div className={styles.formGrid}><Field label={`Person ${rowIndex + 1}`} value={row.userId} options={people} required disabled={busy} onChange={value => setValues(current => ({
+            ...current,
+            requirementRows: current.requirementRows.map((item, index) => index === rowIndex ? {
+              ...item,
+              userId: value
+            } : item)
+          }))} /><Field label={`Activity ID ${rowIndex + 1}`} value={row.activityId} required disabled={busy} placeholder="e.g. vegetation-survey" onChange={value => setValues(current => ({
+            ...current,
+            requirementRows: current.requirementRows.map((item, index) => index === rowIndex ? {
+              ...item,
+              activityId: value
+            } : item)
+          }))} /></div>{values.requirementRows.length > 1 && <button type="button" className={styles.linkButton} disabled={busy} onClick={() => setValues(current => ({
+          ...current,
+          requirementRows: current.requirementRows.filter((_, index) => index !== rowIndex)
+        }))}>Remove this requirement</button>}</div>)}<Button icon={Plus} disabled={busy || values.requirementRows.length >= 200} onClick={() => setValues(current => ({
+        ...current,
+        requirementRows: [...current.requirementRows, {
+          userId: "",
+          activityId: ""
+        }]
+      }))}>Add person / activity</Button>{f("reason", "Reason for personnel/activity allocation", {
+        multiline: true,
+        required: true
+      })}</> : action.type === "verify_readiness" ? <>{f("competenceEvidence", "Verified competence evidence reference", {
+        multiline: true,
+        required: true
+      })}{f("competenceExpiresAt", "Competence expiry (local time)", {
+        type: "datetime-local",
+        required: true
+      })}{[["whs", "Current WHS / SWMS acknowledged"], ["access", "Access and permits verified"], ["equipment", "Equipment and devices verified"], ["emergency", "Emergency and journey arrangements verified"]].map(([key, label]) => <label className={styles.check} key={key}><input type="checkbox" checked={Boolean(values[key])} disabled={busy} onChange={event => setValues(current => ({
+          ...current,
+          [key]: event.target.checked
+        }))} /><span>{label}</span></label>)}{declaration}</> : ["certify_release", "submit_release", "archive_release"].includes(action.type) ? <>{action.type === "certify_release" && f("certificationDecision", "Certification disposition", {
+        options: [{
+          value: "certified",
+          label: "Certified by the allocated assessor"
+        }, ...(workspace.projectType !== "BDAR" ? [{
+          value: "na",
+          label: "Authorised non-BAM N/A disposition"
+        }] : [])]
+      })}{values.certificationDecision === "na" && f("reason", "Non-BAM certification N/A reason", {
+        multiline: true,
+        required: true
+      })}{evidence}{declaration}</> : <p>Confirm that you are starting your allocated work. This does not complete, review or approve the task.</p>}<div className={styles.actions}><button type="submit" className={styles.primary} disabled={busy}><Check size={14} aria-hidden="true" />{busy ? "Saving / refresh required…" : "Confirm & save server action"}</button><Button onClick={onCancel} disabled={busy}>Cancel</Button></div></form>;
+}

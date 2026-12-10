@@ -3,6 +3,14 @@ const { withSentryConfig } = require("@sentry/nextjs");
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  async rewrites() {
+    return process.env.EC_QA_DESIGN_PREVIEW === "1" ? [{ source: "/", destination: "/qa-preview" }] : [];
+  },
+  experimental: {
+    outputFileTracingIncludes: {
+      "/api/project-qa/procedure": ["./docs/qa/*.docx"],
+    },
+  },
 };
 
 // Safe with zero Sentry configuration at all — source map upload is

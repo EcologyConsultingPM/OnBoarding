@@ -1,3 +1,4 @@
+import { guardQAGate } from "../../../../../../lib/qa/server";
 import { requireSession, serverError } from "../../../../../../lib/serverAuth";
 import { generateTrackerFromActivities } from "../../tracker/auto-generate/route";
 import { STANDARD_WORK_CATEGORIES } from "../../../../../../lib/projectWorkCategories";
@@ -51,6 +52,10 @@ export async function POST(request, { params }) {
     const { data: project, error: projectError } = await access.admin.from("projects").select("id, name, activities_approval_status").eq("id", projectId).maybeSingle();
     if (projectError) return Response.json({ error: projectError.message }, { status: 400 });
     if (!project) return Response.json({ error: "Project not found." }, { status: 404 });
+    if (["approve", "administrator_override"].includes(action)) {
+      const blocked = await guardQAGate(access, projectId, "G0");
+      if (blocked) return blocked;
+    }
     const now = new Date().toISOString();
 
     if (action === "request_review") {

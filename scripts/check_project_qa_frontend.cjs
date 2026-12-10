@@ -1,0 +1,136 @@
+const fs = require('fs');
+const path = require('path');
+const Module = require('module');
+const babel = require('next/dist/compiled/babel/core');
+const React = require('react');
+const render = require('react-dom/server').renderToStaticMarkup;
+const base = path.resolve(__dirname, '..');
+let overrides = {}, index = 0, states = [], auth = {};
+const reactMock = { ...React, useState(initial) { const i = index++; const value = Object.hasOwn(overrides, i) ? overrides[i] : typeof initial === 'function' ? initial() : initial; states[i] = value; return [value, () => {}]; } };
+let dashboard;
+function load(file, extra = '') {
+  const m = new Module(path.join(base, file), module);
+  m.filename = path.join(base, file); m.paths = Module._nodeModulePaths(path.dirname(m.filename));
+  const old = m.require.bind(m);
+  m.require = function(spec) {
+    if (spec === 'react') return reactMock;
+    if (spec.startsWith('@babel/runtime/')) return old('next/dist/compiled/' + spec);
+    if (spec.endsWith('AuthProvider')) return { useAuth: () => auth };
+    if (spec.endsWith('.module.css')) return { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) };
+    if (spec.endsWith('ProjectQADashboard')) return dashboard;
+    return old(spec);
+  };
+  const code = babel.transformSync(fs.readFileSync(m.filename, 'utf8') + extra, { presets: [['next/babel', { 'preset-env': { modules: 'commonjs' } }]], filename: m.filename, babelrc: false, configFile: false }).code;
+  m._compile(code, m.filename); return m.exports;
+}
+function check(condition, message) { if (!condition) throw new Error(message); console.log('PASS', message); }
+async function main() {
+  dashboard = load('components/ProjectQADashboard.js', '\nexport { QAActionForm, commentAction, releaseLifecycle, acceptedSummary };');
+  const page = load('app/qa-preview/page.js');
+  const previewProps = page.default().props.children.props;
+  check(Object.keys(previewProps.initialWorkspace.tasks).length === 251, 'preview retains exactly 251 source task IDs');
+  index = 0; overrides = {}; render(React.createElement(dashboard.default, previewProps));
+  const tabIndex = states.findIndex(value => value === 'dashboard');
+  check(tabIndex >= 0, 'locate tab hook for local rendering tests');
+  for (const tab of ['dashboard', 'stages', 'reviews', 'fieldwork', 'evidence', 'issues', 'audit', 'dates']) {
+    index = 0; overrides = { [tabIndex]: tab };
+    const html = render(React.createElement(dashboard.default, previewProps));
+    check(html.includes('Design preview · illustrative data · no live project changes'), tab + ': preview banner');
+    check(!/Confirm &amp; save|Submit for review|Edit allocation|Raise issue|Create plan|Accept my delegation/.test(html), tab + ': no mutation controls');
+    check(html.includes('/ec-qa-logo.png'), tab + ': original brand asset');
+    if (tab === 'fieldwork') check(html.includes('vegetation-survey'), 'fieldwork shows person/activity readiness');
+    if (tab === 'audit') check(html.includes('Illustrative equipment readiness issue'), 'audit shows retained illustrative event');
+  }
+  for (const detail of [{ kind: 'task', id: '02.1.01' }, { kind: 'gate', id: 'GF' }, { kind: 'plan', id: 'illustrative-plan' }, { kind: 'governance' }]) {
+    index = 0; overrides = { 14: detail };
+    const html = render(React.createElement(dashboard.default, previewProps));
+    check(html.includes('role="dialog"'), detail.kind + ': keyboard-accessible dialog renders');
+    check(!/Confirm &amp; save|Edit allocation|Record certification|Grant delegation/.test(html), detail.kind + ': inert preview drawer');
+  }
+  const commentsPreviewProps = { ...previewProps, initialWorkspace: structuredClone(previewProps.initialWorkspace) };
+  commentsPreviewProps.initialWorkspace.gates.GF.comments = [{ id: 'gate-comment', text: 'Gate blocker retained', blocking: true, authorId: 'reviewer', at: '2026-12-01T00:00:00Z' }];
+  const previewPlan = (Array.isArray(commentsPreviewProps.initialWorkspace.plans) ? commentsPreviewProps.initialWorkspace.plans : Object.values(commentsPreviewProps.initialWorkspace.plans)).find(plan => plan.id === 'illustrative-plan');
+  previewPlan.comments = [{ id: 'plan-comment', text: 'Plan blocker retained', blocking: true, authorId: 'reviewer', at: '2026-12-01T00:00:00Z' }];
+  for (const [kind, id, message] of [['gate', 'GF', 'Gate blocker retained'], ['plan', 'illustrative-plan', 'Plan blocker retained']]) {
+    index = 0; overrides = { 14: { kind, id } };
+    const html = render(React.createElement(dashboard.default, commentsPreviewProps));
+    check(html.includes(message) && html.includes('Blocking comment'), `${kind}: retained blocking review comments render`);
+    check(!html.includes('Record resolution') && !html.includes('Verify close-out'), `${kind}: read-only preview comment controls remain inert`);
+  }
+  const readinessPreviewProps = { ...previewProps, initialWorkspace: structuredClone(previewProps.initialWorkspace) };
+  const readinessPlan = (Array.isArray(readinessPreviewProps.initialWorkspace.plans) ? readinessPreviewProps.initialWorkspace.plans : Object.values(readinessPreviewProps.initialWorkspace.plans)).find(plan => plan.id === 'illustrative-plan');
+  if (readinessPlan.requirements?.[0]) readinessPlan.requirements[0].readiness = { competenceStatus: 'expired' };
+  index = 0; overrides = { [tabIndex]: 'fieldwork' };
+  check(render(React.createElement(dashboard.default, readinessPreviewProps)).includes('Competence expired'), 'fieldwork displays the server-computed competence status');
+  index = 0; overrides = {}; auth = {};
+  const signedOut = render(React.createElement(dashboard.default, {}));
+  check(signedOut.includes('Sign-in required') && !signedOut.includes('Coastal woodland'), 'signed-out live mode never exposes illustrative records');
+  const commonValues = { url: 'https://example.org/controlled-record', title: 'Local test evidence', documentVersion: '2.0', type: 'document', classification: 'internal', reason: 'Test allocation reason', declaration: 'Test personal declaration', requirements: 'team-member,vegetation-survey', requirementRows: [{ userId: 'team-member', activityId: 'vegetation-survey' }], decision: 'accepted', findings: 'Test independent findings', planId: 'PLAN_TEST' };
+  const workspace = { version: 4, governance: {}, plans: { PLAN_TEST: { id: 'PLAN_TEST', version: 2 } } };
+  const task = { id: '02.1.01', version: 2, evidence: [{ id: 'e1' }, { id: 'e2', supersedesId: 'e1' }], acceptance_criteria: ['Test criterion'] };
+  for (const type of ['start_task', 'add_evidence', 'submit_task', 'submit_gate', 'set_plan_requirements', 'review_task', 'certify_release']) {
+    index = 0; overrides = { 0: commonValues, 1: true }; let payload;
+    const action = { type, taskId: type.includes('task') || type === 'add_evidence' ? task.id : undefined, taskVersion: 2, task: { ...task, ...(type === 'start_task' ? {stageId:'03'} : {}) }, ...(type === 'submit_gate' ? { gateId: 'G1', gateVersion: 2, gate: task } : {}), ...(type === 'set_plan_requirements' ? { planId: 'PLAN_TEST', planVersion: 2, plan: { requirements: [] } } : {}) };
+    const form = dashboard.QAActionForm({ action, workspace, staff: [{ id: 'team-member', name: 'Test person' }], isAdmin: false, busy: false, onSubmit: async value => { payload = value; }, onCancel: () => {} });
+    await form.props.onSubmit({ preventDefault() {} });
+    check(payload?.type === type, type + ': produces supported action payload');
+    if (type === 'start_task') check(payload.planId === 'PLAN_TEST', 'Stage 03 start includes the selected exact released plan');
+    if (type === 'add_evidence') check(payload.evidence.url === commonValues.url, 'evidence is nested in action.evidence');
+    if (type === 'submit_task') check(payload.evidenceIds.length === 1 && payload.evidenceIds[0] === 'e2', 'submission selects exact nonsuperseded evidence set');
+    if (type === 'submit_gate') check(Array.isArray(payload.evidence) && payload.evidence.length === 1 && payload.gateVersion === 2, 'gate submission includes reconciliation evidence and exact gate version');
+    if (type === 'set_plan_requirements') check(payload.reason && payload.requirements[0].userId === 'team-member', 'readiness requirements include real selected IDs and reason');
+    if (type === 'certify_release') check(payload.evidence && payload.declaration, 'certification includes controlled evidence and personal declaration');
+  }
+  const governanceValues = { projectManagerId: 'pm', seniorEcologistId: 'senior', assessorId: 'assessor', delegatingAuthorityIds: '', projectType: 'NON_BAM' };
+  async function governancePayload(version, isAdmin = true) {
+    index = 0; overrides = { 0: governanceValues }; let payload;
+    const form = dashboard.QAActionForm({ action: { type: 'set_governance' }, workspace: { version, projectType: 'BDAR', governance: {} }, staff: [], isAdmin, busy: false, onSubmit: async value => { payload = value; }, onCancel: () => {} });
+    await form.props.onSubmit({ preventDefault() {} });
+    return { payload, html: render(form) };
+  }
+  const initialGovernance = await governancePayload(0, true);
+  check(initialGovernance.payload.projectType === 'NON_BAM', 'initial admin governance action includes selected projectType');
+  check(initialGovernance.html.includes('Initial project type (cannot be changed after setup)'), 'initial admin form exposes one-time project type selection');
+  const savedGovernance = await governancePayload(1, true);
+  check(!Object.hasOwn(savedGovernance.payload, 'projectType') && !savedGovernance.html.includes('Initial project type'), 'saved workspace project type is neither editable nor sent');
+  const nonAdminGovernance = await governancePayload(0, false);
+  check(!Object.hasOwn(nonAdminGovernance.payload, 'projectType'), 'non-admin governance action cannot send projectType');
+
+  for (const [kind, record] of [['gate', { id: 'G1', version: 7, ownerId: 'owner', reviewerId: 'reviewer' }], ['plan', { id: 'PLAN_T', version: 4, ownerId: 'owner', reviewerId: 'reviewer' }]]) {
+    for (const type of ['add_comment', 'resolve_comment', 'verify_comment']) {
+      const target = dashboard.commentAction(type, { ...record, kind }, { id: 'comment-1' });
+      index = 0; overrides = { 0: { text: 'Retained blocking issue', blocking: true, resolution: 'Corrected and linked evidence', findings: 'Independently checked' } }; let payload;
+      const form = dashboard.QAActionForm({ action: target, workspace: { version: 8, projectType: 'BDAR', governance: {} }, staff: [], isAdmin: false, busy: false, onSubmit: async value => { payload = value; }, onCancel: () => {} });
+      await form.props.onSubmit({ preventDefault() {} });
+      const idKey = kind === 'gate' ? 'gateId' : 'planId';
+      const versionKey = kind === 'gate' ? 'gateVersion' : 'planVersion';
+      check(payload?.type === type && payload[idKey] === record.id && payload[versionKey] === record.version && payload.commentId === 'comment-1', `${kind} ${type} uses exact comment target version`);
+      check(!(kind === 'gate' ? Object.hasOwn(payload, 'planId') : Object.hasOwn(payload, 'gateId')), `${kind} ${type} does not include a wrong record target`);
+    }
+  }
+
+  const historicRelease = dashboard.releaseLifecycle({ gates: { GF: { version: 2 } }, release: { status: 'approved_for_issue', submissions: [{ finalGateVersion: 1, at: '2026-01-01' }], archives: [{ finalGateVersion: 1, at: '2026-01-02' }] } });
+  check(historicRelease.currentSubmission === null && historicRelease.currentArchive === null && historicRelease.canSubmit, 'historical receipt/archive do not block current-GF reissue submission');
+  const currentReceipt = dashboard.releaseLifecycle({ gates: { GF: { version: 2 } }, release: { status: 'submitted', submissions: [{ finalGateVersion: 2, at: '2026-02-01' }], archives: [] } });
+  check(currentReceipt.currentSubmission?.finalGateVersion === 2 && currentReceipt.canArchive, 'archive is offered only after the current final-gate receipt');
+  const currentArchive = dashboard.releaseLifecycle({ gates: { GF: { version: 2 } }, release: { status: 'archived', submissions: [{ finalGateVersion: 2 }], archives: [{ finalGateVersion: 2 }] } });
+  check(!currentArchive.canSubmit && !currentArchive.canArchive, 'archived current release offers neither duplicate lifecycle action');
+
+  const progress = dashboard.acceptedSummary({ tasks: { a: { id: 'a', status: 'approved' }, b: { id: 'b', status: 'closed' }, c: { id: 'c', status: 'na_approved' }, d: { id: 'd', status: 'not_started' } }, plans: [], issues: [] }, '2026-12-10');
+  check(progress.total === 3 && progress.accepted === 2 && progress.naApproved === 1 && progress.percentage === 67, 'completion uses approved/closed applicable controls and separates approved N/A');
+  const onlyNA = dashboard.acceptedSummary({ tasks: { c: { id: 'c', status: 'na_approved' } }, plans: [], issues: [] }, '2026-12-10');
+  check(onlyNA.total === 0 && onlyNA.accepted === 0 && onlyNA.naApproved === 1 && onlyNA.percentage === 0, 'zero applicable controls report zero progress and separate N/A count');
+  const ackPlan = { id: 'P', version: 3, requirementsVersion: 2, requirements: [{ userId: 'u', activityId: 'survey' }] };
+  const ackCount = acks => dashboard.acceptedSummary({ tasks: {}, plans: [ackPlan], acknowledgements: acks, issues: [] }, '2026-12-10').acknowledgements;
+  check(ackCount([{ planId: 'P', planVersion: 3, requirementsVersion: 1, userId: 'u', activityId: 'survey' }]) === 1, 'prior requirements issuance does not satisfy current individual acknowledgement');
+  check(ackCount([{ planId: 'P', planVersion: 3, requirementsVersion: 2, userId: 'u', activityId: 'survey' }]) === 0, 'current plan/person/activity/requirements-version acknowledgement is matched');
+
+  const staffReadiness = structuredClone(previewProps);
+  const staffPlan = Object.values(staffReadiness.initialWorkspace.plans)[0];
+  staffPlan.requirements[0].readiness = {planVersion:staffPlan.version};
+  staffPlan.requirements[0].readinessStatus = {competenceStatus:'current',current:true,readinessPlanVersion:staffPlan.version,flags:{whs:true,access:true,equipment:true,emergency:true}};
+  index=0; overrides={ [tabIndex]:'fieldwork' };
+  check(render(React.createElement(dashboard.default,staffReadiness)).includes('Competence current'),'actual privacy-safe server readinessStatus renders without private expiry evidence');
+  console.log('All local frontend tests passed. No browser, live API, credentials or server used.');
+}
+main().catch(error => { console.error(error.stack); process.exitCode = 1; });

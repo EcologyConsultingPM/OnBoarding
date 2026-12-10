@@ -1,0 +1,84 @@
+{
+  "routes": [
+    {
+      "path": "/admin/ecado",
+      "title": "Admin Ecado"
+    },
+    {
+      "path": "/change-password",
+      "title": "Change Password"
+    },
+    {
+      "path": "/login",
+      "title": "Login"
+    },
+    {
+      "path": "/",
+      "title": "Ecology Consulting"
+    },
+    {
+      "path": "/reset-password",
+      "title": "Reset Password"
+    },
+    {
+      "path": "/staff/governance",
+      "title": "Staff Governance"
+    },
+    {
+      "path": "/staff/incident-reports",
+      "title": "Staff Incident Reports"
+    },
+    {
+      "path": "/staff/noticeboard",
+      "title": "Staff Noticeboard"
+    },
+    {
+      "path": "/staff/notifications",
+      "title": "Staff Notifications"
+    },
+    {
+      "path": "/staff/project-closeout",
+      "title": "Staff Project Closeout"
+    },
+    {
+      "path": "/staff/project-tracker",
+      "title": "Staff Project Tracker"
+    },
+    {
+      "path": "/staff/projects",
+      "title": "Staff Projects"
+    },
+    {
+      "path": "/staff/projects/service-requests",
+      "title": "Staff Projects Service Requests"
+    },
+    {
+      "path": "/staff/qa",
+      "title": "My internal QA tasks"
+    },
+    {
+      "path": "/staff/remote-operations",
+      "title": "Staff Remote Operations"
+    },
+    {
+      "path": "/staff/service-requests",
+      "title": "Staff Service Requests"
+    },
+    {
+      "path": "/staff/timesheets",
+      "title": "Staff Timesheets"
+    },
+    {
+      "path": "/staff/toolbox-talks",
+      "title": "Staff Toolbox Talks"
+    },
+    {
+      "path": "/staff/whs-drafts",
+      "title": "Staff Whs Drafts"
+    },
+    {
+      "path": "/qa-preview",
+      "title": "Internal QA \u2014 design preview"
+    }
+  ]
+}

@@ -136,7 +136,7 @@ const PROJECT_SETUP_STAGES = [
   { key: "review", label: "Review & activate", help: "Complete readiness checks and record the Senior Ecologist approval gate." },
 ];
 
-export default function AdminProjectSetup({ initialProjectId = null, onOpenTracker = null, onOpenCloseOut = null }) {
+export default function AdminProjectSetup({ initialProjectId = null, onOpenTracker = null, onOpenCloseOut = null, onOpenInternalQa = null }) {
   const { session } = useAuth();
   const [view, setView] = useState("list"); // list | detail
   const [projects, setProjects] = useState([]);
@@ -355,6 +355,7 @@ export default function AdminProjectSetup({ initialProjectId = null, onOpenTrack
         }}
         onOpenTracker={onOpenTracker ? () => onOpenTracker(openId) : null}
         onOpenCloseOut={onOpenCloseOut ? (projectId, name) => onOpenCloseOut(projectId || openId, name) : null}
+        onOpenInternalQa={onOpenInternalQa ? () => onOpenInternalQa(openId) : null}
         error={error}
         message={message}
       />
@@ -639,6 +640,7 @@ function ProjectDetail({
   onBack,
   onOpenTracker,
   onOpenCloseOut,
+  onOpenInternalQa,
   error,
   message,
 }) {
@@ -1297,6 +1299,11 @@ function ProjectDetail({
           value={project.name}
           onChange={(e) => setProject({ ...project, name: e.target.value })}
         />
+        {onOpenInternalQa ? (
+          <button type="button" className="aps-secondary" onClick={onOpenInternalQa} title="Open this project's internal QA stages, evidence and approvals">
+            <ClipboardCheck size={14} /> Internal QA →
+          </button>
+        ) : null}
         {onOpenCloseOut && project.activities_approval_status === "approved" ? (
           <button className="aps-secondary" onClick={() => onOpenCloseOut(projectId, project.name)} title="Open Project Close-out for this project">
             <ClipboardCheck size={14} /> Project Close-out →

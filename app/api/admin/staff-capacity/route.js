@@ -1,3 +1,4 @@
+import { loadQADeadlineEvents } from "../../../../lib/qa/calendarServer";
 import { requireSession, serverError } from "../../../../lib/serverAuth";
 import { requirePortalResource } from "../../../../lib/portalVisibility";
 import { listDirectoryUsers } from "../../../../lib/staffDirectory";
@@ -173,7 +174,7 @@ export async function capacityData(access, rangeStart, rangeEnd) {
     // their course had already been signed off.
     access.admin.from("service_requests").select("id, created_by, details, title, reviewed_at").eq("request_type", "training").eq("status", "approved"),
     access.admin.from("project_schedule_items").select("id, project_id, title, detail, start_date, end_date, milestone, progress_percent, status, generated_from_activity_id, is_active, updated_at").eq("is_active", true),
-    access.admin.from("projects").select("id, name, client_name, status, deleted_at").is("deleted_at", null).neq("status", "archived"),
+    access.admin.from("projects").select("id, name, client_name, status, deleted_at, project_lead_user_id, overseeing_senior_ecologist_user_id").is("deleted_at", null).neq("status", "archived"),
     access.admin.from("remote_tasks").select("id, assigned_to, project, task, due_date, start_date, budget_hours, deliverable, resources, notes, status, accepted_at, completed_at, declined_at, withdrawn_at").is("completed_at", null).is("declined_at", null).is("withdrawn_at", null),
     // Assigned policy and procedure reviews are real committed work with a due
     // date, so they belong in the workload picture alongside activities and
@@ -460,7 +461,8 @@ export async function capacityData(access, rangeStart, rangeEnd) {
     })),
   ];
 
-  return { ready: true, rangeStart, rangeEnd, people, calendarEvents };
+  const qaCalendar = await loadQADeadlineEvents(access, projectById, rangeStart, rangeEnd, calendarActivities);
+  return { ready: true, rangeStart, rangeEnd, people, calendarEvents: [...calendarEvents, ...qaCalendar.events], qaCalendarReady: qaCalendar.ready, qaCalendarCode: qaCalendar.code || null };
 }
 
 export async function GET(request) {

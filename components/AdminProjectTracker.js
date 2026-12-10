@@ -111,6 +111,7 @@ function emptyAllocation(source) {
 export default function AdminProjectTracker({
   onToast,
   onOpenProjectSetup,
+  onOpenInternalQa,
   initialProjectId = "",
 }) {
   const { session, isAdmin } = useAuth();
@@ -653,6 +654,9 @@ export default function AdminProjectTracker({
                   >
                     <UsersRound size={14} /> Assign team
                   </button>
+                  {onOpenInternalQa ? <button type="button" onClick={() => onOpenInternalQa(selected.id)}>
+                    <ClipboardList size={14} /> Internal QA
+                  </button> : null}
                   <ProjectTrackerExport
                     scope="project"
                     projectId={selected.id}

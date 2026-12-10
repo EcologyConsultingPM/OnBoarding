@@ -58,3 +58,15 @@ The merged full `npm test` suite and production build passed. Added tests exerci
 - [x] Local evidence: full `npm test`, production build, PGlite migration tests, Chromium importer interactions and tracker responsive/keyboard checks passed. No live test timesheets were created.
 - [x] Applied and verified the additive duplicate-guard migration on Ecology Supabase (version 20261202235538); no live timesheets or budgets were written.
 - [ ] Deploy the matching application and verify production.
+
+## Internal project QA — 10 December 2026
+
+- [x] Add per-project Internal QA in Project Operations, an authorised portfolio overview and staff completion/review/approval/acknowledgement queues, preserving existing navigation and domains.
+- [x] Include Stage 00 plus ten technical stages and all 251 task definitions, sub-items, owners, due/completion dates, evidence, reviewer/review dates, approver/approval dates and audit history. Calculate progress from accepted applicable work.
+- [x] Stage 00 checks SharePoint/DASH/project numbering, contact name/email, Senior Ecologist, proposal/acceptance, budgets/activities/hours, separate invoice-raised/issued/paid conditions, team roles, dates, Teams and client introduction evidence before commencement.
+- [x] Enforce separate named preparer/reviewer/approver at mandatory gates, scoped current delegation and server-side permissions. Admin access alone cannot sign. Persist using expected-version atomic changes and append-only audit.
+- [x] Approve the plan before individual activity/methodology acknowledgements and mobilisation approval. Material revisions/new personnel require fresh acknowledgements; competence and safety remain distinct.
+- [x] Evidence/comments/issues/authorised N/A control acceptance. Preserve originals, snapshots and review cycles; material changes reopen affected gates. G3 requires GIS plus applicable BAM-C; final issue/certification, submission and archive remain separate.
+- [x] Use existing notifications/source-refresh and relevant QA dates, preserve calendar/backup/log/error-code surfaces, and distinguish manual evidence from live integration.
+- [x] Deliver a branded formal draft QA procedure in Australian English with supplied corporate logo, Quicksand and green/blue/earth colours, plus allocation/review/approval/acknowledgement records.
+- [ ] Provide a clearly labelled read-only synthetic design preview, local automated checks and one read-only implementation review. Keep production data unchanged; deliver a development branch/PR and migration handover without auto-merging/releasing.

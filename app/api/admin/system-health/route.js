@@ -40,6 +40,11 @@ export async function GET(request) {
         tables: ["internal_register_staff", "internal_training_records"],
         note: "Configuration is not proof of a successful retained archive; check the current backup run and coverage above.",
       },
+      project_qa_backup_scope: {
+        method: "Existing daily full-schema and full-data database dump",
+        tables: ["project_qa_workspaces", "project_qa_audit", "project_qa_notifications", "project_qa_overdue_delivery"],
+        note: "The retained archive covers QA database records once the reviewed migration is applied. Controlled external evidence links do not back up SharePoint file contents.",
+      },
       backups,
       health_runs: healthRuns,
       recent_issues: healthRuns.filter((run) => run.status !== "healthy").slice(0, 10),

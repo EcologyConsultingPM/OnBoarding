@@ -1,3 +1,5 @@
+import { guardQAArchive, saveQASchedule } from "../../../../lib/qa/operationsServer";
+import { guardQAGate } from "../../../../lib/qa/server";
 import { requireSession, serverError } from "../../../../lib/serverAuth";
 import { monthlyBudgetBaselineForSources, monthlyBudgetInputError, projectOperationsBudgetSync } from "../../../../lib/projectSetupBudgetBasis";
 import { validBudgetDate } from "../../../../lib/projectBudgetPeriods";
@@ -266,6 +268,10 @@ export async function PATCH(request, { params }) {
     const body = await request.json();
     const bodyError = projectBodyError(body);
     if (bodyError) return Response.json({ error: bodyError }, { status: 400 });
+    if (["active", "complete", "archived"].includes(body.status)) {
+      const blocked = body.status === "archived" ? await guardQAArchive(access, params.projectId) : await guardQAGate(access, params.projectId, body.status === "active" ? "G0" : "GF");
+      if (blocked) return blocked;
+    }
     const explicitMonthly = body.budgetBasis === "monthly";
     const hasMonthlyInput = Object.hasOwn(body, "monthlyBudgetValue") || Object.hasOwn(body, "monthlyBudgetHours");
     if (hasMonthlyInput && !explicitMonthly || body.budgetBasis != null && !explicitMonthly) {
@@ -509,6 +515,8 @@ export async function PUT(request, { params }) {
     const incoming = body.schedule
       .filter((row) => row && typeof row.title === "string" && row.title.trim())
       .map((row, index) => ({ ...row, title: row.title.trim(), sortOrder: index + 1 }));
+    const qaScheduleResponse = await saveQASchedule(access, params.projectId, incoming);
+    if (qaScheduleResponse) return qaScheduleResponse;
     const now = new Date().toISOString();
 
     const existingResult = await access.admin

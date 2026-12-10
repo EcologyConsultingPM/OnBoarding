@@ -533,6 +533,7 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
               <>
                 <header className="st-project-heading">
                   <h2>{detailProject.name}</h2>
+                  {!detailProject.historyOnly && detailProject.isAssigned !== false ? <a className="ec-btn ec-btn--neutral" href={`/staff/qa?projectId=${encodeURIComponent(detailProject.id)}`}>Internal QA</a> : null}
                 </header>
 
                 <nav className="st-detail-tabs" role="tablist" aria-label="Project Tracker sections">

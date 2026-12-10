@@ -64,6 +64,7 @@ function routes(db) {
   const context = vm.createContext({ ...scheduling, ...hours, Response, Request, URL, Date, console,
     requireSession: async () => access, requirePortalResource: async () => null,
     serverError: (error) => Response.json({ error: error.message }, { status: 500 }),
+    loadQADeadlineEvents: async () => ({ events: [], ready: true }),
     listDirectoryUsers: async () => directory, compactAuditRecord: (record) => record,
     recordAudit: async () => { throw new Error("Unexpected audit write"); },
     patchWorkActivity: async (request, params) => { edits.push({ params, body: await request.json() }); return Response.json({ activity: { id: params.params.activityId } }); },

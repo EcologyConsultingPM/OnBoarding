@@ -1,3 +1,4 @@
+import { guardQAGate } from "../../../../../../lib/qa/server";
 import { requireSession, serverError } from "../../../../../../lib/serverAuth";
 import { listDirectoryUsers } from "../../../../../../lib/staffDirectory";
 import { resolveHoursInput, resolveAssigneeInput, hoursPayload, allocationBudgetError, selectWithHoursFlags } from "../../../../../../lib/workActivityHours";
@@ -180,6 +181,12 @@ export async function PATCH(request, { params }) {
       const progress = number(body.progressPercent);
       if (progress == null || progress < 0 || progress > 100) return Response.json({ error: "Progress must be between 0 and 100." }, { status: 400 });
       patch.progress_percent = Math.round(progress * 100) / 100;
+    }
+
+    if (["active", "qa_review", "completed"].includes(patch.status) || Number(patch.progress_percent) > 0) {
+      const fieldwork = String(patch.task_category || current.task_category || "").toLowerCase() === "fieldwork & travel";
+      const blocked = await guardQAGate(access, projectId, fieldwork ? "G1" : "G0");
+      if (blocked) return blocked;
     }
 
     let assignmentRows = [];

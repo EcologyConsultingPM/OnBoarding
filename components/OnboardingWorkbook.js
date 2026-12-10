@@ -49,6 +49,7 @@ import AdminQuotePipeline from "./AdminQuotePipeline";
 import ProjectHealthReport from "./ProjectHealthReport";
 import AdminProjectTracker from "./AdminProjectTracker";
 import ProjectCloseOut, { ProjectCloseOutSelector } from "./ProjectCloseOut";
+import ProjectQADashboard from "./ProjectQADashboard";
 import AdminWhsGovernance from "./AdminWhsGovernance";
 import AdminInternalRegisters from "./AdminInternalRegisters";
 import AdminRegulatoryWatch from "./AdminRegulatoryWatch";
@@ -4053,6 +4054,20 @@ function StaffHome({ user, onNavigate, hasAssignedOnboarding = false }) {
       href: "/staff/notifications",
     },
     {
+      key: "qa",
+      resourceKey: "staff.qa",
+      n: "QA",
+      eyebrow: "Quality & accountability",
+      title: "My QA tasks",
+      desc: "Your assigned work, independent reviews, delegated approvals and fieldwork acknowledgements.",
+      Icon: ClipboardCheck,
+      photo: "everlastings",
+      base: "#3B7438",
+      g1: "#51794a",
+      g2: "#173f29",
+      href: "/staff/qa",
+    },
+    {
       key: "projects",
       resourceKey: "staff.projects",
       n: "03",
@@ -4726,7 +4741,7 @@ export default function OnboardingWorkbook() {
       const params = new URLSearchParams(window.location.search);
       const view = params.get("projectView");
       return {
-        view: ["setup", "tracker", "portfolio", "health", "closeout"].includes(view) ? view : "setup",
+        view: ["setup", "tracker", "portfolio", "health", "closeout", "qa"].includes(view) ? view : "setup",
         id: params.get("projectId") || "",
         name: params.get("projectName") || "",
       };
@@ -4738,7 +4753,23 @@ export default function OnboardingWorkbook() {
   const [projectTrackerTargetId, setProjectTrackerTargetId] = useState(initialProjectLocation.id);
   const [projectSetupTargetId, setProjectSetupTargetId] = useState(initialProjectLocation.id || null);
   const [projectCloseOutTarget, setProjectCloseOutTarget] = useState({ id: initialProjectLocation.id, name: initialProjectLocation.name });
+  const [projectQaTargetId, setProjectQaTargetId] = useState(initialProjectLocation.id || null);
+  const [qaVisibility, setQaVisibility] = useState("loading");
   const [portfolioVisibility, setPortfolioVisibility] = useState("loading");
+
+  useEffect(() => {
+    if (!inAdminPortal || mode !== "adminprojects" || !session?.access_token) return;
+    const controller = new AbortController();
+    setQaVisibility("loading");
+    fetch("/api/portal-visibility?scope=me&resources=admin.projects.qa", {
+      headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store", signal: controller.signal,
+    }).then((response) => {
+      if (!response.ok) throw new Error("Could not check QA visibility.");
+      return response.json();
+    }).then((body) => setQaVisibility(body.visibility?.["admin.projects.qa"] === true ? "visible" : "hidden"))
+      .catch((error) => { if (error.name !== "AbortError") setQaVisibility("error"); });
+    return () => controller.abort();
+  }, [inAdminPortal, mode, session?.access_token]);
 
   useEffect(() => {
     if (!inAdminPortal || mode !== "adminprojects" || !session?.access_token) return;
@@ -4772,14 +4803,16 @@ export default function OnboardingWorkbook() {
           ? projectSetupTargetId
           : projectsSubview === "closeout"
             ? projectCloseOutTarget.id
-            : "";
+            : projectsSubview === "qa"
+              ? projectQaTargetId
+              : "";
       if (projectId) url.searchParams.set("projectId", projectId);
       else url.searchParams.delete("projectId");
       if (projectsSubview === "closeout" && projectCloseOutTarget.name) url.searchParams.set("projectName", projectCloseOutTarget.name);
       else url.searchParams.delete("projectName");
       window.history.replaceState(window.history.state, "", url.toString());
     } catch {}
-  }, [mode, projectsSubview, projectTrackerTargetId, projectSetupTargetId, projectCloseOutTarget]);
+  }, [mode, projectsSubview, projectTrackerTargetId, projectSetupTargetId, projectCloseOutTarget, projectQaTargetId]);
 
   // Compatibility for the retired standalone Health Report route. Quote
   // Pipeline and Remote Operations remain first-class administrator domains.
@@ -5308,6 +5341,14 @@ export default function OnboardingWorkbook() {
                 >
                   <ClipboardList size={13} /> Project Tracker
                 </button>
+                {qaVisibility === "visible" && <button
+                  role="tab"
+                  aria-selected={projectsSubview === "qa"}
+                  className={"admin-subtab" + (projectsSubview === "qa" ? " sel" : "")}
+                  onClick={() => { setProjectQaTargetId(null); setProjectsSubview("qa"); }}
+                >
+                  <ClipboardCheck size={13} /> Internal QA
+                </button>}
                 {portfolioVisibility === "visible" && <button
                   role="tab"
                   aria-selected={projectsSubview === "portfolio"}
@@ -5353,6 +5394,10 @@ export default function OnboardingWorkbook() {
                     setProjectCloseOutTarget({ id: projectId || "", name: projectName || "" });
                     setProjectsSubview("closeout");
                   }}
+                  onOpenInternalQa={qaVisibility === "visible" ? (projectId) => {
+                    setProjectQaTargetId(projectId || null);
+                    setProjectsSubview("qa");
+                  } : null}
                 />
               )}
               {projectsSubview === "tracker" && (
@@ -5363,8 +5408,18 @@ export default function OnboardingWorkbook() {
                     setProjectSetupTargetId(projectId);
                     setProjectsSubview("setup");
                   }}
+                  onOpenInternalQa={qaVisibility === "visible" ? (projectId) => {
+                    setProjectQaTargetId(projectId || null);
+                    setProjectsSubview("qa");
+                  } : null}
                 />
               )}
+              {projectsSubview === "qa" && (qaVisibility === "visible" ? (
+                <ProjectQADashboard
+                  projectId={projectQaTargetId}
+                  onBack={() => setProjectQaTargetId(null)}
+                />
+              ) : <p role="status">{qaVisibility === "loading" ? "Checking QA access…" : qaVisibility === "error" ? "Could not check QA access. Please refresh." : "You do not have access to Internal QA."}</p>)}
               {projectsSubview === "portfolio" && portfolioVisibility !== "visible" && (
                 <p role="status">
                   {portfolioVisibility === "loading" ? "Checking portfolio visibility…" : portfolioVisibility === "error" ? "Could not check portfolio visibility. Please refresh or contact an administrator." : "You do not have access to this portal area. Please email the Project Manager if you need access."}
