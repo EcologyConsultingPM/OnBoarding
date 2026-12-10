@@ -99,21 +99,23 @@ export default function ProjectHealthReport({ view = "health", onManageProject, 
   }), [projects]);
   const attention = useMemo(() => ({ overHours: projects.filter((project) => (project.financials?.remainingHours ?? 0) < 0).length, threshold: projects.reduce((sum, project) => sum + Number(project.activitySummary?.watchAllocations || 0), 0), paused: projects.reduce((sum, project) => sum + Number(project.activitySummary?.paused || 0), 0) }), [projects]);
 
-  if (loading) return <section className="phr"><div className="phr-loading"><Loader2 className="spin" size={18} /> Calculating active project health…</div></section>;
-  if (error) return <section className="phr"><p className="phr-error"><AlertCircle size={15} /> {error}</p></section>;
+  if (loading) return <section className="phr"><div className="phr-loading" role="status"><Loader2 className="spin" size={18} /> Calculating active project health…</div></section>;
+  if (error) return <section className="phr"><p className="phr-error" role="alert"><AlertCircle size={15} /> {error}</p></section>;
   return (
     <section className="phr" aria-label={portfolio ? "Portfolio Tracker Overview" : "Project Health Report"}>
       <header className="phr-hero">
         <div>
-          <span><BarChart3 size={16} /> Portfolio control · live project tracker data</span>
+          <span className="phr-hero-kicker"><BarChart3 size={16} /> Portfolio control · live project tracker data</span>
           <h1>{portfolio ? "Portfolio tracker overview" : "Project Health Report"}</h1>
           <p>{portfolio ? "Review active projects, quoted spend, remaining budgets and hours. Open a project to review its tracker or update its setup." : "Screen the delivery, financial and resource condition of every active Project Tracker. Budget remaining uses charge-out rates; estimated profit is the approved budget less recorded internal labour and mileage costs."}</p>
         </div>
         <ProjectTrackerExport scope="portfolio" portfolioView={portfolio} />
       </header>
-      {!financialReady ? <div className="phr-notice"><AlertCircle size={16} /> Financial tracker fields are awaiting the approved additive tracker migration. Project delivery health remains available from current activity records.</div> : null}
-      <p role="note">{financialScopeNote}</p>
-      {projects.flatMap((project) => financialNotes(project).map((note, index) => <p key={`${project.id}-${index}`} role="note" className="phr-notice"><AlertCircle size={16} /> {note}</p>))}
+      <div className="phr-notes" aria-label="Financial scope and data quality notes">
+        {!financialReady ? <div className="phr-notice" role="note"><AlertCircle size={16} /> Financial tracker fields are awaiting the approved additive tracker migration. Project delivery health remains available from current activity records.</div> : null}
+        <p role="note" className="phr-scope-note">{financialScopeNote}</p>
+        {projects.flatMap((project) => financialNotes(project).map((note, index) => <p key={`${project.id}-${index}`} role="note" className="phr-notice"><AlertCircle size={16} /> {note}</p>))}
+      </div>
       <div className="phr-summary extended">
         <SumCard label="Active projects" value={summary.active} icon={<WalletCards size={18} />} />
         <SumCard label="At risk" value={summary.atRisk} tone="risk" icon={<AlertTriangle size={18} />} />
@@ -137,9 +139,9 @@ export default function ProjectHealthReport({ view = "health", onManageProject, 
         <div className="phr-grid phr-grid--portfolio">
           <section className="phr-table-card">
             <div className="phr-table-title"><div><span className="phr-kicker">Active project health</span><h2>Portfolio tracker overview</h2></div><span>{financialReady ? "Financials active" : "Delivery health active"}</span></div>
-            <p style={{ margin: "0 0 8px", color: "#c9d9c5", fontSize: 11, lineHeight: 1.4 }}>Current work includes active, paused, information-required and QA-review activities. Next shows the first two not-commenced activities in work-plan order, not a forecast; ties use creation time and ID, and unordered activities come last.</p>
-            <button type="button" onClick={work.reload} disabled={work.loading} style={{ minHeight: 44, marginBottom: 8, padding: "7px 10px", border: "1px solid #b8c9b4", borderRadius: 7, background: "#fff", color: "#174a2b", font: "inherit", cursor: work.loading ? "wait" : "pointer" }}>Refresh activities</button>
-            {work.error ? <p className="phr-notice" role="alert">Project activities are unavailable. {work.error} <button type="button" onClick={work.reload}>Try again</button></p> : null}
+            <p className="phr-work-note">Current work includes active, paused, information-required and QA-review activities. Next shows the first two not-commenced activities in work-plan order, not a forecast; ties use creation time and ID, and unordered activities come last.</p>
+            <button type="button" className="phr-refresh" onClick={work.reload} disabled={work.loading}>Refresh activities</button>
+            {work.error ? <p className="phr-notice" role="alert">Project activities are unavailable. {work.error} <button type="button" className="phr-refresh" onClick={work.reload}>Try again</button></p> : null}
             {rows.length ? <>
               <p className="phr-scroll-hint">Scroll horizontally to see all columns when needed.</p>
               <div className="phr-table-wrap" role="region" aria-label="Portfolio tracker table; scroll horizontally if needed" tabIndex={0}>

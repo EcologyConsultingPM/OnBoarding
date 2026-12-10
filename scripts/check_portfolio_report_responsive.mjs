@@ -41,6 +41,11 @@ for (const width of [320, 375, 768, 1024, 1440]) {
   assert.equal(declaration(".phr .phr-table-card", "min-width", width), "0", `${width}px: table card can shrink`);
   assert.match(declaration(".phr", "font-family", width), /Archivo/, `${width}px: report uses portal typography`);
   assert.match(declaration(".phr .phr-table-title h2", "font-family", width), /Newsreader/, `${width}px: headings use portal typography`);
+  assert.equal(declaration(".phr", "color", width), "#233b2d", `${width}px: workspace text is dark, not inherited pale text`);
+  assert.equal(declaration(".phr", "background", width), "#f4f4ee", `${width}px: report owns its light surface`);
+  assert.equal(declaration(".phr .phr-controls-fields select", "min-height", width), "44px", `${width}px: filter controls are touch-sized`);
+  assert.equal(declaration(".phr .phr-table .phr-actions button", "min-height", width), "44px", `${width}px: project actions are touch-sized`);
+  assert.equal(declaration(".phr .phr-summary.extended", "margin", width), "0", `${width}px: metric margins do not compound report gaps`);
   if (width <= 660) {
     assert.equal(declaration(".phr .phr-table tbody td", "display", width), "block", `${width}px: data cells stack`);
     assert.equal(declaration(".phr .phr-table tbody td::before", "content", width), "attr(data-label)", `${width}px: stacked cells retain visible labels`);
@@ -63,6 +68,11 @@ assert.equal(declaration(".phr .phr-table tbody td::before", "content", 1440, 40
 assert.match(declaration(".phr .phr-grid", "grid-template-columns", 1440, 820), /minmax\(0, 1fr\)/, "Manual tablet width stacks the main and side regions");
 assert.match(declaration(".phr .phr-controls-fields", "grid-template-columns", 1440, 820), /repeat\(2/, "Manual tablet width adapts the filter controls");
 assert.equal(declaration(".phr .phr-table-wrap", "overflow-x", 1440, 820), "auto", "Manual tablet width retains local table scrolling");
+
+assert.equal(declaration(".phr .phr-notice", "margin", 1440), "0", "Grouped financial notices do not accumulate paragraph margins");
+assert.equal(declaration(".phr .phr-work-note", "color", 1440), "#405847", "Work explanation stays readable on the white table card");
+assert.match(css, /\.aps-stage-nav\s*\{[^}]*repeat\(auto-fit, minmax\(145px, 1fr\)\)/s, "Desktop stage grid accommodates all seven labels");
+assert.match(css, /\.aps-stage-tab strong\s*\{[^}]*line-height:\s*1\.4;[^}]*overflow-wrap:\s*anywhere;[^}]*white-space:\s*normal/s, "Stage labels wrap rather than disappear in ellipses");
 
 const projects = [
   { id: "p1", name: "Beta Project", clientName: "Client A", health: "Watch", taskCompletion: 60, teamCount: 2, trackerVisible: true, financials: { chargeOutSpend: 1250, remainingBudget: -30, estimatedProfit: 200, remainingHours: 4 }, activitySummary: {} },
@@ -95,6 +105,9 @@ function find(node, predicate, found = []) {
   return found;
 }
 let tree = render();
+assert.equal(find(tree, (node) => node.props.className === "phr-notes").length, 1, "Financial scope and warnings share a compact group");
+assert.equal(find(tree, (node) => node.props.className === "phr-work-note").length, 1, "Work explanation uses a scoped readability class");
+assert.equal(find(tree, (node) => node.props.className === "phr-refresh").length, 1, "Refresh uses its reusable touch-sized action class");
 const table = find(tree, (node) => node.type === "table")[0];
 assert(table, "The real portfolio table remains present");
 assert.equal(table.props.role, "table");
@@ -131,4 +144,4 @@ tree = render();
 assert.equal(find(tree, (node) => node.type === "table").length, 0, "Health report no longer duplicates the separately controlled portfolio table");
 assert.equal(find(tree, (node) => node.type === "aside" && node.props.className === "phr-side").length, 1, "Health report retains its health actions and drivers");
 assert.match(source, /portfolio \? "\/api\/admin\/project-tracker\?view=portfolio"/, "Portfolio data requests are independently visibility checked");
-console.log("Portfolio report responsive PASS: offline 320/375/768/1024/1440px and constrained manual-display CSS contracts, portal typography, distinct Health and Portfolio views, table semantics, filters, reset, sort, and project callbacks.");
+console.log("Portfolio report responsive PASS: offline 320/375/768/1024/1440px and constrained manual-display CSS contracts, explicit light surfaces, compact notices, 44px controls, wrapping stage labels, portal typography, distinct Health and Portfolio views, table semantics, filters, reset, sort, and project callbacks.");

@@ -21,6 +21,7 @@ import { useAuth } from "../lib/AuthProvider";
 import ProjectTrackerExport from "./ProjectTrackerExport";
 import AdminTimesheetImporter from "./AdminTimesheetImporter";
 import ProjectRoleCostOverview from "./ProjectRoleCostOverview";
+import ProjectQADashboard from "./ProjectQADashboard";
 import { budgetPeriodLabel, monthBudgetPeriod, serviceMonthForSource } from "../lib/projectBudgetPeriods";
 import { PROJECT_SOURCES_CHANGED } from "../lib/projectSourceSignals";
 import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories";
@@ -112,6 +113,7 @@ export default function AdminProjectTracker({
   onToast,
   onOpenProjectSetup,
   onOpenInternalQa,
+  qaVisibility = "hidden",
   initialProjectId = "",
 }) {
   const { session, isAdmin } = useAuth();
@@ -654,7 +656,7 @@ export default function AdminProjectTracker({
                   >
                     <UsersRound size={14} /> Assign team
                   </button>
-                  {onOpenInternalQa ? <button type="button" onClick={() => onOpenInternalQa(selected.id)}>
+                  {qaVisibility === "visible" ? <button type="button" onClick={() => setDetailView("qa")}>
                     <ClipboardList size={14} /> Internal QA
                   </button> : null}
                   <ProjectTrackerExport
@@ -666,7 +668,10 @@ export default function AdminProjectTracker({
                 </div>
               </div>
 
-              <TrackerDetailTabs detailView={detailView} setDetailView={setDetailView} />
+              <TrackerDetailTabs detailView={detailView} setDetailView={setDetailView} qaVisibility={qaVisibility} />
+              {detailView === "qa" ? qaVisibility === "visible" ? (
+                <ProjectQADashboard key={selected.id} projectId={selected.id} embedded />
+              ) : <p role="status">{qaVisibility === "loading" ? "Checking QA access…" : qaVisibility === "error" ? "Could not check QA access. Please refresh." : "You do not have access to Internal QA."}</p> : null}
 
               <div className="apt-metrics">
                 <Metric
@@ -1410,18 +1415,19 @@ export default function AdminProjectTracker({
   );
 }
 
-function TrackerDetailTabs({ detailView, setDetailView }) {
+function TrackerDetailTabs({ detailView, setDetailView, qaVisibility }) {
   const tabs = [
     ["overview", "Overview"],
     ["budget", "Budget & variations"],
     ["role-costs", "Role Cost Overview"],
     ["timesheets", "Timesheets"],
     ["activities", "Work activities"],
+    ...(qaVisibility === "visible" ? [["qa", "Internal QA"]] : []),
   ];
   return (
     <nav className="apt-tabs apt-detail-tabs" aria-label="Selected project details">
       {tabs.map(([value, label]) => (
-        <button type="button" key={value} className={detailView === value ? "selected" : ""} onClick={() => setDetailView(value)}>
+        <button type="button" key={value} className={detailView === value ? "selected" : ""} aria-current={detailView === value ? "page" : undefined} onClick={() => setDetailView(value)}>
           {value === "overview" ? <BarChart3 size={14} /> : value === "timesheets" ? <ClipboardList size={14} /> : value === "activities" ? <CheckCircle2 size={14} /> : <FileSpreadsheet size={14} />} {label}
         </button>
       ))}

@@ -4,7 +4,7 @@ This upgrade extends the existing Ecology Consulting `EcologyConsultingPM/OnBoar
 
 ## What is added
 
-Project Operations has an Internal QA portfolio view. Project Setup and Project Tracker open the selected project's QA workspace. The Staff Portal has My QA tasks and project-specific links. The workspace uses the supplied Stage 00 and technical Stages 01–10, retaining all 251 catalogue task IDs, including the explicitly labelled additional controls from the prose-only sections.
+Project Operations retains an Internal QA portfolio view. Initiate & plan configures QA at step 6 after Schedule, followed by step 7 Review & activate. Each selected Project Tracker embeds Internal QA immediately after Work activities. The Staff Portal has My QA tasks and project-specific links. The workspace uses the supplied Stage 00 and technical Stages 01–10, retaining all 251 catalogue task IDs, including the explicitly labelled additional controls from the prose-only sections.
 
 Named task owners submit evidence and a personal declaration. The allocated reviewer records findings against the submitted version. Critical deliverables and gates then require a different delegated approver. Current, personally accepted, in-scope delegation is checked on the server. Administrator access is not technical signing authority. Controlled plans require separate technical approval, individual activity/version acknowledgements and evidenced readiness before fieldwork release.
 
@@ -20,7 +20,7 @@ The editable corporate procedure is `EC_Ecological_Project_QA_Procedure_Draft.do
 
 ## Database migration order
 
-Apply these reviewed additive files to a staging clone first, then through the existing controlled Supabase release process:
+These reviewed additive files were approved by the owner and applied to existing Supabase project qjsdglkipgncttztksxl on 10 December 2026. Do not reapply them:
 
 1. `sql/2026-12-10-project-qa-visibility.sql` extends the visibility key constraint while preserving its existing expression and keys.
 2. `sql/2026-12-10-project-qa.sql` adds QA workspaces, audit, notification receipts and the service-only atomic commit RPC.
@@ -39,7 +39,7 @@ Evidence is a controlled HTTPS link with document version and classification. Th
 
 The existing daily full-schema/full-data backup workflow covers the QA database tables once installed. External SharePoint file contents need their own retained backup; storing their links is not file backup. Portal Management keeps the existing backup-run, health-log and error-code display, with added QA scope metadata. Verify a retained archive and restore on the established backup process before treating the release as protected.
 
-No production migration, merge or deployment is performed by this development handover. Deployment requires the reviewed migrations followed by the matching application release; never expose a half-applied schema as a usable QA module. Local checks use fresh PGlite databases and synthetic records, not the live Supabase database.
+The four QA migrations are applied: 20261210041931, 20261210041947, 20261210042002 and 20261210042016. Live metadata verified tables, RLS, service-only functions, visibility keys and triggers, with zero QA records created. Backup run 48470699390 failed URI validation and produced no archive; the owner explicitly deferred repair and authorised proceeding. No application merge or production promotion is performed by this handover. The matching application release remains separate. Local checks use fresh PGlite databases and synthetic records, not the live Supabase database.
 
 ## Automated checks
 
@@ -47,7 +47,7 @@ The full `npm test` suite and `npm run build` passed on 10 December 2026. The QA
 
 One independent read-only implementation review found workflow and integration defects. The corrections cover commencement and field-release gates, initial non-BAM configuration, controlled-plan invalidation after material changes, current final-release archive receipts, atomic schedule/activity/history updates, comment close-out, governance project-manager authority and applicable-task progress. Targeted checks and the full suite passed after these corrections.
 
-HTTP checks returned 200 for the development design Preview and the 20-route manifest, and 401 for anonymous QA access. Production column metadata was checked read-only: schedule start/end fields are text and linked activity start/due fields are dates. The isolated schedule tests use those exact types. No browser automation, live authenticated workflow, real project sign-off or production data mutation was used for validation. Complete the staging three-person workflow and backup-restore verification before production activation.
+HTTP checks returned 200 for the development design Preview and the 20-route manifest, and 401 for anonymous QA access. Production column metadata was checked read-only: schedule start/end fields are text and linked activity start/due fields are dates. The isolated schedule tests use those exact types. No browser automation, live authenticated workflow, real project sign-off or production data mutation was used for validation. Authenticated staging acceptance remains untested; backup repair is deferred by the owner, not completed.
 
 ## Review branch
 
@@ -63,10 +63,40 @@ Project-level accepted budget, recorded spend and remaining money/hours are visi
 
 Browsing does not create team membership, an activity assignment or a QA delegation. Team membership comes from current project roles, active allocations and accepted current work assignments, not historical time contributors. The overview has no amendment controls. Links to personal activity work and member QA open the existing authenticated workspaces; their existing ownership, acceptance, delegation and gate checks remain authoritative. Teams, budgets and schedules remain administrator-maintained.
 
-The interface refreshes on existing source-change signals, return to the page and a visible-page interval. `/staff-projects-preview` is a separate synthetic, read-only design page linked from the QA design preview. It never loads live records or creates approvals. The open Word procedure was not edited. This extension requires no additional database migration; the QA module's four earlier release migrations remain pending as documented above.
+The interface refreshes on existing source-change signals, return to the page and a visible-page interval. `/staff-projects-preview` is a separate synthetic, read-only design page linked from the QA design preview. It never loads live records or creates approvals. The open Word procedure was not edited. This extension requires no additional database migration; the QA module's four earlier release migrations are applied as documented above.
 
 The single independent read-only staff-extension review found two confirmed defects, now corrected. An explicit link to an unavailable controlled tracker shows an unavailable message instead of opening a saved or unrelated project. A deliberate subsequent project selection remains possible. QA gate currency is checked against the current active directory and current project team, including controlled-plan participants; missing team data cannot produce a current approval. No underlying private blockers or readiness records are disclosed.
 
-The full test suite passed before these two corrections. After correction, the staff command passed all 18 isolated backend groups and browser-free frontend checks. Existing QA engine/API/SQL/calendar/operations/frontend checks and affected tracker persistence, assignment, history and visibility checks passed. The final production build passed. The earlier QA staging workflow, production migration/release and backup-restore prerequisites still apply; no live authenticated workflow was tested.
+The full test suite passed before these two corrections. After correction, the staff command passed all 18 isolated backend groups and browser-free frontend checks. Existing QA engine/API/SQL/calendar/operations/frontend checks and affected tracker persistence, assignment, history and visibility checks passed. The final production build passed. Authenticated QA staging acceptance and matching application release remain outstanding. Backup repair is explicitly deferred; no live authenticated workflow was tested.
 
 Final development HTTP checks returned 200 for the home/QA preview, staff project preview and 21-route JSON manifest, and 401 for anonymous overview access with `Cache-Control: private, no-store, max-age=0`. Next.js supplies its own framework `Vary` header on the HTTP response; the route helper's additional `Authorization` value is not retained by Next.js 14. Privacy depends on authenticated access, explicit allowlists and the non-cacheable response, not a claimed retained `Vary: Authorization` header. The production build has only the existing CSS compatibility warning and absent local Supabase configuration notice.
+
+## QA setup and tracker follow-up
+
+Step 6 embeds the same permission-checked project workspace, with guidance for governance, individual allocations, dates, authorised N/A and G0. Configuration readiness means saved named governance, separately reporting missing allocations/dates and technical approval. Each form saves its own audited action; Continue does not save an open form or approve G0. A project must be saved before QA mounts. Setup navigation/readiness are GET-only. Existing server G0/G1/GF and independent signing remain unchanged.
+
+The selected tracker adds Internal QA immediately after Work activities, bound to the selected ID and remounted on project change. The workbook passes actual admin.projects.qa visibility into setup/tracker; hidden/loading/failed access never mounts QA. The staff directory remains read-only.
+
+The proposal's core process is present: Stage 00–10, individual roles, applicability separate from progress, reasoned authorised N/A, controlled evidence, independent review/approval, amendment/resubmission history, progress, queues, blockers and audit. The 251-control catalogue follows the more detailed supplied procedure, not a literal copy of the shorter illustrative table. Technical acceptance is a retained review decision leading to Awaiting approval, not an extra selectable task state.
+
+Remaining suggested features: stage-level inheritance/bulk allocation, separate draft/review/approval deadlines, average review/approval duration and amendment-cycle analytics, the full priority/review/conditional-approval/evidence/amendment/delegation dropdown set, binary uploads and live external connectors. Forms only offer outcomes supported by the server; no generic status dropdown bypasses it.
+
+### Regulatory establishment and fieldwork
+
+The additional attachment strengthens existing mandatory establishment assessment 00.07.01 and linked accreditation, methodology, scientific-licence, ethics, permits, reference and specialist controls. Setup and Stage 00 show a dedicated regulatory group. All seven domains must be considered; a domain's reasoned non-applicability finding is retained within the assessment, which itself cannot be N/A. No extra task IDs or duplicate checklist persistence are created. Named submission, independent review, exact evidence and G0 govern the record.
+
+Animal-ethics evidence covers actual approved application/ARA, methods, locations, PI/AI/Other Participants, subcontractor coverage, competency/supervision, commencement notification, conditions, approved changes and required reporting. Technical checks remain G1 prerequisites; material evidence/role changes reopen the existing gate/plan workflow. BAM-C/final-data/report controls recheck applicable licence/accreditation requirements at relevant stages. A licence does not make BAM-C universally applicable.
+
+The named ACEC sharing agreement, guidance, notification and reporting forms are not among available shared files. The UI requires project-specific evidence and does not claim independent authority verification. No government submission or automatic accreditation validation is implemented. WHS remains separate; the Word SOP and its approval fields are unchanged.
+
+### Recovered follow-up validation
+
+The sandbox interruption lost uncommitted follow-up edits; the prior checkpoint and GitHub branch survived. All requested follow-up source was restored before the full `npm test` suite and production build passed at 16:30 AEDT on 10 December 2026. Pre-interruption results are not used as evidence for the recovered source.
+
+The bounded read-only review finished the previously interrupted lifecycle, activation and overlay checks. It confirmed two defects: an older parent readiness GET could overwrite a newer dashboard workspace, and article isolation kept the QA overlay below the sticky setup footer. Both are corrected. Parent GET and dashboard callbacks now share a project/session/visibility-checked version floor. Loading/error clears cannot restore older approval data; identity changes invalidate old responses and remount the embedded workspace. Embedded article isolation is disabled, while responsive containment remains on its body, outside the fixed overlay.
+
+After correction, the real-component frontend, integration and monthly-budget checks passed. The integration test executes the actual parent hook/effect with deferred in-memory responses, including old-version, same-version, project/session/access changes and permission/error clears. The frontend test checks the overlay/footer cascade. These are not browser geometry or live authenticated acceptance tests. The existing authoritative G0/G1/GF, independent roles, evidence and delegation guards remain intact, including the deliberate legacy exception before a QA workspace is first saved.
+
+Portfolio checks passed 574 assertions across seven viewport/container cases, with minimum checked resting-state text contrast 5.70:1. They exercise actual report/export/activity rendering, loading/error/empty states, selected export labels, unknown/zero/negative financials and 44px controls. The regulatory suite passed with 35 expected workflow denials, protected catalogue identity/applicability and unchanged engine/template. Existing financial-export and navigation checks passed. No browser, real sign-off, timesheet change, backup repair or additional migration was performed.
+
+The final corrected production build passed at 16:37 AEDT. Its warnings concern existing CSS compatibility and absent local Supabase configuration. The managed development runtime then restarted successfully. HTTP checks returned 200 for home/QA preview, staff project preview and the complete 21-route JSON manifest; anonymous QA and staff overview returned 401, with private/no-store overview caching. No production merge or promotion was performed.

@@ -5386,6 +5386,7 @@ export default function OnboardingWorkbook() {
               {projectsSubview === "setup" && (
                 <AdminProjectSetup
                   initialProjectId={projectSetupTargetId}
+                  qaVisibility={qaVisibility}
                   onOpenTracker={(projectId) => {
                     setProjectTrackerTargetId(projectId || "");
                     setProjectsSubview("tracker");
@@ -5403,6 +5404,7 @@ export default function OnboardingWorkbook() {
               {projectsSubview === "tracker" && (
                 <AdminProjectTracker
                   initialProjectId={projectTrackerTargetId}
+                  qaVisibility={qaVisibility}
                   onToast={showToast}
                   onOpenProjectSetup={(projectId) => {
                     setProjectSetupTargetId(projectId);

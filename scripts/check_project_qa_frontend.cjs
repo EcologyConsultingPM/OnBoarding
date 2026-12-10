@@ -32,6 +32,32 @@ async function main() {
   index = 0; overrides = {}; render(React.createElement(dashboard.default, previewProps));
   const tabIndex = states.findIndex(value => value === 'dashboard');
   check(tabIndex >= 0, 'locate tab hook for local rendering tests');
+  const stageIndex = states.findIndex(value => value === (previewProps.initialWorkspace.previewStageId || '00'));
+  check(stageIndex >= 0, 'locate stage hook for regulatory establishment rendering');
+  for (const setupMode of [false, true]) {
+    index = 0; overrides = { [stageIndex]: '00' };
+    const embedded = render(React.createElement(dashboard.default, { ...previewProps, embedded: true, setupMode }));
+    check(embedded.includes(`data-qa-context="${setupMode ? 'setup' : 'tracker'}"`) && !embedded.includes('<h1') && embedded.includes(`<h2>${setupMode ? 'QA process setup' : 'Internal QA'}</h2>`), 'embedded ' + (setupMode ? 'setup' : 'tracker') + ': contextual second-level heading');
+    check(!/Confirm &amp; save|Submit for review|Edit allocation|Grant delegation/.test(embedded), 'embedded preview does not gain mutation permissions');
+    if (setupMode) {
+      check(embedded.includes('Distinct named role allocations') && embedded.includes('Without a due date') && embedded.includes('Configuration saved means named governance has been retained') && embedded.includes('Continue does not save an open form or approve G0'), 'setup counts and guidance distinguish configuration from completion and approval');
+    }
+    check(embedded.includes('Regulatory, accreditation &amp; licensing requirements') && embedded.includes('all seven considerations') && embedded.includes('the assessment itself cannot be N/A'), 'mandatory regulatory establishment group renders without an N/A bypass');
+    check(embedded.includes('Associate Investigators') && embedded.includes('Subcontractor coverage') && embedded.includes('Commencement notification') && embedded.includes('Conditions, changes &amp; reporting'), 'detailed animal-ethics evidence is available in setup and Stage 00');
+  }
+  const qaCss = fs.readFileSync(path.join(base, 'components/ProjectQADashboard.module.css'), 'utf8');
+  check(/\.embedded \.body\s*\{[^}]*container-type: inline-size/.test(qaCss) && !/\.root\s*\{[^}]*container-type/.test(qaCss) && /\.overlay\s*\{[^}]*position: fixed/.test(qaCss), 'container responsiveness stays on the body, outside the viewport-fixed overlay');
+  const postcss = require('postcss');
+  let embeddedIsolation, overlayZ, footerZ;
+  postcss.parse(qaCss).walkRules(rule => {
+    if (rule.parent.type !== 'root') return;
+    if (rule.selector === '.root' || rule.selector === '.embedded') rule.walkDecls('isolation', declaration => { embeddedIsolation = declaration.value; });
+    if (rule.selector === '.overlay') rule.walkDecls('z-index', declaration => { overlayZ = Number(declaration.value); });
+  });
+  postcss.parse(fs.readFileSync(path.join(base, 'app/globals.css'), 'utf8')).walkRules(rule => {
+    if (rule.parent.type === 'root' && rule.selector === '.aps-stage-actions') rule.walkDecls('z-index', declaration => { footerZ = Number(declaration.value); });
+  });
+  check(embeddedIsolation === 'auto' && overlayZ > footerZ, 'embedded overlay escapes article isolation and stacks above the sticky setup footer');
   for (const tab of ['dashboard', 'stages', 'reviews', 'fieldwork', 'evidence', 'issues', 'audit', 'dates']) {
     index = 0; overrides = { [tabIndex]: tab };
     const html = render(React.createElement(dashboard.default, previewProps));

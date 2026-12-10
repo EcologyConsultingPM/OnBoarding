@@ -288,7 +288,7 @@ assert(ui.includes("Actuals remain month-specific"));
 assert.equal((ui.match(/disabled=\{Boolean\(monthlyBudgetBaseline && !monthlyBudgetBaseline.uniform\)\}/g) || []).length, 2);
 assert.equal((ui.match(/disabled=\{activitiesBusy \|\| \(activeStage === "details" && Boolean\(monthlyBudgetBaseline && !monthlyBudgetBaseline.uniform\)\)\}/g) || []).length, 2);
 const readinessCode = ui.slice(ui.indexOf("  const stageChecks = {"), ui.indexOf("  const stageIndex ="));
-const readiness = { ...helpers, project, monthlyBudgetBaseline: { uniform: true }, monthlyBudgetInputs: { value: 0, hours: 0 }, allocations: [], deliverables: [], activities: [], schedule: [] };
+const readiness = { ...helpers, project, qaVisibility: "hidden", qaSetup: { configured: false }, monthlyBudgetBaseline: { uniform: true }, monthlyBudgetInputs: { value: 0, hours: 0 }, allocations: [], deliverables: [], activities: [], schedule: [] };
 vm.createContext(readiness); vm.runInContext(readinessCode + "\nthis.ready = stageChecks.details;", readiness);
 assert.equal(readiness.ready, true, "A valid zero monthly baseline must not be treated as blank or prevent details progression.");
 const pkg = JSON.parse(await read("package.json"));

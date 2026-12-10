@@ -19,6 +19,9 @@ import {
 import { useAuth } from "../lib/AuthProvider";
 import ProjectGantt from "./ProjectGantt";
 import ProjectChargeRates from "./ProjectChargeRates";
+import ProjectQADashboard from "./ProjectQADashboard";
+import { qaConfigurationSummary, qaWorkspaceStateUpdate } from "../lib/qa/configuration.mjs";
+import { PROJECT_SOURCES_CHANGED } from "../lib/projectSourceSignals";
 import { ACTIVITY_STATUS } from "./ProjectHealth";
 import { TIME_CATEGORIES, wbsForDeliverable } from "../lib/ecologicalWbs";
 import { monthlyBudgetInputError } from "../lib/projectSetupBudgetBasis";
@@ -133,10 +136,11 @@ const PROJECT_SETUP_STAGES = [
   { key: "deliverables", label: "Deliverables", help: "Define the outputs the project must produce." },
   { key: "activities", label: "Work activities", help: "Break deliverables into assigned, budgeted and dated activities. Set delivery status and completion in the next Schedule step." },
   { key: "schedule", label: "Schedule", help: "Review the delivery sequence, milestones, status and completion measures for linked work activities." },
+  { key: "qa", label: "QA process setup", help: "Configure this project’s QA pathway, named delegates, due dates and authorised N/A decisions. Saving configuration does not grant commencement approval." },
   { key: "review", label: "Review & activate", help: "Complete readiness checks and record the Senior Ecologist approval gate." },
 ];
 
-export default function AdminProjectSetup({ initialProjectId = null, onOpenTracker = null, onOpenCloseOut = null, onOpenInternalQa = null }) {
+export default function AdminProjectSetup({ initialProjectId = null, onOpenTracker = null, onOpenCloseOut = null, onOpenInternalQa = null, qaVisibility = "hidden" }) {
   const { session } = useAuth();
   const [view, setView] = useState("list"); // list | detail
   const [projects, setProjects] = useState([]);
@@ -356,6 +360,7 @@ export default function AdminProjectSetup({ initialProjectId = null, onOpenTrack
         onOpenTracker={onOpenTracker ? () => onOpenTracker(openId) : null}
         onOpenCloseOut={onOpenCloseOut ? (projectId, name) => onOpenCloseOut(projectId || openId, name) : null}
         onOpenInternalQa={onOpenInternalQa ? () => onOpenInternalQa(openId) : null}
+        qaVisibility={qaVisibility}
         error={error}
         message={message}
       />
@@ -641,6 +646,7 @@ function ProjectDetail({
   onOpenTracker,
   onOpenCloseOut,
   onOpenInternalQa,
+  qaVisibility,
   error,
   message,
 }) {
@@ -720,6 +726,52 @@ function ProjectDetail({
   const [gateBusy, setGateBusy] = useState(false);
   const [activeStage, setActiveStage] = useState("details");
   const [stageSaving, setStageSaving] = useState(false);
+  const [qaState, setQaState] = useState(null);
+  const qaIdentityRef = useRef(null);
+  const accessToken = session?.access_token;
+  const actorId = session?.user?.id;
+  if (!qaIdentityRef.current
+    || qaIdentityRef.current.projectId !== projectId
+    || qaIdentityRef.current.accessToken !== accessToken
+    || qaIdentityRef.current.actorId !== actorId
+    || qaIdentityRef.current.userId !== userId
+    || qaIdentityRef.current.visibility !== qaVisibility
+    || qaIdentityRef.current.auth !== auth) {
+    qaIdentityRef.current = { projectId, accessToken, actorId, userId, visibility: qaVisibility, auth, generation: (qaIdentityRef.current?.generation || 0) + 1 };
+  }
+  const qaIdentity = qaIdentityRef.current;
+  const updateQaState = useCallback((next) => {
+    setQaState((current) => {
+      // Old callbacks are invalid as soon as project/session/access changes,
+      // including the render before the previous GET effect is cleaned up.
+      if (qaIdentityRef.current !== qaIdentity) return current;
+      if (qaIdentity.visibility !== "visible" || !qaIdentity.projectId || !qaIdentity.accessToken) return null;
+      return qaWorkspaceStateUpdate(current, next, qaIdentity);
+    });
+  }, [qaIdentity]);
+  const qaSetup = qaConfigurationSummary(qaState?.identity === qaIdentity ? qaState.workspace : null);
+  useEffect(() => {
+    if (qaVisibility !== "visible" || !projectId || !session?.access_token) {
+      setQaState(null);
+      return;
+    }
+    let disposed = false;
+    let generation = 0;
+    const refreshQa = async (event) => {
+      if (event?.detail?.projectId && event.detail.projectId !== projectId) return;
+      const request = ++generation;
+      try {
+        const response = await auth("GET", `/api/project-qa?projectId=${encodeURIComponent(projectId)}`);
+        const data = await response.json();
+        if (!disposed && request === generation) updateQaState({ projectId, workspace: response.ok ? data.workspace : null });
+      } catch {
+        if (!disposed && request === generation) updateQaState({ projectId, workspace: null });
+      }
+    };
+    refreshQa();
+    window.addEventListener(PROJECT_SOURCES_CHANGED, refreshQa);
+    return () => { disposed = true; window.removeEventListener(PROJECT_SOURCES_CHANGED, refreshQa); };
+  }, [projectId, qaVisibility, session?.access_token, auth, updateQaState]);
   const stageTopRef = useRef(null);
   const activitiesBusy = deletingActivities || savingActivities || stageSaving || quickAddBusy || loadingProject;
   useEffect(() => {
@@ -1192,13 +1244,14 @@ function ProjectDetail({
       });
     })(),
     schedule: schedule.some((item) => item.title?.trim() && (item.startDate || item.endDate)),
+    qa: qaVisibility === "visible" && qaSetup.configured,
     review: project?.activities_approval_status === "approved",
   };
 
   const stageIndex = PROJECT_SETUP_STAGES.findIndex((stage) => stage.key === activeStage);
   const currentStage = PROJECT_SETUP_STAGES[stageIndex] || PROJECT_SETUP_STAGES[0];
   const nextStage = PROJECT_SETUP_STAGES[stageIndex + 1] || null;
-  const setupReadyForReview = ["details", "team", "deliverables", "activities", "schedule"].every((key) => stageChecks[key]);
+  const setupReadyForReview = ["details", "team", "deliverables", "activities", "schedule"].every((key) => stageChecks[key]) && (qaVisibility === "hidden" || stageChecks.qa);
 
   const saveStage = async (advance = false) => {
     if (deletingActivitiesRef.current || stageSaving || savingActivities || loadingProject) return;
@@ -1210,6 +1263,7 @@ function ProjectDetail({
         deliverables: "Add at least one deliverable before continuing.",
         activities: "Add at least one activity with a title, one or more staff members, budgeted hours for each person, and a start or due date before continuing.",
         schedule: "Add at least one dated schedule item before continuing.",
+        qa: qaVisibility === "hidden" ? null : "Save named QA governance in step 6 before continuing. QA access must finish loading successfully.",
       };
       if (advance && validationMessages[activeStage] && !stageChecks[activeStage]) {
         fail(validationMessages[activeStage]);
@@ -1300,8 +1354,8 @@ function ProjectDetail({
           onChange={(e) => setProject({ ...project, name: e.target.value })}
         />
         {onOpenInternalQa ? (
-          <button type="button" className="aps-secondary" onClick={onOpenInternalQa} title="Open this project's internal QA stages, evidence and approvals">
-            <ClipboardCheck size={14} /> Internal QA →
+          <button type="button" className="aps-secondary" onClick={() => goToStage("qa")} title="Configure this project’s QA pathway in step 6">
+            <ClipboardCheck size={14} /> QA process setup →
           </button>
         ) : null}
         {onOpenCloseOut && project.activities_approval_status === "approved" ? (
@@ -1329,7 +1383,7 @@ function ProjectDetail({
               onClick={() => goToStage(stage.key)}
             >
               <span>{stageChecks[stage.key] ? <CheckCircle2 size={15} /> : index + 1}</span>
-              <div><strong>{stage.label}</strong><small>{stageChecks[stage.key] ? "Complete" : "In progress"}</small></div>
+              <div><strong>{stage.label}</strong><small>{stage.key === "qa" ? stageChecks.qa ? "Configuration saved" : qaVisibility === "hidden" ? "Access restricted" : "Setup required" : stageChecks[stage.key] ? "Complete" : "In progress"}</small></div>
             </button>
           ))}
         </nav>
@@ -1896,6 +1950,16 @@ function ProjectDetail({
       <ProjectGantt schedule={schedule} />
       </> : null}
 
+      {activeStage === "qa" ? <section className="aps-stage-panel" id="aps-section-qa" aria-label="Project QA process setup">
+        {qaVisibility === "visible" && projectId && project.id ? <ProjectQADashboard
+          key={`${projectId}:${qaIdentity.generation}`}
+          projectId={projectId}
+          embedded
+          setupMode
+          onWorkspaceChange={updateQaState}
+        /> : <p className="aps-note" role="status">{!projectId || !project.id ? "Save the project before configuring its QA pathway." : qaVisibility === "loading" ? "Checking QA access…" : qaVisibility === "error" ? "Could not check QA access. Refresh before continuing." : "QA setup is restricted by Portal Management. Ask an authorised QA administrator to configure this project. Existing server approval gates still apply."}</p>}
+      </section> : null}
+
       {activeStage === "review" ? (() => {
         const namedActivities = activities.filter((a) => (a.title || "").trim());
         const checks = [
@@ -1904,6 +1968,7 @@ function ProjectDetail({
           { label: "Activity Hours Budgeted", pass: namedActivities.length > 0 && namedActivities.every((activity) => activityAssignees(activity).every((assignee) => Number(assignee.allocatedHours) > 0)) },
           { label: "Team Assigned", pass: allocations.some((a) => a.staffUserId) },
           { label: "Dates Assigned", pass: namedActivities.length > 0 && namedActivities.every((a) => a.dueDate || a.startDate) },
+          ...(qaVisibility === "visible" ? [{ label: "QA configuration saved (technical approvals remain separate)", pass: qaSetup.configured }, { label: "QA G0 commencement approved", pass: qaSetup.g0Approved }] : []),
         ];
         const readiness = Math.round((checks.filter((c) => c.pass).length / checks.length) * 100);
         const totalBudget = allocations.reduce((sum, a) => sum + (Number(a.allocatedHours) || 0) * (Number(a.hourlyRate) || 0), 0);
@@ -1944,7 +2009,11 @@ function ProjectDetail({
           <ArrowLeft size={14} /> Previous stage
         </button>
         <div className="aps-stage-actions__right">
-          {activeStage !== "review" ? (
+          {activeStage === "qa" ? (
+            <button type="button" className="aps-primary" disabled={activitiesBusy || qaVisibility === "loading" || qaVisibility === "error"} onClick={() => saveStage(true)}>
+              <CheckCircle2 size={14} /> Continue to Review &amp; activate
+            </button>
+          ) : activeStage !== "review" ? (
             <>
               <button type="button" className="aps-secondary" disabled={activitiesBusy || (activeStage === "details" && Boolean(monthlyBudgetBaseline && !monthlyBudgetBaseline.uniform))} onClick={() => saveStage(false)}>
                 <Save size={14} /> {stageSaving ? "Saving…" : "Save progress"}

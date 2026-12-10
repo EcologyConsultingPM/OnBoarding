@@ -317,13 +317,16 @@
               "title": "Has an Accredited Assessor been identified, where required?",
               "required_evidence": [
                 "Yes / No / N/A; name and accreditation",
-                "Assessor allocation and accreditation record"
+                "Assessor allocation and accreditation record",
+                "Current BAM assessor accreditation, authorised scope and applicable code of practice obligations"
               ],
               "default_owner_role": "Project Manager",
               "default_reviewer_role": "Overseeing Senior Ecologist",
               "default_approver_role": "Designated Project Authority",
               "acceptance_criteria": [
                 "Where certification is required, an Accredited Assessor is identified with relevant accreditation details.",
+                "Where BAM assessment applies, verify the assigned assessor's accreditation currency and scope against the work. Identify applicable accreditation obligations and codes of practice in the project records.",
+                "Confirm the assessor can undertake the assigned assessment and certification responsibilities before relevant work commences.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments.",
                 "If not applicable, retain a reason and authorised N/A decision; otherwise meet the criteria before close-out."
               ],
@@ -962,16 +965,37 @@
           "tasks": [
             {
               "id": "00.07.01",
-              "title": "All project administration requirements completed",
+              "title": "All project administration and regulatory establishment requirements assessed and completed",
               "required_evidence": [
                 "Verified",
-                "Verified administration checklist"
+                "Verified administration checklist",
+                "Project establishment assessment recording a finding, rationale, source references, responsible person and evidence for each of the seven regulatory domains",
+                "BAM assessor accreditation and codes of practice applicability finding",
+                "BAM methodology applicability finding",
+                "Scientific licence scope, currency, conditions and personnel coverage finding; applicable BAM-C data, record-keeping and report submission requirements",
+                "Animal ethics applicability finding, including ACEC approval and Animal Research Authority (ARA) coverage where required",
+                "Survey licences and permits applicability finding",
+                "Current technical guidelines and standards applicability finding",
+                "Specialist competency, scope and deliverables applicability finding",
+                "Reasoned not-applicable findings within the assessment, independently reviewed; applicable obligations and outstanding actions linked to relevant QA controls"
               ],
               "default_owner_role": "Project Manager",
               "default_reviewer_role": "Overseeing Senior Ecologist",
               "default_approver_role": "Designated Project Authority",
               "acceptance_criteria": [
                 "All mandatory administration items are complete; conditional exclusions have authorised reasons.",
+                "The Project Manager and Overseeing Senior Ecologist assess all seven regulatory domains at project establishment, including employee, subcontractor and external specialist activities.",
+                "Record a finding for BAM assessor accreditation and applicable codes of practice. Identify the assigned assessor and verify current accreditation and scope where BAM work applies.",
+                "Record a finding for BAM methodology. Identify the applicable method, version and provisions for the assessment pathway and planned surveys.",
+                "Record a finding for scientific licensing, including licence scope, currency, actual conditions and authorised personnel. Identify BAM-C data, record-keeping and report submission requirements only where applicable.",
+                "Record a finding for animal ethics, including applicable ACEC approval, approved application and ARA. Identify required methods, locations, personnel authorisations, notifications, modifications and reporting controls.",
+                "Record a finding for survey licences and permits. Identify approvals required before the relevant work and retain evidence of coverage and currency.",
+                "Record a finding for current technical guidelines and standards, with the applicable version and relevance to the project scope and survey methods.",
+                "Record a finding for specialist requirements, including competency, authorised scope, supervision where needed and agreed deliverables.",
+                "Each domain has an evidence-backed applicability finding. A not-applicable finding requires a project-specific reason within the assessment and independent review; this mandatory task itself cannot be N/A.",
+                "Link applicable obligations to responsible personnel, QA checks, evidence and review points. Verify establishment requirements before G0 commencement authorisation; identify fieldwork prerequisites for G1.",
+                "Use actual licence and approval documents to establish condition-specific requirements. Missing required approval evidence remains an outstanding action; do not infer conditions or declare the affected activity authorised.",
+                "An N/A finding or decision cannot remove a statutory, licensing, accreditation, animal ethics or contractual obligation.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments."
               ],
               "applicability": "mandatory",
@@ -1145,13 +1169,17 @@
               "id": "01.03",
               "title": "Identify applicable legislation and regulatory requirements",
               "required_evidence": [
-                "Legislative requirements register"
+                "Legislative requirements register",
+                "Project establishment assessment cross-reference and obligation register with actual licence, permit and approval sources"
               ],
               "default_owner_role": "Project Ecologist",
               "default_reviewer_role": "Overseeing Senior Ecologist",
               "default_approver_role": "Project Manager",
               "acceptance_criteria": [
                 "Applicable legislation, approval pathways and regulatory obligations are documented for the project.",
+                "Carry forward the seven-domain establishment assessment into the requirements register. Include applicable BAM accreditation and codes of practice, scientific licence conditions, animal ethics approvals, survey permits, current guidelines and specialist requirements.",
+                "Record each obligation's source, scope, responsible person, evidence and timing. Identify applicable BAM-C data, record-keeping and submission requirements without treating them as universal licence conditions.",
+                "Resolve missing required approvals before the affected activity proceeds. Retain reasoned findings where a domain is not applicable; no N/A decision overrides an obligation.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments."
               ],
               "applicability": "mandatory",
@@ -1161,13 +1189,16 @@
               "id": "01.04",
               "title": "Identify applicable assessment methodology (e.g. BAM)",
               "required_evidence": [
-                "Methodology reference"
+                "Methodology reference",
+                "Applicable BAM version and provisions, assessor code of practice references and justified survey methodology"
               ],
               "default_owner_role": "Project Ecologist",
               "default_reviewer_role": "Overseeing Senior Ecologist",
               "default_approver_role": "Project Manager",
               "acceptance_criteria": [
                 "The assessment methodology is selected and justified against the project scope and regulatory requirements.",
+                "Where BAM applies, record the current applicable methodology, relevant provisions and accredited assessor codes of practice. Align survey design, assessment and data requirements with those references.",
+                "Where BAM does not apply, retain the reasoned methodology finding and the selected alternative. Confirm proposed methods are consistent with actual licence, permit and animal ethics approval scope where required.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments."
               ],
               "applicability": "mandatory",
@@ -1305,13 +1336,18 @@
               "id": "01.13",
               "title": "Establish project QA requirements and review points",
               "required_evidence": [
-                "Project QA plan"
+                "Project QA plan",
+                "Regulatory obligation-to-control mapping, evidence owners, fieldwork prerequisites, reporting deadlines and review points"
               ],
               "default_owner_role": "Project Ecologist",
               "default_reviewer_role": "Overseeing Senior Ecologist",
               "default_approver_role": "Project Manager",
               "acceptance_criteria": [
                 "The QA plan defines evidence requirements, review points and approvals; initiation requirements are reviewed and approved.",
+                "Map the seven-domain establishment assessment to project QA activities, named competent personnel, evidence and independent review points, including subcontractors and external specialists.",
+                "Schedule applicable licence and BAM-C data checks, record-keeping and submissions. Schedule animal ethics notifications, approved modifications, annual/final reporting and animal-use records according to actual approval requirements.",
+                "Make verification of required approvals, personnel authorisations and approved methods a prerequisite to relevant fieldwork release. Define rechecks when scope, personnel, methods, locations or approval currency changes.",
+                "Retain reasoned and authorised conditional task N/A decisions. They cannot override regulatory, accreditation, licensing, animal ethics or contractual obligations.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments."
               ],
               "applicability": "mandatory",
@@ -1484,13 +1520,17 @@
               "id": "02.2.01",
               "title": "Identify applicable BAM requirements",
               "required_evidence": [
-                "BAM reference"
+                "BAM reference",
+                "BAM applicability finding, methodology version, provision mapping and accredited assessor code of practice requirements"
               ],
               "default_owner_role": "Project Ecologist",
               "default_reviewer_role": "Senior Ecologist",
               "default_approver_role": "Technical Lead",
               "acceptance_criteria": [
                 "Applicable BAM provisions are identified and linked to the assessment and proposed surveys.",
+                "Record BAM applicability and the current applicable methodology version. Where BAM applies, map provisions and assessor codes of practice to survey design, personnel, assessment and data controls.",
+                "Confirm the assigned assessor's current accreditation and scope. Identify BAM-C data obligations where applicable and distinguish methodology requirements from actual scientific licence conditions.",
+                "If BAM does not apply, complete this mandatory assessment with a reasoned finding and the applicable alternative requirements; do not skip the task.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments."
               ],
               "applicability": "mandatory",
@@ -1550,13 +1590,19 @@
               "id": "02.2.05",
               "title": "Identify scientific licence requirements",
               "required_evidence": [
-                "Licence records"
+                "Licence records",
+                "Scientific licence applicability finding and actual licence showing scope, currency, conditions and authorised personnel",
+                "Condition-specific compliance register for applicable BAM-C data, record-keeping, reporting and submission requirements"
               ],
               "default_owner_role": "Project Ecologist",
               "default_reviewer_role": "Senior Ecologist",
               "default_approver_role": "Technical Lead",
               "acceptance_criteria": [
                 "Scientific licence requirements are assessed; applicable licence scope, currency and personnel coverage are recorded.",
+                "Where work is undertaken under Ecology Consulting's scientific licence, verify the actual licence covers the proposed activities, locations, period and personnel before relevant work commences.",
+                "Translate applicable licence conditions into project controls with source references, responsible personnel and deadlines. Include BAM-C data, record-keeping, report submission and other reporting only where required by the applicable conditions.",
+                "Retain the actual licence and compliance evidence. Do not invent approval conditions or treat BAM-C obligations as universal; missing required licence evidence prevents verification of the affected activity.",
+                "If no scientific licence applies, retain a reasoned finding within this mandatory assessment, independently reviewed against the project scope.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments."
               ],
               "applicability": "mandatory",
@@ -1566,13 +1612,32 @@
               "id": "02.2.06",
               "title": "Identify animal ethics requirements, where applicable",
               "required_evidence": [
-                "Approval records"
+                "Approval records",
+                "Animal ethics applicability assessment and actual ACEC-approved application, current Animal Research Authority (ARA) and conditions",
+                "Approved survey methods, procedures and locations cross-check",
+                "Principal Investigator (PI), Associate Investigator (AI) and Other Participant role and authorisation register",
+                "Approved AI additions and other required modifications before changed activity",
+                "Subcontractor coverage under the project ARA or own appropriate ARA covering engaged survey techniques",
+                "Personnel training, experience, competency and supervision records",
+                "Required commencement notification and submission evidence",
+                "Project-specific conditions and animal welfare compliance checklist",
+                "Approved changes, annual/final reports, annual animal-use data and supporting records, with applicable deadlines"
               ],
               "default_owner_role": "Project Ecologist",
               "default_reviewer_role": "Senior Ecologist",
               "default_approver_role": "Technical Lead",
               "acceptance_criteria": [
                 "Where animal ethics approval is required, approval scope, conditions and currency cover the planned activities.",
+                "Assess whether the care and use of animals for scientific purposes requires animal ethics approval. Where required, retain and verify the actual ACEC-approved application and current ARA before relevant activities commence.",
+                "Verify the approval and ARA scope covers planned survey techniques, methods, procedures, locations and activity dates. Follow the approved methods and locations, including applicable conditions and animal welfare requirements.",
+                "Identify the Principal Investigator (PI), Associate Investigators (AIs) and Other Participants and establish their roles. Verify each person's authorisation and listing on the relevant ARA where required.",
+                "An additional AI must be added through an approved ARA modification before undertaking relevant activity. Assess other personnel, method, location or procedure changes and obtain required approval before implementation.",
+                "Subcontractors must be covered by the project's ARA or hold their own appropriate ARA covering the survey techniques they are engaged to undertake. Retain and verify that coverage before relevant activity.",
+                "Verify personnel training, experience and competency for their assigned activities and provide the required supervision, including subcontractors and Other Participants.",
+                "Complete and retain required project commencement notifications before activity as required by the applicable approval. Record relevant commencement/completion details, methods and personnel and retain submission evidence.",
+                "Map actual approval conditions to project-specific welfare and compliance checks. Do not fabricate conditions or infer approval from generic guidance; missing required approval evidence leaves the activity unauthorised for release.",
+                "Maintain approved changes and required records. Assign responsibilities and deadlines for annual/final reports and annual animal-use data according to the actual approval conditions.",
+                "Do not release relevant fauna fieldwork until required animal ethics approvals, personnel authorisations, approved methods and locations have been verified and required notifications completed.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments.",
                 "If not applicable, retain a reason and authorised N/A decision; otherwise meet the criteria before close-out."
               ],
@@ -1583,13 +1648,18 @@
               "id": "02.2.07",
               "title": "Identify project-specific approval conditions",
               "required_evidence": [
-                "Approval documentation"
+                "Approval documentation",
+                "Actual licence, survey permit and animal ethics approval conditions register, with applicability, source clauses, owners and timing"
               ],
               "default_owner_role": "Project Ecologist",
               "default_reviewer_role": "Senior Ecologist",
               "default_approver_role": "Technical Lead",
               "acceptance_criteria": [
                 "Project-specific approval conditions are assessed and translated into planning requirements where they apply.",
+                "Use actual project approvals, scientific licences, survey permits and ACEC/ARA documents to record applicable conditions, source clauses, evidence, responsibilities and deadlines.",
+                "Identify required approvals and permits before the affected work. Cover applicable personnel, approved methods/locations, modifications, commencement notifications, welfare, reporting and record-keeping controls.",
+                "Include BAM-C data or submission requirements only where applicable. Do not invent approval conditions; missing required documents remain outstanding and prevent authorisation of the affected activity.",
+                "Where no project-specific conditions apply, record a reasoned finding within this mandatory assessment and retain its independent review.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments."
               ],
               "applicability": "mandatory",
@@ -1599,13 +1669,17 @@
               "id": "02.2.08",
               "title": "Confirm technical references are current and applicable",
               "required_evidence": [
-                "Reference register"
+                "Reference register",
+                "Current applicable BAM methodology, assessor codes of practice, survey guidelines, technical standards and approval-linked reference checks"
               ],
               "default_owner_role": "Project Ecologist",
               "default_reviewer_role": "Senior Ecologist",
               "default_approver_role": "Technical Lead",
               "acceptance_criteria": [
                 "References are current and applicable; the register records title, authority, version, publication date, survey type, clause, link or attachment, access date and reviewer.",
+                "Verify current applicable survey guidelines, protocols and technical standards for each planned method. Include relevant BAM methodology and accredited assessor codes of practice where BAM applies.",
+                "Check reference relevance against project scope and actual licence, permit and animal ethics approvals. Record justified departures and obtain required approval before implementing changed methods.",
+                "Review updated or superseded guidance at relevant planning and technical review points and record the version applicable to the project.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments."
               ],
               "applicability": "mandatory",
@@ -2364,13 +2438,17 @@
               "id": "02.7.02",
               "title": "Confirm personnel competencies",
               "required_evidence": [
-                "Competency records"
+                "Competency records",
+                "Person/activity competency and supervision matrix, current required accreditation, licence and ARA authorisations, and specialist scope checks"
               ],
               "default_owner_role": "Project Ecologist",
               "default_reviewer_role": "Senior Ecologist",
               "default_approver_role": "Technical Lead",
               "acceptance_criteria": [
                 "Competency records cover assigned methods; required training, supervision and methodology briefings are satisfied.",
+                "Verify training, experience and competency against each assigned technique, including employees, subcontractors and external specialists. Confirm specialist scope and deliverables and document required supervision.",
+                "Verify current required BAM accreditation and codes of practice obligations, scientific licence personnel coverage and animal ethics PI/AI/Other Participant authorisations for the assigned activity.",
+                "Where required, additional AIs and other changed personnel have approved ARA modifications before undertaking relevant activity. Competency alone does not replace required authorisation.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments."
               ],
               "applicability": "mandatory",
@@ -2428,13 +2506,17 @@
               "id": "02.7.06",
               "title": "Confirm subcontractor arrangements",
               "required_evidence": [
-                "Engagement records"
+                "Engagement records",
+                "Subcontractor/specialist competency, scope, deliverables and supervision records; applicable licence coverage and project ARA or own appropriate ARA"
               ],
               "default_owner_role": "Project Ecologist",
               "default_reviewer_role": "Senior Ecologist",
               "default_approver_role": "Technical Lead",
               "acceptance_criteria": [
                 "Where subcontractors are engaged, scope, availability, responsibilities and deliverables are confirmed.",
+                "Verify subcontractor and external specialist competency, authorised scope, agreed techniques, deliverables, supervision and applicable licensing or accreditation requirements before the assigned work.",
+                "For activities requiring animal ethics approval, subcontractors are covered by the project's ARA or their own appropriate ARA covering the engaged survey techniques. Verify current coverage, approved methods/locations and required personnel authorisations.",
+                "Confirm required approval modifications before changed activity and allocate responsibilities for notifications, conditions, welfare, records and reporting. Retain actual approvals rather than relying only on engagement assurances.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments.",
                 "If not applicable, retain a reason and authorised N/A decision; otherwise meet the criteria before close-out."
               ],
@@ -3765,13 +3847,16 @@
               "id": "08.04",
               "title": "Cross-check BAM-C inputs against field records",
               "required_evidence": [
-                "Reconciliation checklist"
+                "Reconciliation checklist",
+                "Controlled BAM-C input-to-source reconciliation, case/version record and applicable scientific licence data/record-keeping condition cross-check"
               ],
               "default_owner_role": "Project Ecologist",
               "default_reviewer_role": "Technical Reviewer",
               "default_approver_role": "Technical Lead",
               "acceptance_criteria": [
                 "Where BAM-C is used, each relevant input is reconciled to the supporting field record or accepted source.",
+                "Retain the assessment case/version and traceable field/source data supporting each relevant BAM-C input. Resolve discrepancies before assessment acceptance.",
+                "Where applicable scientific licence conditions impose BAM-C data, record-keeping or submission requirements, verify those specific requirements and retain compliance evidence. Do not treat them as universal conditions.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments.",
                 "If not applicable, retain a reason and authorised N/A decision; otherwise meet the criteria before close-out."
               ],
@@ -4016,13 +4101,16 @@
               "id": "09.06",
               "title": "Verify BAM-C results",
               "required_evidence": [
-                "BAM-C outputs"
+                "BAM-C outputs",
+                "Independent BAM-C case/version-to-report reconciliation and applicable licence data, record-keeping and reporting condition check"
               ],
               "default_owner_role": "Project Ecologist",
               "default_reviewer_role": "Independent Technical Reviewer",
               "default_approver_role": "Technical Lead",
               "acceptance_criteria": [
                 "Reported BAM-C results agree with the controlled outputs for the relevant assessment case.",
+                "Independently reconcile reported results to the accepted BAM-C case/version, controlled inputs and supporting field records. Resolve differences and retain the review findings.",
+                "Check applicable methodology and scientific licence BAM-C data, record-keeping and reporting obligations against their actual sources. Identify outstanding required submissions without assuming every project has those licence conditions.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments.",
                 "If not applicable, retain a reason and authorised N/A decision; otherwise meet the criteria before close-out."
               ],
@@ -4264,13 +4352,17 @@
               "id": "10.05",
               "title": "Confirm final BAM-C outputs",
               "required_evidence": [
-                "BAM-C records"
+                "BAM-C records",
+                "Final controlled BAM-C case/version, retained source data and applicable licence reporting/submission compliance evidence or scheduled obligations"
               ],
               "default_owner_role": "Project Manager",
               "default_reviewer_role": "Overseeing Senior Ecologist",
               "default_approver_role": "Accredited Assessor",
               "acceptance_criteria": [
                 "Where BAM-C is used, final case outputs are retained and agree with approved assessment inputs and the report.",
+                "Reconcile final BAM-C outputs with the accepted case/version, source data, methodology and final report. Retain controlled outputs and traceable supporting records.",
+                "Verify applicable scientific licence BAM-C data, record-keeping, report submission and reporting conditions using the actual licence. Retain required submission evidence; assign owners and deadlines for obligations falling after issue.",
+                "Complete obligations due before release and record remaining scheduled obligations. No BAM-C or licence submission requirement is presumed universal.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments.",
                 "If not applicable, retain a reason and authorised N/A decision; otherwise meet the criteria before close-out."
               ],
@@ -4298,13 +4390,16 @@
               "id": "10.07",
               "title": "Confirm assessor accreditation details",
               "required_evidence": [
-                "Accreditation records"
+                "Accreditation records",
+                "Final assessor identity, current BAM accreditation and scope verification, and applicable accreditation/code of practice obligations"
               ],
               "default_owner_role": "Project Manager",
               "default_reviewer_role": "Overseeing Senior Ecologist",
               "default_approver_role": "Accredited Assessor",
               "acceptance_criteria": [
                 "Where accredited assessor certification is required, the assessor's identity and relevant accreditation details are recorded and current.",
+                "Recheck the assigned BAM assessor's accreditation currency and authorised scope at final review and certification. Retain verification of applicable accreditation obligations and codes of practice.",
+                "Resolve any change in accreditation, scope or responsible assessor before certification and release; establishment verification alone is insufficient for final confirmation.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments.",
                 "If not applicable, retain a reason and authorised N/A decision; otherwise meet the criteria before close-out."
               ],
@@ -4315,13 +4410,17 @@
               "id": "10.08",
               "title": "Complete accredited assessor review",
               "required_evidence": [
-                "Certification record"
+                "Certification record",
+                "Evidence-based assessor review of current applicable BAM methodology, codes of practice, controlled BAM-C records and condition-specific compliance"
               ],
               "default_owner_role": "Accredited Assessor",
               "default_reviewer_role": "Independent Technical Reviewer",
               "default_approver_role": "Accredited Assessor",
               "acceptance_criteria": [
                 "Where certification is required, the accredited assessor completes and records the evidence-based final review and certification.",
+                "Verify compliance with applicable BAM methodology, accreditation obligations and assessor codes of practice against the final controlled assessment, report and BAM-C case/version where used.",
+                "Review applicable scientific licence data, record-keeping and report submission requirements, and relevant approval compliance evidence. Resolve obligations due before certification; retain owners and deadlines for later required submissions.",
+                "Record evidence-based findings and resolve review comments before certification. Use actual licence and approval conditions, without inventing conditions or making BAM-C obligations universal.",
                 "Retain supporting evidence and the final record; record required review and approval separately from completion; resolve review comments.",
                 "If not applicable, retain a reason and authorised N/A decision; otherwise meet the criteria before close-out."
               ],
