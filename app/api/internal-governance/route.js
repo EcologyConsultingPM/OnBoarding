@@ -116,6 +116,23 @@ export async function GET(request) {
     );
     if (denied) return denied;
 
+    // A targeted check avoids the register's default result-size limit when
+    // staging review copies. Match every status and type, including partial
+    // drafts; never expose draft titles to non-administrators.
+    const url = new URL(request.url);
+    if (url.searchParams.has("exact_title")) {
+      if (!access.isAdmin) return jsonError("Administrators only.", 403);
+      const title = url.searchParams.get("exact_title");
+      if (!title || title !== title.trim() || title.length < 3 || title.length > 200) return jsonError("A valid exact title is required.");
+      const { data, error } = await access.admin
+        .from("policy_documents")
+        .select("id, title, status")
+        .eq("title", title)
+        .limit(1);
+      if (error) return jsonError(error.message);
+      return Response.json({ documents: data || [], isAdmin: true }, { headers: { "Cache-Control": "no-store" } });
+    }
+
     const { data, error } = await access.admin
       .from("policy_documents")
       .select(ALL_DOCUMENT_COLUMNS)
