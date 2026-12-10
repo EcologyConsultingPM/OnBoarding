@@ -51,4 +51,4 @@ HTTP checks returned 200 for the development design Preview and the 20-route man
 
 ## Review branch
 
-Draft [PR #50](https://github.com/EcologyConsultingPM/OnBoarding/pull/50) contains this handover on `feat/internal-project-qa`, based on original application main `34f5903`. It is open for review and has not been merged. The separate Manus checkpoint preserves the development Preview only; the existing GitHub/Vercel/Supabase architecture remains the production target.
+Draft [PR #50](https://github.com/EcologyConsultingPM/OnBoarding/pull/50) contains this handover on `feat/internal-project-qa`, based on original application main `34f5903`. It is open for review and has not been merged. The separate Manus development workspace provides the read-only design Preview. Its local snapshot commit could not be saved as a platform checkpoint because the platform Git credential helper did not authenticate. The complete source is saved on this GitHub branch; the existing GitHub/Vercel/Supabase architecture remains the production target.
