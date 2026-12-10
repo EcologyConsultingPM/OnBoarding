@@ -23,7 +23,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
-import { FORM_SCHEMAS, FORM_GROUPS } from "../lib/formSchemas";
+import { FORM_SCHEMAS, FORM_GROUPS, whsFormDisplayTitle } from "../lib/formSchemas";
 import { CARD_META } from "../lib/formCardMeta";
 import { createFormImageUploadManager } from "../lib/formImageUploads";
 import SignaturePad from "./SignaturePad";
@@ -76,7 +76,7 @@ const BLURBS = {
 const FORM_REFERENCE_DOCS = {
   daily_risk_assessment: [{ label: "Daily Toolbox Talk template", href: "/resources/whs/EC-Daily-Toolbox-Talk-Template.pdf" }],
   pre_mobilisation: [{ label: "Legacy vehicle checklist reference (use the current online form)", href: "/resources/whs/EC-Pre-Mobilisation-Checklist.pdf" }],
-  site_erp: [{ label: "Site Specific Emergency Response Plan template", href: "/resources/whs/EC-Site-Specific-Emergency-Response-Plan-Template.pdf" }],
+  site_erp: [{ label: "Site-specific emergency response plan (SSERP) template", href: "/resources/whs/EC-Site-Specific-Emergency-Response-Plan-Template.pdf" }],
   job_safety_analysis: [{ label: "General Field Surveys JSA", href: "/resources/whs/EC-JSA-General-Field-Surveys.pdf" }],
   office_risk_assessment: [{ label: "Office Risk Assessment source", href: "/resources/whs/EC-Office-Risk-Assessment.html" }],
   first_aid_kit: [
@@ -469,7 +469,7 @@ export default function StaffForms() {
               }, (imageError) => setError(imageError.message || "The image could not be added."));
             }}
           />
-          <small className="sf-image-help">Add a clear screenshot or photograph. It is compressed before being saved with this ERP.</small>
+          <small className="sf-image-help">Add a clear screenshot or photograph. It is compressed before being saved with this SSERP.</small>
         </div>
       );
     let input;
@@ -544,8 +544,8 @@ export default function StaffForms() {
       ...whsHistory.map((w) => ({
         id: w.id,
         when: w.created_at,
-        title: w.title,
-        kind: w.form_type.replace(/_/g, " "),
+        title: whsFormDisplayTitle(w.form_type, w.title),
+        kind: w.form_type === "site_erp" ? FORM_SCHEMAS.site_erp.label : w.form_type.replace(/_/g, " "),
         status: w.status,
         note: w.review_note,
         biologicalDetails: w.form_type === "pre_mobilisation" ? w.details : null,

@@ -3,13 +3,14 @@
 import { useEffect, useState, useCallback } from "react";
 import { ShieldCheck, AlertTriangle, Clock, ClipboardCheck, FileText, X, CheckCircle2, AlertCircle, TrendingUp } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
+import { FORM_SCHEMAS, whsFormDisplayTitle } from "../lib/formSchemas";
 import PreMobilisationBiologicalRecord from "./PreMobilisationBiologicalRecord";
 import GeneralEcologicalSwmsRecord from "./GeneralEcologicalSwmsRecord";
 import CompletedWhsPrintButton from "./CompletedWhsPrintButton";
 
 const TYPE_LABEL = {
   daily_risk_assessment: "Daily Risk Assessment", office_risk_assessment: "Office Risk Assessment",
-  injury_incident: "Injury / Incident", near_miss: "Near Miss", site_erp: "Site ERP",
+  injury_incident: "Injury / Incident", near_miss: "Near Miss", site_erp: FORM_SCHEMAS.site_erp.label,
   journey_plan: "Journey Plan", pre_mobilisation: "Pre-Mobilisation", toolbox_talk: "Toolbox Talk",
   hazard_report: "Hazard Report", job_safety_analysis: "Job Safety Analysis", first_aid_kit: "First Aid Kit Check", ecological_field_swms: "Ecological Field Survey SWMS",
 };
@@ -245,7 +246,7 @@ export default function WhsComplianceDashboard() {
           <h3>Submissions by form</h3>
           {Object.keys(data.byForm).length ? Object.entries(data.byForm).sort((a, b) => b[1] - a[1]).map(([k, v]) => (
             <div key={k} className="wcd-bar-row">
-              <span className="wcd-bar-lbl">{k}</span>
+              <span className="wcd-bar-lbl">{k === "Site ERP" ? FORM_SCHEMAS.site_erp.label : k}</span>
               <span className="wcd-bar-track"><span className="wcd-bar-fill" style={{ width: `${(v / maxForm) * 100}%` }} /></span>
               <span className="wcd-bar-num">{v}</span>
             </div>
@@ -276,7 +277,7 @@ export default function WhsComplianceDashboard() {
           {data.openActions.map((a) => (
             <div key={a.audit_id} className="wcd-action-row">
               <div>
-                <div className="wcd-action-title">{a.form_title}</div>
+                <div className="wcd-action-title">{whsFormDisplayTitle(forms.find((f) => f.id === a.form_id)?.form_type, a.form_title)}</div>
                 <div className="wcd-action-desc">{a.corrective_action}{a.due ? ` · due ${new Date(a.due).toLocaleDateString("en-AU")}` : ""}</div>
                 {a.findings ? <div className="wcd-action-reason"><strong>Audit reasoning:</strong> {a.findings}</div> : null}
               </div>
@@ -304,7 +305,7 @@ export default function WhsComplianceDashboard() {
               return (
                 <div key={f.id} className="wcd-reg-row">
                   <div className="wcd-reg-main">
-                    <div className="wcd-reg-title">{f.title}{f.notifiable_flag ? <span className="wcd-notif">Notifiable?</span> : null}</div>
+                    <div className="wcd-reg-title">{whsFormDisplayTitle(f.form_type, f.title)}{f.notifiable_flag ? <span className="wcd-notif">Notifiable?</span> : null}</div>
                     <div className="wcd-reg-meta">{TYPE_LABEL[f.form_type] || f.form_type} · {f.author || "Unknown"}{f.site ? ` · ${f.site}` : ""} · {new Date(f.created_at).toLocaleDateString("en-AU")}</div>
                   </div>
                   <span className={`wcd-reg-status ${f.status}`}>{f.status}</span>
@@ -323,7 +324,7 @@ export default function WhsComplianceDashboard() {
         <div className="wcd-modal-bg" onClick={() => setAuditing(null)}>
           <div className="wcd-modal" onClick={(e) => e.stopPropagation()}>
             <div className="wcd-modal-head">
-              <div><div className="wcd-modal-eyebrow">Compliance audit</div><h2>{auditing.title}</h2></div>
+              <div><div className="wcd-modal-eyebrow">Compliance audit</div><h2>{whsFormDisplayTitle(auditing.form_type, auditing.title)}</h2></div>
               <button onClick={() => setAuditing(null)}><X size={18} /></button>
             </div>
 

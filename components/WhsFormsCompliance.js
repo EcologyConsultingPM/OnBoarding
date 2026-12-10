@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { ClipboardList, AlertTriangle, ShieldAlert, CheckCircle2, AlertCircle, Filter } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
+import { FORM_SCHEMAS, whsFormDisplayTitle } from "../lib/formSchemas";
 import PreMobilisationBiologicalRecord from "./PreMobilisationBiologicalRecord";
 import GeneralEcologicalSwmsRecord from "./GeneralEcologicalSwmsRecord";
 
@@ -11,7 +12,7 @@ const TYPE_LABEL = {
   office_risk_assessment: "Office Risk Assessment",
   injury_incident: "Injury / Incident",
   near_miss: "Near Miss / Dangerous Incident",
-  site_erp: "Site Specific ERP",
+  site_erp: FORM_SCHEMAS.site_erp.label,
   journey_plan: "Journey Management Plan",
   pre_mobilisation: "Pre-Mobilisation Check",
   toolbox_talk: "Toolbox Talk",
@@ -120,7 +121,7 @@ export default function WhsFormsCompliance() {
                 <div>
                   <div className="wfc-title">
                     {(f.form_type === "injury_incident" || f.form_type === "near_miss") && <AlertTriangle size={14} style={{ verticalAlign: "-2px", marginRight: 5, color: "#a5342a" }} />}
-                    {f.title}
+                    {whsFormDisplayTitle(f.form_type, f.title)}
                     {f.notifiable_flag && <span className="wfc-notif"><ShieldAlert size={11} /> Possibly notifiable</span>}
                   </div>
                   <div className="wfc-meta">{TYPE_LABEL[f.form_type] || f.form_type} · {f.author || "Unknown"}{f.site ? ` · ${f.site}` : ""} · {new Date(f.created_at).toLocaleDateString("en-AU")}</div>
