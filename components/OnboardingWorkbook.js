@@ -4073,7 +4073,7 @@ function StaffHome({ user, onNavigate, hasAssignedOnboarding = false }) {
       n: "03",
       eyebrow: "Delivery workspace",
       title: "My Projects",
-      desc: "Accepted tasks, allocated activities, project tracking and service requests.",
+      desc: "All active project briefs, teams, schedules, QA and budget balances. Update your assigned work in its controlled workspace.",
       Icon: FileText,
       photo: "kangaroo",
       base: "#1d6b6b",

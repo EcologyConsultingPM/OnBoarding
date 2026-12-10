@@ -143,6 +143,20 @@ function completionFor(activities) {
   return Math.round((activities.reduce((total, item) => total + Math.max(0, Math.min(100, Number(item.progressPercent || 0))), 0) / activities.length) * 10) / 10;
 }
 
+function selectTrackerProject(projects, entryProjects, { currentId = "", requestedId = "", savedId = "" } = {}) {
+  const requested = projects.find((project) => project.id === requestedId);
+  // An explicit link is not permission to substitute another project when its
+  // controlled tracker is hidden, unlocked, removed or otherwise unavailable.
+  // A subsequent deliberate sidebar selection may still open that other work.
+  if (requestedId && !requested && (!currentId || currentId === requestedId)) return null;
+  return entryProjects.find((project) => project.id === currentId)
+    || requested
+    || entryProjects.find((project) => project.id === savedId)
+    || projects[0]
+    || entryProjects[0]
+    || null;
+}
+
 function projectDeliveryStatus(activities) {
   if (!activities.length) return "Not yet commenced";
   if (activities.every((activity) => activity.status === "completed")) return "Completed";
@@ -151,7 +165,7 @@ function projectDeliveryStatus(activities) {
   return "Not yet commenced";
 }
 
-export default function StaffProjectTracker({ embedded = false, initialProjectId = "" }) {
+export default function StaffProjectTracker({ embedded = false, initialProjectId = "", initialTab = "" }) {
   const { session } = useAuth();
   const sessionUserId = session?.user?.id || "";
   const accessTokenRef = useRef(session?.access_token || "");
@@ -166,7 +180,7 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
   const [trackerSummaryAvailable, setTrackerSummaryAvailable] = useState(false);
   const [form, setForm] = useState(() => blankForm(null));
   const [board, setBoard] = useState(null);
-  const [activeTab, setActiveTab] = useState(() => readTrackerLocation().activeTab);
+  const [activeTab, setActiveTab] = useState(() => TABS.some((tab) => tab.id === initialTab) ? initialTab : readTrackerLocation().activeTab);
   const [activityDrafts, setActivityDrafts] = useState({});
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -221,6 +235,7 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
     [entryProjects, selected, historyProjects, form.projectId, editingEntry],
   );
   const detailProject = selected || entryProject;
+  const explicitProjectUnavailable = Boolean(initialProjectId && !projects.some((project) => project.id === initialProjectId) && !form.projectId);
   const availableSources = useMemo(() => (entryProject?.sources || []).filter((source) => budgetSourceMatchesDate(source, form.workDate)), [entryProject, form.workDate]);
   const selectedSource = useMemo(
     () => entryProject?.sources?.find((source) => source.id === form.sourceId) || null,
@@ -297,11 +312,11 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
       if (ownActivities === null) setError(activitiesBody?.error || "Your work activities are unavailable. Project assignment counts use the tracker summary where available.");
       setReady(Boolean(trackerBody.ready));
       setForm((current) => {
-        const initial = nextProjects.find((project) => project.id === initialProjectId);
-        const stillSelected = nextEntryProjects.find((project) => project.id === current.projectId);
-        const savedProjectId = readTrackerLocation().projectId;
-        const saved = nextEntryProjects.find((project) => project.id === savedProjectId);
-        return blankForm(stillSelected || initial || saved || nextProjects[0] || nextEntryProjects[0]);
+        return blankForm(selectTrackerProject(nextProjects, nextEntryProjects, {
+          currentId: current.projectId,
+          requestedId: initialProjectId,
+          savedId: readTrackerLocation().projectId,
+        }));
       });
     } catch (loadError) {
       setError(loadError.message || "Could not load your Project Tracker.");
@@ -314,10 +329,10 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
   useEffect(() => { load(); }, [load]);
   useEffect(() => { loadBoard(form.projectId); }, [loadBoard, form.projectId]);
   useEffect(() => {
-    if (!form.projectId && historyProjects.length) setForm(blankForm(historyProjects[0]));
+    if (!form.projectId && historyProjects.length && !initialProjectId) setForm(blankForm(historyProjects[0]));
     if (detailProject?.historyOnly && !editingEntry && activeTab !== "history") setActiveTab("history");
     else if (detailProject?.isAssigned === false && !["entry", "history"].includes(activeTab)) setActiveTab("entry");
-  }, [activeTab, detailProject?.isAssigned, detailProject?.historyOnly, editingEntry, form.projectId, historyProjects]);
+  }, [activeTab, detailProject?.isAssigned, detailProject?.historyOnly, editingEntry, form.projectId, historyProjects, initialProjectId]);
   useEffect(() => { setOwnHistoryLimit(100); setTeamHistoryLimit(250); }, [form.projectId]);
   useEffect(() => {
     writeTrackerLocation(form.projectId, activeTab);
@@ -502,6 +517,7 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
       ) : null}
 
       {!ready ? <div className="st-notice"><AlertCircle size={17} /><span>Your Project Tracker becomes available once your active project allocation and staff tracker template are confirmed.</span></div> : null}
+      {explicitProjectUnavailable ? <div className="st-notice" role="status"><AlertCircle size={17} /><span>The selected project's controlled tracker is unavailable to you. It may not be enabled or your assignment may have changed. No other project has been opened automatically. Choose another assigned project or <a href="/staff/projects">return to the project overview</a>.</span></div> : null}
       {error ? <div className="st-error" role="alert"><AlertCircle size={16} /> {error}</div> : null}
       {message ? <div className="st-success" role="status"><CheckCircle2 size={16} /> {message}</div> : null}
 

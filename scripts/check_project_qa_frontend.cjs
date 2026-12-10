@@ -27,7 +27,7 @@ function check(condition, message) { if (!condition) throw new Error(message); c
 async function main() {
   dashboard = load('components/ProjectQADashboard.js', '\nexport { QAActionForm, commentAction, releaseLifecycle, acceptedSummary };');
   const page = load('app/qa-preview/page.js');
-  const previewProps = page.default().props.children.props;
+  const previewProps = page.default().props.children.find(child => child?.type === dashboard.default).props;
   check(Object.keys(previewProps.initialWorkspace.tasks).length === 251, 'preview retains exactly 251 source task IDs');
   index = 0; overrides = {}; render(React.createElement(dashboard.default, previewProps));
   const tabIndex = states.findIndex(value => value === 'dashboard');

@@ -79,6 +79,10 @@
     {
       "path": "/qa-preview",
       "title": "Internal QA \u2014 design preview"
+    },
+    {
+      "path": "/staff-projects-preview",
+      "title": "Staff project briefs \u2014 design preview"
     }
   ]
 }

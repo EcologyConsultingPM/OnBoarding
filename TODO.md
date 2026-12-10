@@ -72,3 +72,16 @@ The merged full `npm test` suite and production build passed. Added tests exerci
 - [x] Provide a clearly labelled read-only synthetic design preview, local automated checks and one read-only implementation review. Keep production data unchanged; deliver a development branch/PR and migration handover without auto-merging/releasing.
 
 Delivery evidence: full `npm test` and `npm run build` passed on 10 December 2026. Draft [PR #50](https://github.com/EcologyConsultingPM/OnBoarding/pull/50) contains the implementation and four unapplied migrations. The design Preview is read-only and synthetic. Production activation, authenticated staging acceptance and backup-restore verification remain release prerequisites. No production schema or project records were changed.
+
+## Staff project overview — 10 December 2026
+
+- [x] Staff can browse a short overview of all active, non-deleted projects, not just their assignments, with clear selected-project and search/page controls.
+- [x] Each project shows current assigned team members and their roles, work activities with assignees/status, schedule dates and milestones, and its project-specific QA status.
+- [x] Show authoritative whole-project tracker budget, recorded spend, remaining budget, budgeted/used/remaining hours; preserve unavailable/null values and overspent negative balances without exposing personal rates, costs, margin or raw colleague timesheets.
+- [x] The broader overview is read-only. Staff cannot amend project settings, teams, budgets, schedules or work assigned to someone else. Existing assigned-only activity and personally delegated QA actions remain in their controlled workspaces.
+- [x] Require active internal staff and existing Portal Management visibility; apply child activity/tracker/QA visibility server-side, even for administrators using the staff endpoint. Keep protected QA evidence, private competence records, closed/deleted projects and commercial details out of the response.
+- [x] Reuse source-change/focus/visible refresh, retain learning/WHS/forms/timesheets/assigned-work navigation, provide a clearly synthetic read-only design preview, and validate with local tests/build plus one read-only implementation review. Leave the open Word document and production data unchanged.
+
+Delivery evidence: full `npm test` passed before the two independent-review corrections. After correction, all 18 isolated staff backend groups, browser-free staff frontend checks, existing QA engine/API/SQL/calendar/operations/frontend tests and affected tracker/persistence/assignment/visibility tests passed. The final production build passed. Explicit unavailable tracker links no longer open a different project; QA approval currency uses current active team membership, including field-plan participants, and fails closed when team data is unavailable. The Word procedure checksum is unchanged. Authenticated staging acceptance and the earlier QA migration/release prerequisites remain outstanding; no production data or schema was changed.
+
+Final development HTTP: home/QA preview, staff project preview and 21-route JSON manifest returned 200. Anonymous staff overview returned 401 with private/no-store caching. Next.js owns the final framework Vary header. The design Preview remains synthetic; live authenticated staging acceptance has not been performed.

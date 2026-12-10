@@ -251,5 +251,5 @@ export default function QAPreviewPage() {
     margin: "0 auto",
     padding: "24px 12px",
     minHeight: "100vh"
-  }}><ProjectQADashboard readOnly initialWorkspace={workspace} initialProject={project} initialStaff={staff} /></div>;
+  }}><a href="/staff-projects-preview" style={{ display: "inline-block", marginBottom: 14, color: "#3B7438", fontSize: 13 }}>View staff project brief design →</a><ProjectQADashboard readOnly initialWorkspace={workspace} initialProject={project} initialStaff={staff} /></div>;
 }
