@@ -47,9 +47,20 @@ function assignmentResponse(assignment) {
     notifiedAt: assignment.notified_at || null,
   };
 }
+async function postSaveWarning(operation, warning) {
+  try {
+    const result = await operation();
+    return result?.error || typeof result === "string" && result ? warning : null;
+  } catch {
+    // The activity is already committed. Expose no provider details and do not
+    // turn an independent follow-up failure into an invitation to repeat it.
+    return warning;
+  }
+}
+
 async function createEvent(admin, values) {
-  const { error } = await admin.from("portal_events").insert(values);
-  return error ? error.message : null;
+  return postSaveWarning(() => admin.from("portal_events").insert(values),
+    "Activity saved, but its portal notification could not be confirmed.");
 }
 
 async function refreshLinkedSchedule(admin, activity, now) {
@@ -244,6 +255,7 @@ export async function PATCH(request) {
     const { data: activity, error: updateError } = await access.admin.from("project_activities").update(values).eq("id", existing.id).select(COLUMNS).single();
     if (updateError) return Response.json({ error: updateError.message }, { status: 400 });
 
+    let historyWarning = null;
     if (recordHistory) {
       // The history actor is always the caller. For normal staff work, the staff
       // identity is the caller; a controlled admin override writes one row for
@@ -254,14 +266,18 @@ export async function PATCH(request) {
         : [access.user.id];
       for (const staffUserId of [...new Set(historyStaffIds)]) {
         const note = values.pause_reason || (assignmentState.available ? assignmentValues.response_note : values.response_note) || `Status changed to ${activity.status.replaceAll("_", " ")}.`;
-        const { error: historyError } = await access.admin.from("project_activity_history").insert({ activity_id: activity.id, project_id: activity.project_id, staff_user_id: staffUserId, previous_status: previousStatus, new_status: activity.status, note, changed_by: access.user.id, changed_at: now });
-        if (historyError) return Response.json({ error: `Activity updated, but its audit history could not be recorded: ${historyError.message}` }, { status: 500 });
+        const warning = await postSaveWarning(() => access.admin.from("project_activity_history").insert({ activity_id: activity.id, project_id: activity.project_id, staff_user_id: staffUserId, previous_status: previousStatus, new_status: activity.status, note, changed_by: access.user.id, changed_at: now }),
+          "Activity saved, but some or all of its status history could not be confirmed. Do not repeat the activity change to recreate history.");
+        if (warning) historyWarning = warning;
       }
     }
 
-    const scheduleWarning = await refreshLinkedSchedule(access.admin, activity, now);
-    if (["accept", "decline"].includes(action)) {
-      await access.admin.from("portal_events").update({ read_at: now }).eq("recipient_id", access.user.id).eq("source_table", "project_activities").eq("source_id", activity.id).is("read_at", null);
+    const scheduleWarning = await postSaveWarning(() => refreshLinkedSchedule(access.admin, activity, now),
+      "Activity saved, but its linked schedule could not be refreshed.");
+    let notificationReadWarning = null;
+    if (["accept", "decline", "actioned"].includes(action)) {
+      notificationReadWarning = await postSaveWarning(() => access.admin.from("portal_events").update({ read_at: now }).eq("recipient_id", access.user.id).eq("source_table", "project_activities").eq("source_id", activity.id).is("read_at", null),
+        "Activity saved, but its pending notification could not be marked read.");
     }
 
     const recipients = adminOverride
@@ -276,7 +292,7 @@ export async function PATCH(request) {
     // Kept as an explicit scalar-compatible expression for older source
     // consumers. Joined override notifications above fan out to all assignees.
     const recipientId = adminOverride ? existing.staff_user_id : existing.assigned_by || null;
-    return Response.json({ activity: { ...activity, ...hoursPayload(activity), acceptance_status: responseAssignment?.acceptance_status || activity.acceptance_status, response_note: responseAssignment?.response_note || activity.response_note, assignment: responseAssignment ? assignmentResponse(responseAssignment) : null }, schedule_warning: scheduleWarning || null, event_warning: eventWarning || null, multiAssigneeReady: assignmentState.available, recipientId });
+    return Response.json({ activity: { ...activity, ...hoursPayload(activity), acceptance_status: responseAssignment?.acceptance_status || activity.acceptance_status, response_note: responseAssignment?.response_note || activity.response_note, assignment: responseAssignment ? assignmentResponse(responseAssignment) : null }, saved: true, history_recorded: recordHistory ? !historyWarning : null, history_warning: historyWarning, schedule_warning: scheduleWarning || null, event_warning: eventWarning || null, notification_read_warning: notificationReadWarning, multiAssigneeReady: assignmentState.available, recipientId });
   } catch (error) {
     return serverError(error);
   }

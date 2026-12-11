@@ -1,3 +1,4 @@
+import { monitoringError, monitoringRpc, recordMonitoringJob, safeMonitoringCode } from "../../../../lib/monitoring.mjs";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -18,7 +19,12 @@ function adminClient() {
 }
 
 function mondayOf(date) {
-  const d = new Date(date);
+  // The Sunday UTC cron runs on Monday in Sydney, including across daylight saving.
+  const parts = new Intl.DateTimeFormat("en-AU", {
+    timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date(date));
+  const part = (type) => Number(parts.find((value) => value.type === type).value);
+  const d = new Date(Date.UTC(part("year"), part("month") - 1, part("day")));
   const day = d.getUTCDay();
   const diff = day === 0 ? -6 : 1 - day;
   d.setUTCDate(d.getUTCDate() + diff);
@@ -211,46 +217,43 @@ async function generateBrief(weekOf, previousWatchlist, projectRoster) {
 // register/procedure action — no_action and monitor are informational and
 // belong in the brief only, not in the admin's Regulatory Watch queue.
 async function feedRegulatoryWatch(admin, briefId, weekOf, developments) {
-  const qualifying = (developments || []).filter((d) => ["update_llc", "immediate_procedure_change"].includes(d.llc_recommendation));
-  if (!qualifying.length) return;
-
-  const updateRows = qualifying.map((d) => ({
-    source_id: null,
-    title: `Legis: ${d.title}`,
-    summary: `${d.what_changed || ""} Recommendation: ${d.llc_recommendation === "immediate_procedure_change" ? "Immediate procedure change" : "Update LLC"} — ${d.llc_reasoning || ""}`.trim().slice(0, 2000),
-    source_url: d.sources?.[0]?.url || null,
-    fingerprint: `legis-${briefId}-${d.title}`.slice(0, 200),
-    affected_domains: ["Species Profiles & Survey Requirements", "Projects & Tracker", "Internal Governance"],
-    severity: d.llc_recommendation === "immediate_procedure_change" ? "action" : "review",
-    status: "new",
-  }));
-  const { error } = await admin.from("regulatory_updates").insert(updateRows);
-  if (error && error.code !== "23505") console.warn("Legis: could not feed Regulatory Watch:", error.message);
-
-  const registerRows = qualifying.map((d) => ({
-    monday_brief_id: briefId,
-    development_title: d.title,
-    severity: d.severity || null,
-    jurisdiction: d.jurisdiction || null,
-    effective_date: d.effective_date || null,
-    legal_status: d.legal_status || null,
-    affected_templates_procedures: (d.affected_projects || []).map((p) => p.project_name).join(", ") || null,
-    action_required: `${d.llc_recommendation === "immediate_procedure_change" ? "IMMEDIATE: " : ""}${d.recommended_action || ""}`.trim() || null,
-    source_url: d.sources?.[0]?.url || null,
-  }));
-  if (registerRows.length) {
-    const { error: registerError } = await admin.from("compliance_register_items").insert(registerRows);
-    if (registerError) console.warn("Legis: could not seed compliance register:", registerError.message);
+  const qualifying = (developments || []).map((development, index) => ({ ...development, delivery_key: String(index) })).filter((d) => ["update_llc", "immediate_procedure_change"].includes(d.llc_recommendation));
+  if (qualifying.length > 100 || new Set(qualifying.map((d) => d.title)).size !== qualifying.length) throw monitoringError("LEGIS_DEVELOPMENT_IDENTITY_AMBIGUOUS");
+  const updateRows = qualifying.map((d) => ({ delivery_key: d.delivery_key, title: `Legis: ${d.title}`, summary: `${d.what_changed || ""} Recommendation: ${d.llc_recommendation === "immediate_procedure_change" ? "Immediate procedure change" : "Update LLC"} — ${d.llc_reasoning || ""}`.trim().slice(0, 2000), source_url: d.sources?.[0]?.url || null, fingerprint: `legis-${briefId}-${d.title}`.slice(0, 200), affected_domains: ["Species Profiles & Survey Requirements", "Projects & Tracker", "Internal Governance"], severity: d.llc_recommendation === "immediate_procedure_change" ? "action" : "review" }));
+  if (new Set(updateRows.map((row) => row.fingerprint)).size !== updateRows.length) throw monitoringError("LEGIS_DEVELOPMENT_IDENTITY_AMBIGUOUS");
+  const registerRows = qualifying.map((d) => ({ delivery_key: d.delivery_key, development_title: d.title, severity: d.severity || null, jurisdiction: d.jurisdiction || null, effective_date: d.effective_date || null, legal_status: d.legal_status || null, affected_templates_procedures: (d.affected_projects || []).map((p) => p.project_name).join(", ") || null, action_required: `${d.llc_recommendation === "immediate_procedure_change" ? "IMMEDIATE: " : ""}${d.recommended_action || ""}`.trim() || null, source_url: d.sources?.[0]?.url || null }));
+  const delivery = [];
+  for (const [destination, rows] of [["regulatory_updates", updateRows], ["compliance_register_items", registerRows]]) {
+    try {
+      const count = rows.length ? await monitoringRpc(admin, "monitoring_legis_destination", { p_brief_id: briefId, p_destination: destination, p_rows: rows }, "LEGIS_BRIDGE_DELIVERY_FAILED") : 0;
+      delivery.push({ destination, ok: true, delivered: Number(count) || 0 });
+    } catch (error) { delivery.push({ destination, ok: false, error_code: safeMonitoringCode(error, "LEGIS_BRIDGE_DELIVERY_FAILED") }); }
   }
+  return delivery;
 }
 
 export async function runLegisBrief() {
   const admin = adminClient();
   const weekOf = mondayOf(new Date());
 
+  let contentReady = false;
+  const start = await recordMonitoringJob(admin, "legis-brief", { phase: "running" });
+  const reconcile = async (briefId, developments, reviewWarning = null) => {
+    const delivery = await feedRegulatoryWatch(admin, briefId, weekOf, developments);
+    const pending = delivery.filter((result) => !result.ok);
+    const warning = pending.length ? `LEGIS_BRIDGE_DELIVERY_FAILED: ${pending.map((result) => `${result.destination} (${result.error_code})`).join(", ")}` : reviewWarning;
+    const { error } = await admin.from("monday_briefs").update({ error_message: warning, updated_at: new Date().toISOString() }).eq("id", briefId);
+    const ok = !pending.length && !error;
+    const finished = await recordMonitoringJob(admin, "legis-brief", { phase: "completed", ok: ok && start.ok, delivery_pending: !!pending.length, error_code: !start.ok ? start.code : error ? "LEGIS_DELIVERY_STATE_WRITE_FAILED" : pending[0]?.error_code });
+    return { ok: ok && start.ok && finished.ok, brief_id: briefId, content_ready: true, delivery, warning, warnings: [start, finished].filter((result) => !result.ok).map((result) => result.code), ...(error ? { code: "LEGIS_DELIVERY_STATE_WRITE_FAILED" } : {}) };
+  };
   try {
-    const { data: existing } = await admin.from("monday_briefs").select("id, status").eq("week_of", weekOf).maybeSingle();
-    if (existing?.status === "ready") return { ok: true, message: "Already generated for this week.", brief_id: existing.id };
+    const { data: existing, error: existingError } = await admin.from("monday_briefs").select("id, status, developments, error_message").eq("week_of", weekOf).maybeSingle();
+    if (existingError) throw monitoringError("LEGIS_BRIEF_QUERY_FAILED");
+    if (existing?.status === "ready") {
+      contentReady = true;
+      return { ...await reconcile(existing.id, existing.developments || [], existing.error_message?.startsWith("LEGIS_BRIDGE_DELIVERY_FAILED") ? null : existing.error_message), message: "Retained briefing delivery reconciled; content was not regenerated." };
+    }
 
     const [{ data: previousBrief }, projectRoster] = await Promise.all([
       admin.from("monday_briefs").select("watchlist").eq("status", "ready").lt("week_of", weekOf).order("week_of", { ascending: false }).limit(1).maybeSingle(),
@@ -277,14 +280,17 @@ export async function runLegisBrief() {
     }).eq("id", briefRow.id);
     if (updateError) throw new Error(updateError.message);
 
-    await feedRegulatoryWatch(admin, briefRow.id, weekOf, result.developments);
+    contentReady = true;
+    const outcome = await reconcile(briefRow.id, result.developments, result.self_audit_passed === false ? "Model reported its own self-audit failed — review before circulating." : null);
     // Legis stays in admin Regulatory Watch. No staff inbox broadcast: any
     // resulting staff action must be assigned through the normal task workflow.
 
-    return { ok: true, brief_id: briefRow.id, developments_found: (result.developments || []).length, immediate_procedure_change: urgentCount, self_audit_passed: result.self_audit_passed !== false };
+    return { ...outcome, developments_found: (result.developments || []).length, immediate_procedure_change: urgentCount, self_audit_passed: result.self_audit_passed !== false };
   } catch (error) {
-    await admin.from("monday_briefs").update({ status: "failed", error_message: String(error.message || error).slice(0, 1000), updated_at: new Date().toISOString() }).eq("week_of", weekOf);
-    throw error;
+    const code = safeMonitoringCode(error, "LEGIS_GENERATION_FAILED");
+    const { error: stateError } = await admin.from("monday_briefs").update({ ...(contentReady ? {} : { status: "failed" }), error_message: code, updated_at: new Date().toISOString() }).eq("week_of", weekOf);
+    await recordMonitoringJob(admin, "legis-brief", { phase: "completed", error_code: code, delivery_pending: contentReady });
+    return { ok: false, content_ready: contentReady, code, warning: "Legis needs attention; retained usable briefings remain available.", ...(stateError ? { warnings: ["LEGIS_FAILURE_STATE_WRITE_FAILED"] } : {}) };
   }
 }
 

@@ -36,6 +36,9 @@ const INTAKE = [
   ["EC-STD-CTR-002", "contractor_control", "Contractor Pre-Qualification Form", "Contractor management"],
 ];
 
+// Match the current create API until deployed doc_type schema parity is verified.
+const SUPPORTED_TYPES = new Set(["policy", "procedure"]);
+
 function classify(file) {
   const row = INTAKE.find(([prefix]) => file.name.toUpperCase().startsWith(prefix));
   return row ? { code: row[0], doc_type: row[1], title: row[2], category: row[3] } : null;
@@ -49,6 +52,8 @@ export default function GovernanceBulkImport({ onComplete = () => {} }) {
   const [message, setMessage] = useState("");
   const classified = useMemo(() => files.map((file) => ({ file, metadata: classify(file) })), [files]);
   const unknown = classified.filter((row) => !row.metadata).length;
+  const stageable = classified.filter((row) => row.metadata && SUPPORTED_TYPES.has(row.metadata.doc_type));
+  const unsupported = classified.filter((row) => row.metadata && !SUPPORTED_TYPES.has(row.metadata.doc_type)).length;
 
   const chooseFiles = (event) => {
     setFiles(Array.from(event.target.files || []));
@@ -75,8 +80,8 @@ export default function GovernanceBulkImport({ onComplete = () => {} }) {
   };
 
   const stageDocuments = async () => {
-    const recognised = classified.filter((row) => row.metadata);
-    if (!recognised.length) return;
+    const recognised = stageable;
+    if (busy || !recognised.length) return;
     setBusy(true);
     setMessage("");
     const failures = [];
@@ -109,11 +114,11 @@ export default function GovernanceBulkImport({ onComplete = () => {} }) {
     }
     setBusy(false);
     const skipped = files.length - recognised.length;
-    const skippedNote = skipped ? ` ${skipped} unrecognised file${skipped === 1 ? "" : "s"} skipped — remove or rename to import.` : "";
+    const skippedNote = skipped ? ` ${unknown} unrecognised and ${unsupported} unsupported-type file${skipped === 1 ? "" : "s"} skipped. Unsupported categories cannot be staged in this release.` : "";
     if (failures.length) setMessage(`${recognised.length - failures.length} staged. ${failures.length} require attention: ${failures.join("; ")}.${skippedNote}`);
     else {
       setMessage(`${recognised.length} controlled document${recognised.length === 1 ? "" : "s"} staged as drafts for review and approval.${skippedNote}`);
-      setFiles((current) => current.filter((file) => !classify(file)));
+      setFiles((current) => current.filter((file) => !recognised.some((row) => row.file === file)));
       if (!skipped && fileInput.current) fileInput.current.value = "";
       onComplete();
     }
@@ -133,15 +138,16 @@ export default function GovernanceBulkImport({ onComplete = () => {} }) {
       .governance-bulk-remove:hover { color: #ff9b86; }
     `}</style>
     <div className="governance-bulk-copy"><span><ShieldCheck size={14} /> Administrator only</span><h2>Stage approved library records</h2><p>Select the supplied controlled PDFs. Recognised document codes are classified automatically and uploaded to the private governance bucket as <strong>Draft</strong>; they are not staff-visible until an administrator reviews and publishes them.</p></div>
-    <div className="governance-bulk-actions"><input ref={fileInput} type="file" accept="application/pdf,.pdf" multiple onChange={chooseFiles} /><button className="governance-primary" disabled={busy || !files.length || unknown === files.length} onClick={stageDocuments}>{busy ? <Loader2 className="spin" size={15} /> : <FileUp size={15} />}{busy ? "Staging controlled documents…" : `Stage ${files.length - unknown || ""} document${files.length - unknown === 1 ? "" : "s"}`}</button></div>
+    <p>Staging currently supports Policy and Procedure only. Files classified as other document types are unavailable and will not be created.</p>
+    <div className="governance-bulk-actions"><input ref={fileInput} type="file" accept="application/pdf,.pdf" multiple disabled={busy} onChange={chooseFiles} /><button className="governance-primary" disabled={busy || !stageable.length} onClick={stageDocuments}>{busy ? <Loader2 className="spin" size={15} /> : <FileUp size={15} />}{busy ? "Staging controlled documents…" : `Stage ${stageable.length || ""} document${stageable.length === 1 ? "" : "s"}`}</button></div>
     {files.length ? (
       <div className="governance-bulk-list">
         {classified.map(({ file, metadata }, index) => (
-          <div key={`${file.name}-${index}`} className={`governance-bulk-row${metadata ? "" : " unknown"}`}>
-            {metadata ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+          <div key={`${file.name}-${index}`} className={`governance-bulk-row${metadata && SUPPORTED_TYPES.has(metadata.doc_type) ? "" : " unknown"}`}>
+            {metadata && SUPPORTED_TYPES.has(metadata.doc_type) ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
             <span className="governance-bulk-filename">{file.name}</span>
-            <span className="governance-bulk-filestatus">{metadata ? metadata.title : "Not recognised — remove or rename to match an approved document code"}</span>
-            <button type="button" className="governance-bulk-remove" onClick={() => removeFile(index)} title={`Remove ${file.name}`}>
+            <span className="governance-bulk-filestatus">{metadata ? SUPPORTED_TYPES.has(metadata.doc_type) ? metadata.title : `${metadata.title} — Unavailable: document type is not supported for creation` : "Not recognised — remove or rename to match an approved document code"}</span>
+            <button type="button" className="governance-bulk-remove" disabled={busy} onClick={() => removeFile(index)} title={`Remove ${file.name}`} aria-label={`Remove ${file.name}`}>
               <Trash2 size={13} />
             </button>
           </div>

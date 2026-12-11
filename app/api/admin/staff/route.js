@@ -1,6 +1,7 @@
 import { requireSession, serverError } from "../../../../lib/serverAuth";
 import { isEcologyStaffEmail, listDirectoryUsers, normaliseStaffEmail, staffDirectoryRecord } from "../../../../lib/staffDirectory";
 import { isPrimaryAdministrator, isProtectedPrimaryEmail } from "../../../../lib/portalVisibility";
+import { listStaffOnboardingProgress } from "../../../../lib/staffOnboardingProgress";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +29,14 @@ export async function GET(request) {
     const auth = await adminAccess(request);
     if (auth.error) return auth.error;
     const staff = await listDirectoryUsers(auth.access.admin);
-    return Response.json({ staff });
+    if (new URL(request.url).searchParams.get("directoryOnly") === "true") return Response.json({ staff });
+    try {
+      const measuredStaff = await listStaffOnboardingProgress(auth.access.admin, staff);
+      return Response.json({ staff: measuredStaff, progressScope: "onboarding_checklist" });
+    } catch (error) {
+      // Never display zero completion when the progress store cannot be read.
+      return responseError(error.message || "Onboarding progress is unavailable.", 503);
+    }
   } catch (error) {
     return serverError(error);
   }

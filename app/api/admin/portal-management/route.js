@@ -4,6 +4,7 @@ import { staffDirectoryRecord } from "../../../../lib/staffDirectory";
 import {
   PRIMARY_ADMIN_EMAILS,
   isProtectedPrimaryEmail,
+  requirePortalResource,
 } from "../../../../lib/portalVisibility";
 
 export const runtime = "nodejs";
@@ -98,6 +99,8 @@ async function requireAdmin(request) {
   const access = await requireSession(request);
   if (access.error) return { error: access.error };
   if (!access.isAdmin) return { error: jsonError("Administrator access is required.", 403) };
+  const denied = await requirePortalResource(access, "admin.portal_management");
+  if (denied) return { error: denied };
   return { access };
 }
 

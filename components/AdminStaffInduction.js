@@ -168,7 +168,7 @@ export default function AdminStaffInduction({ onDirtyChange }) {
     loadRecords(0);
     let cancelled = false;
     setStaffError("");
-    requestJson("/api/admin/staff", token)
+    requestJson("/api/admin/staff?directoryOnly=true", token)
       .then((data) => {
         if (cancelled) return;
         if (!Array.isArray(data.staff)) throw new Error("Invalid staff response");
@@ -367,6 +367,7 @@ export default function AdminStaffInduction({ onDirtyChange }) {
           {hasMore && <button type="button" className={styles.loadMore} onClick={() => loadRecords(offset)} disabled={listLoading}>{listLoading ? "Loading…" : "Load more"}</button>}
         </aside>
         <div className={styles.content}>
+          {staffError && <p className={styles.error} role="alert">{staffError}</p>}
           {error && <div className={styles.error} role="alert"><AlertTriangle size={17} aria-hidden="true" /><span>{error}</span></div>}
           {notice && <p className={styles.notice} role="status"><CheckCircle2 size={16} aria-hidden="true" /> {notice}</p>}
           {loadingRecord && <p className={styles.state} role="status">Loading checklist…</p>}
@@ -381,7 +382,6 @@ export default function AdminStaffInduction({ onDirtyChange }) {
                 <label>Link a staff account <span className={styles.optional}>(optional)</span><select value={createForm.staff_user_id} onChange={(e) => setCreateForm({ ...createForm, staff_user_id: e.target.value })}><option value="">No account linked</option>{staff.map((person) => <option key={person.id} value={person.id}>{person.name || person.email}{person.email && person.name && person.name !== person.email ? ` (${person.email})` : ""}{person.active === false ? " · inactive" : ""}</option>)}</select></label>
               </div>
               <p className={styles.hint}>The employee name is entered separately. Linking an account does not change My Onboarding progress.</p>
-              {staffError && <p className={styles.hint} role="status">{staffError}</p>}
               <div className={styles.formActions}><button type="submit" className={styles.primary}>{saving ? "Creating…" : "Create checklist"}</button></div>
             </fieldset>
           </form>}

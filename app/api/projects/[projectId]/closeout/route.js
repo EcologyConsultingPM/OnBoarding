@@ -1,3 +1,5 @@
+import { guardQAArchive } from "../../../../../lib/qa/operationsServer";
+import { guardQAGate } from "../../../../../lib/qa/server";
 import { requireSession, serverError } from "../../../../../lib/serverAuth";
 import { requirePortalResource } from "../../../../../lib/portalVisibility";
 import {
@@ -88,6 +90,10 @@ export async function POST(request, { params }) {
       const team = await closeoutTeam(ctx.access.admin, ctx.project);
       const allowed = new Set(team.map((person) => person.id));
       if (mutation.payload.staffUserIds.some((id) => !allowed.has(id))) throw new CloseoutError("Invitations may only be sent to current project team members.", 403, "NOT_TEAM");
+    }
+    if (["override_close", "archive_project", "submit_report"].includes(mutation.action)) {
+      const blocked = mutation.action === "archive_project" ? await guardQAArchive(ctx.access, ctx.projectId) : await guardQAGate(ctx.access, ctx.projectId, "GF");
+      if (blocked) return blocked;
     }
     const { data, error } = await ctx.access.admin.rpc("mutate_project_closeout", {
       p_project_id: ctx.projectId,

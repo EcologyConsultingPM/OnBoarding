@@ -51,6 +51,7 @@ export default function AdminSpeciesProfiles({ onToast }) {
   const [q, setQ] = useState("");
   const [overrides, setOverrides] = useState([]);
   const [editing, setEditing] = useState(null);   // profile being edited (merged copy)
+  const [draft, setDraft] = useState({});
 
   // This is an EDIT form, so it gets a guard rather than localStorage draft
   // retention. Restoring a stale draft over a species profile someone else has
@@ -67,7 +68,6 @@ export default function AdminSpeciesProfiles({ onToast }) {
     if (dirty && !window.confirm("Discard your unsaved changes to this species profile?")) return;
     setEditing(null);
   };
-  const [draft, setDraft] = useState({});
   const [savingEdit, setSavingEdit] = useState(false);
 
   const authFetch = useCallback((method, url, body) => fetch(url, {

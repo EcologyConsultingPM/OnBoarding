@@ -61,6 +61,8 @@ const fakeAccess = { user: { id: staff }, get isAdmin() { return adminFlag; }, a
 globalThis.__closeoutBackendTest = { access: fakeAccess, permission: () => portalAllowed ? null : Response.json({ error: 'Denied' }, { status: 403 }) };
 let routeSource = await read('app/api/projects/[projectId]/closeout/route.js');
 routeSource = routeSource.replace(/import \{ requireSession, serverError \} from "[^"]+";/, `const requireSession = async () => globalThis.__closeoutBackendTest.access; const serverError = () => Response.json({error:'Unexpected server error'}, {status:500});`)
+  .replace(/import \{ guardQAArchive \} from "[^"]+";/, `const guardQAArchive = async () => null;`)
+  .replace(/import \{ guardQAGate \} from "[^"]+";/, `const guardQAGate = async () => null;`)
   .replace(/import \{ requirePortalResource \} from "[^"]+";/, `const requirePortalResource = async () => globalThis.__closeoutBackendTest.permission();`)
   .replace('"../../../../../lib/projectCloseoutServer"', JSON.stringify(helperUrl));
 const api = await import(moduleUrl(routeSource));

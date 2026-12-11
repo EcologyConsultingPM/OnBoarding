@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   BarChart3,
@@ -21,8 +21,9 @@ import { useAuth } from "../lib/AuthProvider";
 import ProjectTrackerExport from "./ProjectTrackerExport";
 import AdminTimesheetImporter from "./AdminTimesheetImporter";
 import ProjectRoleCostOverview from "./ProjectRoleCostOverview";
+import ProjectQADashboard from "./ProjectQADashboard";
 import { budgetPeriodLabel, monthBudgetPeriod, serviceMonthForSource } from "../lib/projectBudgetPeriods";
-import { PROJECT_SOURCES_CHANGED } from "../lib/projectSourceSignals";
+import { PROJECT_SOURCES_CHANGED, signalProjectSourceChange } from "../lib/projectSourceSignals";
 import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories";
 
 // Keep these presentation rules aligned with the report and exports; the
@@ -111,6 +112,8 @@ function emptyAllocation(source) {
 export default function AdminProjectTracker({
   onToast,
   onOpenProjectSetup,
+  onOpenInternalQa,
+  qaVisibility = "hidden",
   initialProjectId = "",
 }) {
   const { session, isAdmin } = useAuth();
@@ -149,23 +152,47 @@ export default function AdminProjectTracker({
   const [sourceEditor, setSourceEditor] = useState(null);
   const [allocationEditor, setAllocationEditor] = useState(null);
 
+  const actorKey = session?.user?.id ? `${session.user.id}:${Boolean(isAdmin)}` : "";
+  const actorRef = useRef(actorKey);
+  const tokenRef = useRef(session?.access_token || "");
+  const requestGeneration = useRef(0);
+  const activeRequest = useRef(null);
+  const loaded = useRef(false);
+  const previousActor = useRef(actorKey);
+  const [dataActor, setDataActor] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  tokenRef.current = session?.access_token || "";
+  if (actorRef.current !== actorKey) {
+    actorRef.current = actorKey;
+    requestGeneration.current += 1;
+    activeRequest.current?.abort();
+  }
   const headers = useCallback(
     () => ({
       "Content-Type": "application/json",
-      Authorization: `Bearer ${session?.access_token || ""}`,
+      Authorization: `Bearer ${tokenRef.current}`,
     }),
-    [session?.access_token],
+    [],
   );
   const selected = useMemo(
     () => projects.find((project) => project.id === selectedId) || null,
     [projects, selectedId],
   );
+  const qaMountKey = `${actorKey}:${selectedId}:admin`;
+  const qaMountRef = useRef({ key: "", authorised: false });
+  if (qaMountRef.current.key !== qaMountKey || !session?.access_token || !actorKey || qaVisibility === "hidden") {
+    qaMountRef.current = { key: qaMountKey, authorised: false };
+  }
+  if (qaVisibility === "visible" && session?.access_token && actorKey && selectedId) qaMountRef.current.authorised = true;
+  const qaMounted = qaMountRef.current.authorised;
   const [healthOverrideOpen, setHealthOverrideOpen] = useState(false);
   const [overrideStatus, setOverrideStatus] = useState("On Track");
   const [overrideNote, setOverrideNote] = useState("");
   const [overrideBusy, setOverrideBusy] = useState(false);
   const [activityOverride, setActivityOverride] = useState(null);
   const [activityOverrideBusy, setActivityOverrideBusy] = useState(false);
+  const [activityFeedback, setActivityFeedback] = useState(null);
+  const activityMutationRef = useRef(false);
 
   const openActivityOverride = (activity) => {
     setActivityOverride({
@@ -177,7 +204,9 @@ export default function AdminProjectTracker({
   };
 
   const saveActivityOverride = async () => {
-    if (!activityOverride) return;
+    if (!activityOverride || activityMutationRef.current) return;
+    const actor = actorKey;
+    activityMutationRef.current = true;
     setActivityOverrideBusy(true);
     setError("");
     try {
@@ -192,14 +221,31 @@ export default function AdminProjectTracker({
         }),
       });
       const body = await response.json().catch(() => ({}));
+      if (actor !== actorRef.current) return;
       if (!response.ok) throw new Error(body.error || "Could not override this work activity status.");
+      if (!body.activity?.id || body.activity.id !== activityOverride.id || !body.activity.status || body.saved === false || body.error) {
+        throw new Error("The saved work activity could not be confirmed. Refresh before trying again.");
+      }
+      const updated = body.activity;
+      // The returned activity is authoritative even if a later portfolio read
+      // fails. Keep existing assignment/financial projections intact.
+      setProjects((current) => current.map((project) => ({ ...project, activityPosition: (project.activityPosition || []).map((item) => item.id === updated.id ? { ...item, status: updated.status, statusLabel: updated.status.replaceAll("_", " "), progressPercent: Number(updated.progress_percent ?? updated.progressPercent ?? 0) } : item) })));
       setActivityOverride(null);
-      onToast?.("Work activity status overridden, audit record saved and assigned staff notified.");
-      await load();
+      const warnings = [body.history_warning || body.history_recorded === false ? "some or all status history could not be confirmed; do not repeat the activity change to recreate history" : "",
+        body.schedule_warning ? "the linked schedule could not be refreshed" : "",
+        body.event_warning ? "the portal notification could not be confirmed" : "",
+        body.notification_read_warning ? "the pending notification could not be marked read" : ""].filter(Boolean);
+      setActivityFeedback({ actor, text: warnings.length ? `Work activity saved, but: ${warnings.join(" · ")}.` : "Work activity saved." });
+      const projectId = updated.project_id || updated.projectId || selectedId;
+      // The existing source listener reconciles the portfolio without replaying
+      // the mutation or closing unrelated unsaved editors.
+      signalProjectSourceChange(projectId ? `/api/projects/${projectId}/activities` : "/api/my-activities");
+      onToast?.("Work activity saved.");
     } catch (overrideError) {
-      setError(overrideError.message || "Could not override this work activity status.");
+      if (actor === actorRef.current) setError(overrideError.message || "Could not override this work activity status.");
     } finally {
-      setActivityOverrideBusy(false);
+      activityMutationRef.current = false;
+      if (actor === actorRef.current) setActivityOverrideBusy(false);
     }
   };
 
@@ -347,44 +393,87 @@ export default function AdminProjectTracker({
   };
 
   const load = useCallback(async ({ silent = false } = {}) => {
-    if (!session?.access_token) return;
-    // Import review can commit a subset: refresh the numbers without unmounting
-    // the importer and losing the administrator's remaining unsaved rows.
-    if (!silent) setLoading(true);
+    if (!tokenRef.current || !actorRef.current) { setLoading(false); return; }
+    const actor = actorRef.current;
+    const generation = ++requestGeneration.current;
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    const current = () => !controller.signal.aborted && generation === requestGeneration.current && actor === actorRef.current;
+    // All reconciliations after the first load keep the importer and editors
+    // mounted, including same-user credential rotation and mutation reloads.
+    if (!loaded.current && !silent) setLoading(true);
+    setRefreshing(true);
     setError("");
     try {
       const response = await fetch("/api/admin/project-tracker", {
         headers: headers(),
         cache: "no-store",
+        signal: controller.signal,
       });
       const body = await response.json();
       if (!response.ok)
         throw new Error(body.error || "Could not load the Project Tracker.");
+      if (!current()) return;
       const nextProjects = body.projects || [];
+      loaded.current = true;
+      setDataActor(actor);
       setProjects(nextProjects);
       setFinancialReady(Boolean(body.financialReady));
       setRoleCostRefreshVersion((version) => version + 1);
       setSelectedId((current) => (current && nextProjects.some((project) => project.id === current) ? current : nextProjects[0]?.id || ""));
     } catch (loadError) {
+      if (!current()) return;
       setError(loadError.message || "Could not load the Project Tracker.");
       if (silent) throw loadError;
     } finally {
-      if (!silent) setLoading(false);
+      if (current()) {
+        activeRequest.current = null;
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [headers, session?.access_token]);
+  }, [headers]);
 
   useEffect(() => {
-    load();
-  }, [load]);
-  useEffect(() => {
-    const refreshForProject = (projectId) => {
-      void load();
+    if (previousActor.current !== actorKey) {
+      previousActor.current = actorKey;
+      loaded.current = false;
+      setDataActor("");
+      setProjects([]);
+      setFinancialReady(false);
+      setSelectedId("");
+      setTimesheetImportOpen(false);
+      setSourceEditor(null);
+      setAllocationEditor(null);
+      setEntryEditor(null);
+      setMissedEntryOpen(false);
+      setMissedEntryStaff([]);
+      setMissedEntryForm({ staffUserId: "", sourceId: "", allocationId: "", activityId: "", workDate: "", activityCategory: "", activityInformation: "", hours: "", status: "completed", notableIssues: "" });
+      setActivityOverride(null);
+      setOverrideNote("");
+      setHealthOverrideOpen(false);
+      setSelectedEntryIds(new Set());
+      setError("");
+      setRefreshing(false);
+      setLoading(Boolean(actorKey && tokenRef.current));
+    }
+    void load();
+    return () => {
+      requestGeneration.current += 1;
+      activeRequest.current?.abort();
     };
-    const onSourcesChanged = (event) => refreshForProject(event.detail?.projectId);
+  }, [actorKey, session?.access_token, load]);
+  useEffect(() => {
+    const refreshForProject = () => {
+      // The register contains a portfolio, so unrelated-project signals still
+      // refresh totals, but must never remove an unfinished import review.
+      void load({ silent: true }).catch(() => {});
+    };
+    const onSourcesChanged = () => refreshForProject();
     const onStorage = (event) => {
       if (event.key !== PROJECT_SOURCES_CHANGED) return;
-      try { refreshForProject(JSON.parse(event.newValue || "{}").projectId); }
-      catch { void load(); }
+      refreshForProject();
     };
     window.addEventListener(PROJECT_SOURCES_CHANGED, onSourcesChanged);
     window.addEventListener("storage", onStorage);
@@ -392,7 +481,7 @@ export default function AdminProjectTracker({
       window.removeEventListener(PROJECT_SOURCES_CHANGED, onSourcesChanged);
       window.removeEventListener("storage", onStorage);
     };
-  }, [load, selectedId]);
+  }, [load]);
   useEffect(() => {
     if (
       initialProjectId &&
@@ -485,7 +574,8 @@ export default function AdminProjectTracker({
     }
   };
 
-  if (loading)
+  if (!session?.access_token || !actorKey) return <section className="admin-project-tracker">Sign in to load the Project Tracker.</section>;
+  if (loading || (dataActor && dataActor !== actorKey))
     return (
       <section className="admin-project-tracker">
         <div className="apt-loading">
@@ -502,6 +592,9 @@ export default function AdminProjectTracker({
           {error}
         </div>
       ) : null}
+      {activityFeedback?.actor === actorKey ? <p className="apt-notice" role="status">{activityFeedback.text}</p> : null}
+      {refreshing ? <p className="apt-notice" role="status">Refreshing project totals. Unsaved review inputs are retained.</p> : null}
+      {timesheetImportOpen ? <AdminTimesheetImporter session={session} onClose={() => setTimesheetImportOpen(false)} onImported={async () => { setSelectedEntryIds(new Set()); await load({ silent: true }); }} /> : null}
       {!financialReady ? (
         <div className="apt-notice">
           <FolderCog size={17} />
@@ -653,6 +746,9 @@ export default function AdminProjectTracker({
                   >
                     <UsersRound size={14} /> Assign team
                   </button>
+                  {qaVisibility === "visible" ? <button type="button" onClick={() => setDetailView("qa")}>
+                    <ClipboardList size={14} /> Internal QA
+                  </button> : null}
                   <ProjectTrackerExport
                     scope="project"
                     projectId={selected.id}
@@ -662,8 +758,15 @@ export default function AdminProjectTracker({
                 </div>
               </div>
 
-              <TrackerDetailTabs detailView={detailView} setDetailView={setDetailView} />
+              <TrackerDetailTabs detailView={detailView} setDetailView={setDetailView} qaVisibility={qaVisibility} />
+              {detailView === "qa" ? <>
+                <div hidden={qaVisibility !== "visible"} inert={qaVisibility !== "visible" ? "" : undefined}>
+                  {qaMounted ? <ProjectQADashboard key={qaMountKey} projectId={selected.id} embedded /> : null}
+                </div>
+                {qaVisibility !== "visible" ? <p role="status">{qaVisibility === "loading" ? "Checking QA access…" : qaVisibility === "error" ? "Could not check QA access. Please refresh." : "You do not have access to Internal QA."}</p> : null}
+              </> : null}
 
+              {detailView !== "qa" ? <>
               <div className="apt-metrics">
                 <Metric
                   label="Budget remaining"
@@ -1148,7 +1251,6 @@ export default function AdminProjectTracker({
                             )}
                           </div>
                         ) : null}
-                        {timesheetImportOpen ? <AdminTimesheetImporter session={session} onClose={() => setTimesheetImportOpen(false)} onImported={async () => { setSelectedEntryIds(new Set()); await load({ silent: true }); }} /> : null}
                         {entryEditor ? (
                           <div className="apt-entry-editor" role="region" aria-label="Edit tracker entry">
                             <div className="apt-entry-editor__head">
@@ -1296,7 +1398,7 @@ export default function AdminProjectTracker({
                     <section className="apt-card">
                       <span className="apt-kicker">Activity position</span>
                       <h3>What's allocated, who owns it, what's left</h3>
-                      <p className="apt-activity-override-intro">Staff update their own assigned activities in My Projects → Work activities. Use an administrator override only when an authorised correction is needed; the reason is retained in the activity audit trail and the assigned staff member is notified.</p>
+                      <p className="apt-activity-override-intro">Staff update their own assigned activities in My Projects → Work activities. Use an administrator override only when an authorised correction is needed; status history, schedule and notification feedback is shown after saving.</p>
                       {activityOverride ? (
                         <div className="apt-activity-override" role="region" aria-label="Administrator activity status override">
                           <div className="apt-entry-editor__head">
@@ -1348,6 +1450,7 @@ export default function AdminProjectTracker({
 
                 </aside>
               </div>
+              </> : null}
             </div>
           </div>
 
@@ -1406,18 +1509,19 @@ export default function AdminProjectTracker({
   );
 }
 
-function TrackerDetailTabs({ detailView, setDetailView }) {
+function TrackerDetailTabs({ detailView, setDetailView, qaVisibility }) {
   const tabs = [
     ["overview", "Overview"],
     ["budget", "Budget & variations"],
     ["role-costs", "Role Cost Overview"],
     ["timesheets", "Timesheets"],
     ["activities", "Work activities"],
+    ...(qaVisibility === "visible" ? [["qa", "Internal QA"]] : []),
   ];
   return (
     <nav className="apt-tabs apt-detail-tabs" aria-label="Selected project details">
       {tabs.map(([value, label]) => (
-        <button type="button" key={value} className={detailView === value ? "selected" : ""} onClick={() => setDetailView(value)}>
+        <button type="button" key={value} className={detailView === value ? "selected" : ""} aria-current={detailView === value ? "page" : undefined} onClick={() => setDetailView(value)}>
           {value === "overview" ? <BarChart3 size={14} /> : value === "timesheets" ? <ClipboardList size={14} /> : value === "activities" ? <CheckCircle2 size={14} /> : <FileSpreadsheet size={14} />} {label}
         </button>
       ))}

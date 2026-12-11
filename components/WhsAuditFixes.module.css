@@ -1,0 +1,183 @@
+@font-face {
+  font-family: WHSWorkspaceQuicksand;
+  src: url('/fonts/Quicksand-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: WHSWorkspaceQuicksand;
+  src: url('/fonts/Quicksand-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+.root,
+.root:global(.governance),
+.root:global(.incident-workspace),
+.root:global(.wm),
+.root:global(.wcd),
+.root:global(.psy-support) {
+  font-family: WHSWorkspaceQuicksand, sans-serif;
+  min-width: 0;
+}
+
+.root :global(.governance-hero h1),
+.root :global(.tt-section-label),
+.root h1,
+.root h2,
+.root h3,
+.root input,
+.root select,
+.root textarea,
+.root button {
+  font-family: WHSWorkspaceQuicksand, sans-serif;
+}
+
+.root :global(.governance-detail h2),
+.root :global(.wm-card h2),
+.root :global(.tt-section-label) {
+  color: #244638;
+}
+
+.root :global(.governance-primary),
+.root :global(.swms-submit),
+.root :global(.wcd-record) {
+  background: #3b7438;
+  color: #fff;
+}
+
+.root button:focus-visible,
+.root input:focus-visible,
+.root select:focus-visible,
+.root textarea:focus-visible {
+  outline: 3px solid #4197d0;
+  outline-offset: 3px;
+}
+
+.root:global(.incident-workspace) button:focus-visible,
+.root:global(.incident-workspace) input:focus-visible,
+.root:global(.incident-workspace) select:focus-visible,
+.root:global(.incident-workspace) textarea:focus-visible {
+  outline: 3px solid #4197d0;
+  outline-offset: 3px;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.fields legend {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #244638;
+  margin-bottom: 12px;
+}
+
+.notice {
+  border: 1px solid #b5c9ac;
+  border-left: 4px solid #a87c4f;
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: #f0f5ed;
+  color: #244638;
+  line-height: 1.5;
+}
+
+.retry {
+  border: 1px solid #3b7438;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  color: #fff;
+  background: #3b7438;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.retry:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.feedback {
+  border: 1px solid #b5c9ac;
+  border-radius: 10px;
+  background: #f0f5ed;
+  color: #244638;
+  padding: 14px 16px;
+  margin: 16px 0;
+  min-width: 0;
+}
+
+.feedback h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 12px;
+  font-size: 1rem;
+}
+
+.feedback ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.feedback li + li {
+  border-top: 1px solid #b5c9ac;
+  margin-top: 12px;
+  padding-top: 12px;
+}
+
+.feedback p {
+  margin: 4px 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.commentText {
+  white-space: pre-wrap;
+}
+
+.supportField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 700;
+}
+
+.root :global(.psy-support__form) > .supportField:nth-child(3) {
+  grid-column: 1 / -1;
+}
+
+.root :global(.psy-support__form) > button {
+  grid-column: 3;
+  grid-row: 1;
+  background: #3b7438;
+  align-self: end;
+}
+
+.supportField input,
+.supportField select,
+.supportField textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font-weight: 400;
+}
+
+@media (max-width: 600px) {
+  .root :global(.psy-support__form) > button {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}

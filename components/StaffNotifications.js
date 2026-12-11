@@ -25,7 +25,7 @@ export default function StaffNotifications() {
           <h1>Notifications</h1>
           <p>
             New task briefs, project activity assignments, review requests and
-            governance updates appear here as they are assigned to you.
+            governance updates are reconciled when this view refreshes.
           </p>
         </div>
         <WorkspaceNav audience="staff" />
@@ -66,7 +66,7 @@ export default function StaffNotifications() {
               </p>
             </div>
             <span className="sn-live">
-              <i /> Live
+              <i /> Latest loaded updates
             </span>
           </div>
           <StaffPortalEvents limit={30} excludeTypes={EXCLUDED_EVENT_TYPES} />
@@ -93,15 +93,15 @@ export default function StaffNotifications() {
             <div>
               <strong>Calendar rule</strong>
               <p>
-                A new task brief appears here immediately. Its deadline appears
+                Refresh to check for new assignments. A task deadline appears
                 in your calendar only after you accept the task.
               </p>
             </div>
           </section>
 
-          <a className="sn-open-remote" href="/?portal=staff&workspace=staffprojects">
+          <a className="sn-open-remote" href="/staff/project-tracker">
             <span>
-              <ClipboardList size={16} /> Open my project work
+              <ClipboardList size={16} /> Open my assigned project work
             </span>
             <ExternalLink size={15} />
           </a>

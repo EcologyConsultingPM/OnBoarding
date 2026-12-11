@@ -43,7 +43,7 @@ export async function GET(request) {
     const rangeStart = requestedStart || new Date().toISOString().slice(0, 10);
     const rangeEnd = requestedEnd || addDays(rangeStart, 27);
     if (!validRange(rangeStart, rangeEnd)) return Response.json({ error: "Choose a valid period of up to 12 months." }, { status: 400 });
-    const data = await capacityData(access, rangeStart, rangeEnd);
+    const data = await capacityData({ ...access, qaStaffAudience: true }, rangeStart, rangeEnd);
     return Response.json({ ...data, canEdit: false });
   } catch (error) {
     return serverError(error);

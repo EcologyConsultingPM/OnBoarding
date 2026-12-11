@@ -89,8 +89,8 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 function harness(code, props = {}) {
   let cursor = 0, effects = [], tree, currentProps = props;
   const slots = [], requests = [];
-  const window = { localStorage: { getItem() { return ""; }, setItem() {}, removeItem() {} }, addEventListener() {}, removeEventListener() {} };
-  const context = vm.createContext({ ...helpers, ...icons, console, Intl, AbortController, window, React: { Fragment: "fragment" }, styles: new Proxy({}, { get: (_target, key) => key }), PROJECT_SOURCES_CHANGED: "changed", STANDARD_WORK_CATEGORIES: [], budgetPeriodLabel: () => "", monthBudgetPeriod: () => ({}), serviceMonthForSource: () => "", ProjectTrackerExport: "export", AdminTimesheetImporter: "importer", ProjectRoleCostOverview: "role-cost", useAuth: () => ({ session: { access_token: "fixture" }, isAdmin: true }), createElement: (type, attributes, ...children) => ({ type, props: { ...(attributes || {}), children } }), useState(initial) { const index = cursor++; if (!(index in slots)) slots[index] = { value: typeof initial === "function" ? initial() : initial }; return [slots[index].value, (next) => { slots[index].value = typeof next === "function" ? next(slots[index].value) : next; }]; }, useCallback(fn, deps) { const index = cursor++; const previous = slots[index]; if (!previous || deps.some((value, i) => value !== previous.deps[i])) slots[index] = { deps, value: fn }; return slots[index].value; }, useMemo(fn) { return fn(); }, useEffect(callback, deps) { const index = cursor++; const previous = slots[index]; if (!previous || !deps || deps.some((value, i) => value !== previous.deps[i])) effects.push(() => { previous?.cleanup?.(); slots[index] = { deps, cleanup: callback() }; }); }, fetch(url, init) { return new Promise((resolve) => requests.push({ url, init, respond: (body) => resolve(Response.json(body)) })); } });
+  const window = { localStorage: { getItem() { return ""; }, setItem() {}, removeItem() {} }, addEventListener() {}, removeEventListener() {}, setInterval() { return 1; }, clearInterval() {}, setTimeout() { return 2; }, clearTimeout() {} };
+  const context = vm.createContext({ ...helpers, ...icons, console, Intl, AbortController, window, setInterval() { return 1; }, clearInterval() {}, setTimeout() { return 2; }, clearTimeout() {}, document: { visibilityState: "visible", hidden: false, addEventListener() {}, removeEventListener() {} }, React: { Fragment: "fragment" }, styles: new Proxy({}, { get: (_target, key) => key }), PROJECT_SOURCES_CHANGED: "changed", STANDARD_WORK_CATEGORIES: [], budgetPeriodLabel: () => "", monthBudgetPeriod: () => ({}), serviceMonthForSource: () => "", ProjectTrackerExport: "export", AdminTimesheetImporter: "importer", ProjectRoleCostOverview: "role-cost", useAuth: () => ({ session: { access_token: "fixture", user: { id: "synthetic-admin" } }, isAdmin: true }), createElement: (type, attributes, ...children) => ({ type, props: { ...(attributes || {}), children } }), useState(initial) { const index = cursor++; if (!(index in slots)) slots[index] = { value: typeof initial === "function" ? initial() : initial }; return [slots[index].value, (next) => { slots[index].value = typeof next === "function" ? next(slots[index].value) : next; }]; }, useRef(initial) { const index = cursor++; if (!(index in slots)) slots[index] = { value: { current: initial } }; return slots[index].value; }, useCallback(fn, deps) { const index = cursor++; const previous = slots[index]; if (!previous || deps.some((value, i) => value !== previous.deps[i])) slots[index] = { deps, value: fn }; return slots[index].value; }, useMemo(fn) { return fn(); }, useEffect(callback, deps) { const index = cursor++; const previous = slots[index]; if (!previous || !deps || deps.some((value, i) => value !== previous.deps[i])) effects.push(() => { previous?.cleanup?.(); slots[index] = { deps, cleanup: callback() }; }); }, fetch(url, init) { return new Promise((resolve) => requests.push({ url, init, respond: (body) => resolve(Response.json(body)) })); } });
   vm.runInContext(code, context);
   const render = () => { cursor = 0; tree = context.exposed.Component(currentProps); const pending = effects; effects = []; pending.forEach((fn) => fn()); return tree; };
   const expanded = (node) => {
@@ -159,9 +159,14 @@ assert(rendered.includes("Known subtotal (incomplete): $350"));
 assert(rendered.includes("Current work") && rendered.includes("Next two activities"));
 assert(rendered.includes("Inland survey fieldwork") && rendered.includes("Inland survey report") && rendered.includes("Paused"));
 assert(!rendered.includes("Mini project overview"));
-clickByText(ui, "Refresh activities");
-assert.equal(ui.requests[2].url, "/api/admin/project-tracker-mini-overview?view=portfolio");
-ui.requests[2].respond({ projects: [] }); await settle(); ui.render();
+clickByText(ui, "Refresh portfolio");
+const refreshedWork = ui.requests.slice(2).find(request => request.url.includes("mini-overview"));
+const refreshedFinancials = ui.requests.slice(2).find(request => !request.url.includes("mini-overview"));
+assert.equal(refreshedWork.url, "/api/admin/project-tracker-mini-overview?view=portfolio");
+assert(refreshedFinancials, "Refresh must also fetch authoritative financial balances");
+refreshedWork.respond({ projects: [] });
+refreshedFinancials.respond({ projects: [incomplete, complete], financialReady: true });
+await settle(); ui.render();
 const cells = ui.nodes((node) => node.type === "td" && node.props["data-label"] === "Quote spend");
 assert.equal(ui.textOf(cells[0]), "Unavailable"); assert.equal(ui.textOf(cells[1]), "$1,200");
 const balanceCells = ui.nodes((node) => node.type === "td" && node.props["data-label"] === "Remaining budget");

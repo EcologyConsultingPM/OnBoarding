@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { ShieldCheck, AlertTriangle, Clock, ClipboardCheck, FileText, X, CheckCircle2, AlertCircle, TrendingUp } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
 import { FORM_SCHEMAS, whsFormDisplayTitle } from "../lib/formSchemas";
 import PreMobilisationBiologicalRecord from "./PreMobilisationBiologicalRecord";
 import GeneralEcologicalSwmsRecord from "./GeneralEcologicalSwmsRecord";
 import CompletedWhsPrintButton from "./CompletedWhsPrintButton";
+import styles from "./WhsAuditFixes.module.css";
 
 const TYPE_LABEL = {
   daily_risk_assessment: "Daily Risk Assessment", office_risk_assessment: "Office Risk Assessment",
@@ -164,6 +165,8 @@ export default function WhsComplianceDashboard() {
   const [audit, setAudit] = useState({ outcome: "pass", checks: [], findings: "", corrective_action: "", corrective_due: "" });
   const [savingAudit, setSavingAudit] = useState(false);
   const [closingActionId, setClosingActionId] = useState("");
+  const [loading, setLoading] = useState(false);
+  const loadingRef = useRef(false);
 
   const authFetch = useCallback((method, url, body) => fetch(url, {
     method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
@@ -171,17 +174,24 @@ export default function WhsComplianceDashboard() {
   }), [session?.access_token]);
 
   const load = useCallback(async () => {
+    if (!session?.access_token || loadingRef.current) return;
+    loadingRef.current = true;
+    setLoading(true);
+    setError("");
+    setData(null);
+    setForms([]);
     try {
       const [cRes, fRes] = await Promise.all([
         authFetch("GET", "/api/whs-compliance"),
         authFetch("GET", "/api/whs-forms"),
       ]);
       const cData = await cRes.json(); const fData = await fRes.json();
-      if (!cRes.ok) throw new Error(cData.error);
+      if (!cRes.ok) throw new Error(cData.error || "Could not load WHS compliance records.");
       if (!fRes.ok) throw new Error(fData.error || "Could not load submitted forms.");
       setData(cData); setForms(fData.forms || []);
-    } catch (e) { setError(e.message); }
-  }, [authFetch]);
+    } catch (e) { setError(e.message || "Could not load WHS compliance records."); }
+    finally { loadingRef.current = false; setLoading(false); }
+  }, [authFetch, session?.access_token]);
 
   useEffect(() => { if (session?.access_token) load(); }, [session, load]);
 
@@ -215,14 +225,28 @@ export default function WhsComplianceDashboard() {
     } catch (e) { setError(e.message); } finally { setClosingActionId(""); }
   };
 
-  if (error) return <p className="wcd-error"><AlertCircle size={15} /> {error}</p>;
+  const reconcileAudit = async (audit_id) => {
+    if (closingActionId) return;
+    setClosingActionId(audit_id);
+    try {
+      const res = await authFetch("PATCH", "/api/whs-audits", { audit_id, action: "reconcile" });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "Could not reconcile the saved audit.");
+      await load();
+      if (result.warning) setError(result.warning);
+    } catch (e) { setError(e.message); } finally { setClosingActionId(""); }
+  };
+
+  if (error && !data) return <div className={styles.root}><p className="wcd-error" role="alert"><AlertCircle size={15} /> {error}</p><button type="button" className={styles.retry} disabled={loading} onClick={load}>Retry compliance dashboard</button></div>;
   if (!data) return <p className="wcd-loading">Loading compliance dashboard…</p>;
 
   const maxForm = Math.max(1, ...Object.values(data.byForm));
 
   return (
-    <div className="wcd">
+    <div className={`wcd ${styles.root}`}>
       <style>{WCD_DETAIL_CSS}</style>
+      {error ? <p className="wcd-error" role="alert"><AlertCircle size={15} /> {error}</p> : null}
+      {data.partial ? <p className={styles.notice} role="status">Partial dataset: {data.partialSources.join(", ")}. Compliance figures and actions cover loaded records only; older records may be omitted.</p> : null}
       {/* Top metric row */}
       <div className="wcd-top">
         <div className="wcd-gauge-card">
@@ -312,6 +336,7 @@ export default function WhsComplianceDashboard() {
                   {currentAudit ? <span className={`wcd-audit-state ${currentAudit.corrective_status === "open" ? "open" : currentAudit.outcome}`}>{auditLabel}</span> : null}
                   <CompletedWhsPrintButton record={f} />
                   <button className="wcd-audit-btn" disabled={Boolean(currentAudit)} title={currentAudit ? "This submission already has a recorded audit." : "Audit this submission"} onClick={() => openAudit(f)}><ClipboardCheck size={13} /> {currentAudit ? "Audited" : "Audit"}</button>
+                  {currentAudit ? <button type="button" className="wcd-audit-btn" disabled={Boolean(closingActionId)} title="Synchronise form history from this saved audit without another decision or notification." onClick={() => reconcileAudit(currentAudit.id || currentAudit.audit_id)}>{closingActionId === (currentAudit.id || currentAudit.audit_id) ? "Reconciling…" : "Reconcile saved audit"}</button> : null}
                 </div>
               );
             })}

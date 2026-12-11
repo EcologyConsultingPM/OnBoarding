@@ -15,6 +15,13 @@ function num(value) {
   return Number.isFinite(result) ? result : 0;
 }
 
+function eligibleOriginal(sources) {
+  const originals = (sources || []).filter((source) => source.source_type === "original");
+  if ((sources || []).some((source) => source.service_period_start || source.service_period_end)
+    || originals.length !== 1 || originals[0].approval_status !== "approved") return null;
+  return originals[0];
+}
+
 // The assignment table is additive. Keep the scalar staff_user_id rate path
 // alive for installations whose migration or PostgREST schema cache is behind.
 function assignmentTableUnavailable(error) {
@@ -45,7 +52,7 @@ export async function generateTrackerFromActivities(access, projectId) {
     access.admin.from("projects").select("id, name, budget_hours, budget_dollars, default_hourly_rate").eq("id", projectId).maybeSingle(),
     access.admin.from("project_activities").select("id, task_category, budget_hours, staff_user_id").eq("project_id", projectId).eq("is_active", true),
     access.admin.from("project_allocations").select("staff_user_id, hourly_rate").eq("project_id", projectId),
-    access.admin.from("project_budget_sources").select("id, source_code, source_type").eq("project_id", projectId),
+    access.admin.from("project_budget_sources").select("id, source_code, source_type, approval_status, service_period_start, service_period_end").eq("project_id", projectId),
   ]);
   if (projectResult.error) return { error: projectResult.error.message };
   if (!projectResult.data) return { error: "Project not found." };
@@ -70,28 +77,10 @@ export async function generateTrackerFromActivities(access, projectId) {
   const assignmentTableReady = !assignmentResult.error;
   const assignmentRowsByActivity = assignmentsByActivity((assignmentResult.data || []).filter((row) => row.staff_user_id));
 
-  const SOURCE_CODE = "AUTO-ORIGINAL";
-  // New projects seed ORG-01 when the approved baseline is saved; older
-  // projects use AUTO-ORIGINAL. Both represent exactly one Original Scope, so
-  // source_type is authoritative and prevents a duplicate baseline.
-  let source = (sourcesResult.data || []).find((s) => s.source_type === "original")
-    || (sourcesResult.data || []).find((s) => s.source_code === SOURCE_CODE);
-  if (!source) {
-    const { data, error } = await access.admin.from("project_budget_sources").insert({
-      project_id: projectId,
-      source_code: SOURCE_CODE,
-      source_name: "Original scope",
-      source_type: "original",
-      approved_value: num(project.budget_dollars),
-      approved_hours: num(project.budget_hours),
-      approval_status: "approved",
-      effective_date: now.slice(0, 10),
-      created_by: access.user.id,
-      updated_by: access.user.id,
-    }).select("id, source_code").single();
-    if (error) return { error: error.message };
-    source = data;
-  }
+  // Automatic generation cannot guess service-month distribution or approve a
+  // missing/draft baseline. The per-source budget editor owns those cases.
+  const source = eligibleOriginal(sourcesResult.data);
+  if (!source) return { error: "Automatic generation requires exactly one approved, non-perioded original budget. Use the per-source/monthly budget editor; no allocations were changed.", code: "BUDGET_SOURCE_INELIGIBLE" };
 
   const byCategory = new Map();
   for (const activity of activities) {
@@ -135,6 +124,11 @@ export async function generateTrackerFromActivities(access, projectId) {
     .eq("budget_source_id", source.id);
   if (existingAllocationsError) return { error: existingAllocationsError.message };
   const existingByCode = new Map((existingAllocations || []).map((a) => [a.allocation_code, a.id]));
+
+  const recheck = await access.admin.from("project_budget_sources")
+    .select("id, source_type, approval_status, service_period_start, service_period_end").eq("project_id", projectId);
+  if (recheck.error) return { error: recheck.error.message };
+  if (eligibleOriginal(recheck.data)?.id !== source.id) return { error: "The original budget changed during generation. Reload and use the per-source/monthly budget editor; no allocations were changed.", code: "BUDGET_SOURCE_CONFLICT" };
 
   const results = [];
   for (const [category, totals] of byCategory.entries()) {

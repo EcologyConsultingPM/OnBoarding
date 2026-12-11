@@ -33,6 +33,7 @@ export default function AdminServiceRequests() {
   const [staff, setStaff] = useState([]);
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState("");
+  const [warning, setWarning] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [actionFor, setActionFor] = useState(null);
@@ -69,9 +70,11 @@ export default function AdminServiceRequests() {
     try {
       setBusy(true);
       setError("");
-      const response = await auth("PATCH", `/api/service-requests/${request.id}`, { action, note });
+      setWarning("");
+      const response = await auth("PATCH", `/api/service-requests/${request.id}`, { action, note, loadedUpdatedAt: request.updated_at ?? null });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not save the request action.");
+      setWarning([data.warning, data.notificationWarning].filter(Boolean).join(" "));
       setActionFor(null);
       setNote("");
       await load();
@@ -97,6 +100,7 @@ export default function AdminServiceRequests() {
 
       {summary ? <div className="sr-summary"><div className="sr-sum"><div className="sr-sum-v" style={{ color: summary.pending ? "#a5772b" : "#2c6a34" }}>{summary.pending}</div><div className="sr-sum-l">Awaiting decision</div></div><div className="sr-sum"><div className="sr-sum-v">{summary.total}</div><div className="sr-sum-l">Total requests</div></div></div> : null}
       {error ? <p className="sr-error" role="alert"><AlertTriangle size={15} /> {error}</p> : null}
+      {warning ? <p role="status" style={{ color: "#A87C4F" }}><AlertTriangle size={15} /> {warning}</p> : null}
 
       <div className="sr-controls">
         <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by status">
@@ -121,7 +125,8 @@ export default function AdminServiceRequests() {
         {visible.length ? visible.map((item) => {
           const style = STATUS_STYLE[item.status] || STATUS_STYLE.submitted;
           const isOpen = actionFor === item.id;
-          const canAction = !item.locked && !["closed", "archived", "cancelled"].includes(item.status);
+          const linkedWhs = Boolean(item.details?.whs_form_id);
+          const canAction = !linkedWhs && !item.locked && !["closed", "archived", "cancelled"].includes(item.status);
           const staffName = item.authorName || staff.find((person) => person.id === item.created_by)?.name || item.author || "";
           const wasDenied = (item.decision_status || item.status) === "declined";
 
@@ -132,12 +137,12 @@ export default function AdminServiceRequests() {
                   <div className="sr-title">{item.title}</div>
                   <div className="sr-meta">{item.author || "Unknown"} · {new Date(item.created_at).toLocaleDateString("en-AU")} · <span className="sr-type">{item.request_type}</span>{item.priority ? ` · ${item.priority}` : ""}</div>
                 </div>
-                <span className="sr-status" style={{ background: style.bg, color: style.fg }}>{style.label}</span>
+                <span className="sr-status" style={{ background: style.bg, color: style.fg }}>{linkedWhs ? "Linked WHS review" : style.label}</span>
               </div>
 
-              <ServiceRequestOverview request={item} staffName={staffName} />
+              {linkedWhs ? <div className="sr-note"><strong>WHS source status:</strong> {item.whsReview?.available ? String(item.whsReview.status).replaceAll("_", " ") : "Unavailable — open the authorised WHS workspace or retry the register."}<p>This queue copy is read-only. Historical service-request status: {item.status}. Ordinary approval or denial does not review or complete the WHS source.</p><a href={item.whsReview?.href || "/?mode=whsmonitor"}>Open WHS review workspace</a></div> : <ServiceRequestOverview request={item} staffName={staffName} />}
               {item.admin_note ? <div className="sr-note"><strong>Comment:</strong> {item.admin_note}</div> : null}
-              {wasDenied ? <div className="sr-decision sr-decision--declined"><UserRoundCheck size={14} /><span><strong>Denied by:</strong> {item.decisionBy && item.decisionBy !== "Administrator" ? item.decisionBy : "Name unavailable"}{item.reviewed_at ? ` · ${dateTime(item.reviewed_at)}` : ""}</span></div> : null}
+              {!linkedWhs && wasDenied ? <div className="sr-decision sr-decision--declined"><UserRoundCheck size={14} /><span><strong>Denied by:</strong> {item.decisionBy && item.decisionBy !== "Administrator" ? item.decisionBy : "Name unavailable"}{item.reviewed_at ? ` · ${dateTime(item.reviewed_at)}` : ""}</span></div> : null}
               {item.locked ? <p className="sr-locked"><Lock size={13} /> Locked record</p> : null}
 
               {canAction ? (

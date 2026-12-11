@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import {
   ClipboardList,
   Plus,
@@ -14,6 +14,7 @@ import {
   CircleX,
 } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
+import { signalProjectSourceChange, subscribeProjectSourceRefresh } from "../lib/projectSourceSignals";
 
 const STATUS = {
   awaiting_acceptance: {
@@ -56,6 +57,7 @@ export default function RemoteTasks({
   const [tasks, setTasks] = useState([]);
   const [staff, setStaff] = useState([]);
   const [error, setError] = useState("");
+  const [warning, setWarning] = useState("");
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({
     assigned_to: "",
@@ -69,40 +71,94 @@ export default function RemoteTasks({
   });
   const [openId, setOpenId] = useState(null);
   const [draft, setDraft] = useState({});
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastLoaded, setLastLoaded] = useState("");
+  const [busy, setBusy] = useState(false);
+  const actorKey = session?.user?.id ? `${session.user.id}:${Boolean(isAdmin)}` : "";
+  const actorRef = useRef(actorKey);
+  const tokenRef = useRef(session?.access_token || "");
+  const previousActor = useRef(actorKey);
+  const generation = useRef(0);
+  const activeRequest = useRef(null);
+  const refreshPending = useRef(false);
+  const mutationInFlight = useRef(false);
+  const loadRef = useRef(null);
+  tokenRef.current = session?.access_token || "";
+  if (actorRef.current !== actorKey) {
+    actorRef.current = actorKey;
+    generation.current += 1;
+    activeRequest.current?.abort();
+  }
 
   const authFetch = useCallback(
-    (method, url, body) =>
+    (method, url, body, signal) =>
       fetch(url, {
         method,
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`,
+          Authorization: `Bearer ${tokenRef.current}`,
         },
+        cache: "no-store",
+        signal,
         body: body ? JSON.stringify(body) : undefined,
       }),
-    [session],
+    [],
   );
 
   const load = useCallback(async () => {
+    if (!actorRef.current || !tokenRef.current) return;
+    const actor = actorRef.current;
+    const requestId = ++generation.current;
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    refreshPending.current = false;
+    const current = () => !controller.signal.aborted && requestId === generation.current && actor === actorRef.current;
+    setRefreshing(true);
     try {
       // An administrator may legitimately open the Staff Notifications workspace
       // to check their own operational updates. That staff-facing view must not
       // become a team-wide Task Briefs inbox merely because their account also
       // has an administrator role.
       const endpoint = isAdmin ? "/api/remote-tasks" : "/api/remote-tasks?scope=mine";
-      const res = await authFetch("GET", endpoint);
+      const res = await authFetch("GET", endpoint, null, controller.signal);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
+      if (!current()) return;
       setTasks(data.tasks || []);
       setStaff(data.staff || []);
+      setLastLoaded(new Date().toISOString());
+      setError("");
     } catch (err) {
-      setError(err.message || "Could not load task briefs.");
+      if (current()) setError(err.message || "Could not load task briefs. Your unsaved inputs have been retained.");
+    } finally {
+      if (current()) {
+        activeRequest.current = null;
+        setRefreshing(false);
+        if (refreshPending.current && !mutationInFlight.current) void loadRef.current?.();
+      }
     }
-  }, [authFetch]);
+  }, [authFetch, isAdmin]);
+  loadRef.current = load;
 
   useEffect(() => {
-    if (session?.access_token) load();
-  }, [session, load]);
+    if (previousActor.current !== actorKey) {
+      previousActor.current = actorKey;
+      setTasks([]); setStaff([]); setError(""); setWarning(""); setOpenId(null); setDraft({});
+      setCreating(false); resetForm(); setLastLoaded(""); setRefreshing(false); setBusy(false);
+      mutationInFlight.current = false;
+      refreshPending.current = false;
+    }
+    if (session?.access_token) void load();
+    return () => { generation.current += 1; activeRequest.current?.abort(); };
+  }, [actorKey, session?.access_token, load]);
+  useEffect(() => {
+    if (!actorKey || !session?.access_token) return;
+    return subscribeProjectSourceRefresh(() => {
+      if (activeRequest.current || mutationInFlight.current) refreshPending.current = true;
+      else void load();
+    });
+  }, [actorKey, session?.access_token, load]);
 
   const resetForm = () =>
     setForm({
@@ -116,24 +172,50 @@ export default function RemoteTasks({
       notes: "",
     });
 
+  // Remote tasks have only a free-text project title, never a canonical UUID.
+  // The supported null-project envelope invalidates connected calendars safely.
+  const saved = (data) => {
+    if (!data.task?.id) throw new Error("The saved task could not be confirmed. Refresh task briefs before trying again.");
+    generation.current += 1;
+    activeRequest.current?.abort();
+    activeRequest.current = null;
+    setRefreshing(false);
+    setTasks((current) => current.some((task) => task.id === data.task.id)
+      ? current.map((task) => task.id === data.task.id ? { ...task, ...data.task } : task)
+      : [data.task, ...current]);
+    signalProjectSourceChange("/api/remote-tasks");
+    setWarning([data.event_warning ? "Task saved, but its portal notification could not be confirmed." : "",
+      data.notification_read_warning ? "Task saved, but its pending notification could not be marked read." : ""].filter(Boolean).join(" "));
+  };
+
   const assign = async () => {
+    if (mutationInFlight.current) return;
     setError("");
     if (!form.assigned_to) return setError("Choose a staff member.");
     if (!form.project.trim() || !form.task.trim())
       return setError("Project and task are required.");
+    const actor = actorRef.current;
+    mutationInFlight.current = true; setBusy(true);
     try {
       const res = await authFetch("POST", "/api/remote-tasks", form);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
+      if (actor !== actorRef.current) return;
+      saved(data);
       setCreating(false);
       resetForm();
       await load();
     } catch (err) {
-      setError(err.message || "Could not assign task.");
+      if (actor === actorRef.current) setError(err.message || "Could not assign task.");
+    } finally {
+      if (actor === actorRef.current) { mutationInFlight.current = false; setBusy(false); if (refreshPending.current) void load(); }
     }
   };
 
   const act = async (id, body) => {
+    if (mutationInFlight.current) return;
+    const actor = actorRef.current;
+    mutationInFlight.current = true; setBusy(true);
     setError("");
     try {
       const res = await authFetch("PATCH", "/api/remote-tasks", {
@@ -142,28 +224,39 @@ export default function RemoteTasks({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
+      if (actor !== actorRef.current) return;
+      saved(data);
       setOpenId(null);
       setDraft({});
       await load();
     } catch (err) {
-      setError(err.message || "Could not update task.");
+      if (actor === actorRef.current) setError(err.message || "Could not update task.");
+    } finally {
+      if (actor === actorRef.current) { mutationInFlight.current = false; setBusy(false); if (refreshPending.current) void load(); }
     }
   };
 
   const withdraw = async (id) => {
+    if (mutationInFlight.current) return;
     if (
       !window.confirm(
         "Withdraw this task? It will remain in the audit history.",
       )
     )
       return;
+    const actor = actorRef.current;
+    mutationInFlight.current = true; setBusy(true);
     try {
       const res = await authFetch("DELETE", `/api/remote-tasks?id=${id}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
+      if (actor !== actorRef.current) return;
+      saved(data);
       await load();
     } catch (err) {
-      setError(err.message || "Could not withdraw task.");
+      if (actor === actorRef.current) setError(err.message || "Could not withdraw task.");
+    } finally {
+      if (actor === actorRef.current) { mutationInFlight.current = false; setBusy(false); if (refreshPending.current) void load(); }
     }
   };
 
@@ -182,6 +275,10 @@ export default function RemoteTasks({
       ? tasks.filter((task) => staffStates.includes(task.status))
       : tasks;
 
+  const openTask = tasks.find((task) => task.id === openId);
+  const retainedDraft = openId && Object.values(draft).some((value) => String(value || "").trim()) && (!openTask || terminal(openTask.status) || !visibleTasks.some((task) => task.id === openId));
+  if (!session?.access_token || !actorKey) return <p>Sign in to load your task briefs.</p>;
+  if (previousActor.current !== actorKey) return <p>Loading your task briefs…</p>;
   return (
     <section
       className={`rt${compact ? " rt--compact" : ""}`}
@@ -199,12 +296,16 @@ export default function RemoteTasks({
         {isAdmin && (
           <button
             className="rt-new"
+            disabled={busy}
             onClick={() => setCreating((current) => !current)}
           >
             <Plus size={14} /> Assign a task
           </button>
         )}
+        <button type="button" onClick={load} disabled={refreshing || busy}>Refresh task briefs</button>
       </div>
+      <p className="rt-sub" role="status">{refreshing ? "Refreshing task briefs; unsaved notes are retained." : lastLoaded ? `Last loaded ${new Date(lastLoaded).toLocaleTimeString("en-AU")}.` : "Task briefs have not loaded yet."}</p>
+      {retainedDraft ? <div className="rt-actions-open"><p>This task is no longer in this queue. Your unsent note is retained; no response has been submitted.</p><textarea aria-label="Retained unsent task note" value={draft.staff_note ?? draft.review_note ?? ""} onChange={(event) => setDraft({ ...draft, [isAdmin ? "review_note" : "staff_note"]: event.target.value })} /><button type="button" onClick={() => { setOpenId(null); setDraft({}); }}>Discard unsent task note</button></div> : null}
       <p className="rt-sub">
         {isAdmin
           ? "Assign work to staff. A task becomes active only when the staff member accepts it."
@@ -217,6 +318,7 @@ export default function RemoteTasks({
         </p>
       ) : null}
 
+      {warning ? <p className="rt-error" role="status"><AlertCircle size={15} /> {warning}</p> : null}
       {isAdmin && creating && (
         <div className="rt-create">
           <div className="rt-grid">
@@ -316,7 +418,7 @@ export default function RemoteTasks({
             not appear in the staff calendar until it is accepted.
           </p>
           <div className="rt-create-actions">
-            <button className="rt-assign" onClick={assign}>
+            <button className="rt-assign" onClick={assign} disabled={busy}>
               <Send size={14} /> Send task brief
             </button>
             <button

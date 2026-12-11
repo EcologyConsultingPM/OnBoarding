@@ -39,7 +39,7 @@ export default function PortalStaffList({ onAddStaff }) {
     setLoading(true);
     setError("");
     try {
-      const response = await fetch("/api/admin/staff", {
+      const response = await fetch("/api/admin/staff?directoryOnly=true", {
         headers: headers(),
         cache: "no-store",
       });
@@ -171,7 +171,7 @@ export default function PortalStaffList({ onAddStaff }) {
       </header>
 
       {error ? (
-        <div className="pm-notice error">
+        <div className="pm-notice error" role="alert">
           <X size={16} />
           <span>{error}</span>
         </div>
@@ -225,7 +225,7 @@ export default function PortalStaffList({ onAddStaff }) {
                 </td>
               </tr>
             ) : null}
-            {!loading && rows.length === 0 ? (
+            {!loading && !error && rows.length === 0 ? (
               <tr>
                 <td colSpan={5} className="staff-list__empty">
                   No staff records match the current directory view.

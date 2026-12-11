@@ -1,6 +1,6 @@
 import { requireSession, serverError } from "../../../../../lib/serverAuth";
 import { requirePortalResource } from "../../../../../lib/portalVisibility";
-import { compactAuditRecord, recordAudit } from "../../../../../lib/auditLog";
+import { auditFeedback, compactAuditRecord, recordAudit } from "../../../../../lib/auditLog";
 
 const COLUMNS = "id, quote_id, project_id, status, approval_note, reviewed_by, reviewed_at, activated_by, activated_at, created_by, created_at, updated_at, projects(id,name,client_name,status)";
 const text = (value, maximum = 3000) => { const clean = String(value || "").trim(); return clean ? clean.slice(0, maximum) : null; };
@@ -28,8 +28,8 @@ export async function POST(request, { params }) {
       const { data, error } = await access.admin.rpc("ensure_quote_draft_project", { p_quote_id: params.quoteId, p_actor_id: access.user.id });
       if (error) return Response.json({ error: error.message }, { status: 400 });
       const draftProject = await readLink(access.admin, params.quoteId);
-      await recordAudit(access.admin, { actorId: access.user.id, action: "created", entityType: "quote_draft_project", entityId: draftProject?.id, projectId: draftProject?.project_id, resourceKey: "admin.quote_pipeline.draft_projects", afterData: compactAuditRecord(draftProject, ["quote_id", "project_id", "status"]) });
-      return Response.json({ draftProject, created: Boolean(data?.length) }, { status: 201 });
+      const auditOutcome = await recordAudit(access.admin, { actorId: access.user.id, action: "created", entityType: "quote_draft_project", entityId: draftProject?.id, projectId: draftProject?.project_id, resourceKey: "admin.quote_pipeline.draft_projects", afterData: compactAuditRecord(draftProject, ["quote_id", "project_id", "status"]) });
+      return Response.json({ draftProject, created: Boolean(data?.length), ...auditFeedback(auditOutcome) }, { status: 201 });
     }
     const current = await readLink(access.admin, params.quoteId);
     if (!current) return Response.json({ error: "Create the draft project before reviewing it." }, { status: 404 });
@@ -50,7 +50,7 @@ export async function POST(request, { params }) {
       const { error: projectError } = await access.admin.from("projects").update({ status: "active", updated_at: now }).eq("id", current.project_id).eq("status", "draft");
       if (projectError) return Response.json({ error: projectError.message }, { status: 400 });
     }
-    await recordAudit(access.admin, { actorId: access.user.id, action, entityType: "quote_draft_project", entityId: current.id, projectId: current.project_id, resourceKey: "admin.quote_pipeline.draft_projects", beforeData: compactAuditRecord(current, ["status", "approval_note"]), afterData: compactAuditRecord(draftProject, ["status", "approval_note"]), reason: note });
-    return Response.json({ draftProject });
+    const auditOutcome = await recordAudit(access.admin, { actorId: access.user.id, action, entityType: "quote_draft_project", entityId: current.id, projectId: current.project_id, resourceKey: "admin.quote_pipeline.draft_projects", beforeData: compactAuditRecord(current, ["status", "approval_note"]), afterData: compactAuditRecord(draftProject, ["status", "approval_note"]), reason: note });
+    return Response.json({ draftProject, ...auditFeedback(auditOutcome) });
   } catch (error) { return serverError(error); }
 }

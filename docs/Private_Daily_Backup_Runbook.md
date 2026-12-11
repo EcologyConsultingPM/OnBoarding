@@ -1,6 +1,8 @@
 # Private daily database backup
 
-The workflow `.github/workflows/private-daily-database-backup.yml` creates roles, schema and data SQL dumps, compresses them, encrypts the archive with the existing archive password and retains only the encrypted file as a GitHub Actions artifact. It does not back up Supabase Storage file contents. The existing limits are unchanged: one daily scheduled run at `40 18 * * *` UTC, 1-day artifact retention and a 100 MiB encrypted archive ceiling. GitHub may delay scheduled runs; retention is not a long-term archive.
+The workflow `.github/workflows/private-daily-database-backup.yml` creates roles, schema and data SQL dumps and collects Supabase Storage file contents from public and private buckets, including nested folders. The combined archive includes `storage_objects` and `storage_manifest.json`; the collector verifies object sizes and SHA-256 hashes against the manifest before compression and encryption. Only the encrypted file is retained as a GitHub Actions artifact. The existing limits are unchanged: one daily scheduled run at `40 18 * * *` UTC, 1-day artifact retention and a 100 MiB encrypted archive ceiling. GitHub may delay scheduled runs; retention is not a long-term archive.
+
+This describes configured branch source, not an activated successful retained archive. The last reviewed live backup failed with a malformed connection URL and zero retained archives; these source amendments do not repair that operational failure. Current artifact availability, endpoint identity and token pairing require separate authorised verification. Complete status metadata is not proof of artifact existence, decryptability or restoration.
 
 ## Connection configuration
 
@@ -23,6 +25,10 @@ Do not reset the production database password solely to test backups without rev
 Run **Actions → Private daily database backup → Run workflow** on the repair branch before merging, if desired, and then verify on `main`. Confirm all three dumps and encrypted artifact upload succeed, and that the portal receives a `succeeded` outcome with nonzero `archive_bytes` and an `archive_sha256`. Download/decrypt only in an appropriately secured environment; never publish SQL or a decrypted archive. A successful workflow and artifact upload verify creation and retention, not restorability by themselves.
 
 The workflow uses the tested Supabase CLI 3.0.0 release and current `--remote` syntax. The connection URL, decoded password and re-encoded password are registered with GitHub log masking before the selected URL is exported. Partial plaintext dumps are removed on success and failure. Running/failed reports provide no verified database coverage, and the admin system-health API does not mark historical failures as covered.
+
+Storage collection shares the configured size, entry-count and time bounds with the SQL dumps and manifest. A private-object download, manifest/hash verification, shared ceiling or upload failure means no verified combined archive: running/failed reports explicitly carry false coverage. Successful reports must contain explicit boolean coverage, ordered non-future start/completion timestamps, positive integer archive bytes, a 64-character SHA-256 digest and explicit retention. Incomplete legacy success records remain visible but unverified.
+
+Any restoration must be separately authorised into an isolated secured target, never production as a test. Reconcile roles/schema/data, bucket metadata and private/public access rules, each object's path/size/hash against `storage_manifest.json`, and application references to restored objects. Do not retain or publish signed URLs, private photos or decrypted dumps. Preserve the original archive password for existing artifacts; no encryption-key lifecycle, retention or restore operation is changed here.
 
 ## Troubleshooting
 

@@ -211,24 +211,20 @@ async function canReadProject(access, projectId, staffWorkspace = false) {
   return Boolean((allocationResult.data || []).length || assigned);
 }
 
-function assignmentEvent(project, activity, recipientId) {
-  return {
-    recipient_id: recipientId,
-    event_type: "project_activity_assigned",
-    severity: "action_required",
-    title: `Work assignment: ${activity.title}`,
-    body: `${project.name}${activity.task_category ? ` · ${activity.task_category}` : ""}${activity.budget_hours_tbc ? " · Budget hours TBC" : activity.budget_hours != null ? ` · ${activity.budget_hours} budgeted hours` : ""}${formatDueDate(activity.due_date)}`,
-    href: "/staff/notifications",
-    source_table: "project_activities",
-    source_id: activity.id,
-  };
-}
-
-async function createAssignmentEvents(admin, project, pendingAssignments) {
-  const events = (pendingAssignments || []).map(({ activity, assignment }) => assignmentEvent(project, activity, assignment.staff_user_id));
-  if (!events.length) return null;
-  const { error } = await admin.from("portal_events").insert(events);
-  return error ? error.message : null;
+// Delivery is independent of saving/approval. The reviewed RPC atomically
+// deduplicates events and stamps recipient delivery; never fall back to inserts.
+export async function reconcileAssignmentDelivery(access, projectId) {
+  try {
+    const result = await access.admin.rpc("ec_reconcile_project_assignment_delivery", { p_project_id: projectId, p_actor_id: access.user.id });
+    if (result.error) {
+      const pending = ["42883", "PGRST202", "PGRST204", "PGRST205"].includes(result.error.code);
+      return { notified: 0, event_warning: pending ? "The reviewed atomic assignment-delivery migration is awaiting activation. Saved work and approval are unchanged." : result.error.message };
+    }
+    if (result.data?.success !== true || !Number.isSafeInteger(result.data.notified) || result.data.notified < 0) return { notified: 0, event_warning: "Delivery receipt could not be verified. Retry notification reconciliation, not approval." };
+    return { notified: result.data.notified, reconciled: result.data.reconciled, event_warning: null };
+  } catch (error) {
+    return { notified: 0, event_warning: `Delivery could not be confirmed: ${error.message || "transport failed"}. Retry notifications without repeating saved work or approval.` };
+  }
 }
 
 async function hydrateActivities(access, rows, assignmentState) {
@@ -470,7 +466,9 @@ export async function PUT(request, { params }) {
     for (const input of inputRows) {
       if (!validId(input.id)) continue;
       const previous = existingById.get(input.id);
-      if (previous && input.loadedUpdatedAt && previous.updated_at && new Date(previous.updated_at).getTime() !== new Date(input.loadedUpdatedAt).getTime()) conflicts.push({ id: input.id, title: previous.title });
+      if (!previous || !input.loadedUpdatedAt || !previous.updated_at
+        || !Number.isFinite(new Date(input.loadedUpdatedAt).getTime())
+        || new Date(previous.updated_at).getTime() !== new Date(input.loadedUpdatedAt).getTime()) conflicts.push({ id: input.id, title: previous?.title || input.title });
     }
     if (conflicts.length) {
       return Response.json({
@@ -486,6 +484,9 @@ export async function PUT(request, { params }) {
       const matchedBySignature = !existingForInputId ? existingBySignature.get(contentSignature({ deliverableId: input.deliverableId, title: input.title, detail: input.detail, dueDate: input.dueDate, startDate: input.startDate })) : null;
       const matchedByPlanIdentity = !existingForInputId ? existingByPlanIdentity.get(planIdentity(input)) : null;
       const previous = existingForInputId || matchedBySignature || matchedByPlanIdentity;
+      if (previous && (!input.loadedUpdatedAt || !previous.updated_at || new Date(previous.updated_at).getTime() !== new Date(input.loadedUpdatedAt).getTime())) {
+        return Response.json({ error: "A saved activity matches this draft. Reload its current version before saving; your input has not been discarded.", conflicts: [{ id: previous.id, title: previous.title }] }, { status: 409 });
+      }
       const suppliedCategory = Object.hasOwn(input, "taskCategory") && input.taskCategory !== undefined;
       const originalCategory = previous?.task_category;
       const unchangedCategory = previous && (!suppliedCategory || input.taskCategory === originalCategory || (input.taskCategory === "" && originalCategory == null));
@@ -532,8 +533,6 @@ export async function PUT(request, { params }) {
     let nextScheduleSort = (scheduleResult.data || []).length + 1;
     // This remains a pure upsert. Missing from a client payload never means
     // delete: DELETE below is the only explicit retirement path.
-    const legacyCreatedOrReassigned = [];
-    const newAssignmentNotifications = [];
     const persisted = [];
     const retiredSharedScheduleCandidates = new Set();
     for (const input of inputRows) {
@@ -548,26 +547,6 @@ export async function PUT(request, { params }) {
       if (retainsExistingLink && (activeActivityCountByScheduleId.get(scheduleItemId) || 0) > 1) {
         retiredSharedScheduleCandidates.add(scheduleItemId);
         scheduleItemId = null;
-      }
-      let createdScheduleItem = false;
-      if (!scheduleItemId) {
-        const { data: scheduleItem, error: scheduleError } = await access.admin.from("project_schedule_items").insert({
-          project_id: params.projectId,
-          sort_order: nextScheduleSort,
-          title: input.title,
-          detail: opt(input.detail),
-          start_date: dueDate(input.startDate) || dueDate(input.dueDate),
-          end_date: dueDate(input.dueDate),
-          milestone: input.milestone === true,
-          progress_percent: requestedStatus === "completed" ? 100 : percent(input.progressPercent),
-          status: requestedStatus,
-          is_active: true,
-        }).select("id").single();
-        if (scheduleError) return Response.json({ error: scheduleError.message }, { status: 400 });
-        scheduleItemId = scheduleItem.id;
-        scheduleIds.add(scheduleItemId);
-        nextScheduleSort += 1;
-        createdScheduleItem = true;
       }
       const row = {
         project_id: params.projectId,
@@ -592,45 +571,52 @@ export async function PUT(request, { params }) {
       };
 
       let saved;
-      if (previous) {
-        if (changedAssignee) {
-          row.acceptance_status = assignedTo ? "awaiting_response" : "accepted";
-          row.response_note = null;
-          row.notified_at = null;
-          row.assigned_at = now;
-          row.assigned_by = access.user.id;
-          row.accepted_at = null;
-          row.declined_at = null;
-          row.actioned_at = null;
-          row.started_at = null;
-          row.completed_at = null;
-        }
-        const { data, error } = await access.admin.from("project_activities").update(row).eq("id", previous.id).select(COLUMNS).single();
-        if (error) return Response.json({ error: error.message }, { status: 400 });
-        saved = data;
-        if (createdScheduleItem) {
-          const { error: provenanceError } = await access.admin.from("project_schedule_items").update({ generated_from_activity_id: data.id, updated_at: now }).eq("id", scheduleItemId);
-          if (provenanceError) return Response.json({ error: provenanceError.message }, { status: 400 });
-        }
-        if (changedAssignee && assignedTo) legacyCreatedOrReassigned.push(saved);
-      } else {
-        row.created_by = access.user.id;
-        row.assigned_by = access.user.id;
-        row.assigned_at = now;
+      let assignmentSyncDone = false;
+      if (changedAssignee) {
         row.acceptance_status = assignedTo ? "awaiting_response" : "accepted";
+        row.response_note = null; row.notified_at = null;
+        row.assigned_at = now; row.assigned_by = access.user.id;
+        row.accepted_at = null; row.declined_at = null; row.actioned_at = null;
+        row.started_at = null; row.completed_at = null;
+      }
+      if (!previous) {
+        row.created_by = access.user.id; row.assigned_by = access.user.id;
+        row.assigned_at = now; row.acceptance_status = assignedTo ? "awaiting_response" : "accepted";
+      }
+      if (!scheduleItemId) {
+        // No generated schedule can survive a failed activity/provenance/team
+        // write. This path must not fall back to the former separate inserts.
+        const atomic = await access.admin.rpc("ec_save_project_activity_with_schedule", {
+          p_project_id: params.projectId, p_actor_id: access.user.id,
+          p_previous_id: previous?.id || null, p_expected_updated_at: input.loadedUpdatedAt || null,
+          p_row: row, p_assignees: requestedAssignees, p_multi: assignmentState.available,
+          p_schedule_sort: nextScheduleSort,
+        });
+        if (atomic.error) {
+          const pending = ["42883", "PGRST202", "PGRST204", "PGRST205"].includes(atomic.error.code);
+          const conflict = atomic.error.code === "40001";
+          return Response.json({ error: pending ? "Generated activity/schedule saving is awaiting its reviewed atomic migration. No row was saved." : atomic.error.message,
+            ...(conflict ? { conflicts: [{ id: previous?.id, title: previous?.title || input.title }] } : {}), migration_pending: pending }, { status: pending || conflict ? 409 : 400 });
+        }
+        saved = atomic.data?.activity;
+        if (!saved || saved.project_id !== params.projectId || !validId(saved.id) || !validId(saved.schedule_item_id)) return Response.json({ error: "The activity transaction receipt could not be verified. Reload before retrying." }, { status: 502 });
+        assignmentSyncDone = atomic.data.assignmentSyncDone === true;
+        scheduleItemId = saved.schedule_item_id; scheduleIds.add(scheduleItemId); nextScheduleSort += 1;
+      } else if (previous) {
+        const { data, error } = await access.admin.from("project_activities").update(row)
+          .eq("id", previous.id).eq("project_id", params.projectId).eq("is_active", true)
+          .eq("updated_at", input.loadedUpdatedAt).select(COLUMNS).maybeSingle();
+        if (error) return Response.json({ error: error.message }, { status: 400 });
+        if (!data) return Response.json({ error: "This activity changed during saving. Reload the current version before retrying; your input remains available.", conflicts: [{ id: previous.id, title: previous.title }] }, { status: 409 });
+        saved = data;
+      } else {
         const { data, error } = await access.admin.from("project_activities").insert(row).select(COLUMNS).single();
         if (error) return Response.json({ error: error.message }, { status: 400 });
         saved = data;
-        if (createdScheduleItem) {
-          const { error: provenanceError } = await access.admin.from("project_schedule_items").update({ generated_from_activity_id: data.id, updated_at: now }).eq("id", scheduleItemId);
-          if (provenanceError) return Response.json({ error: provenanceError.message }, { status: 400 });
-        }
-        if (!assignmentState.available && assignedTo) legacyCreatedOrReassigned.push(saved);
       }
       persisted.push(saved);
-      if (assignmentState.available) {
-        const additions = await syncAssignments(access.admin, saved, requestedAssignees, previous ? assignmentState.byActivity.get(previous.id) || [] : [], access.user.id, now);
-        newAssignmentNotifications.push(...additions);
+      if (assignmentState.available && !assignmentSyncDone) {
+        await syncAssignments(access.admin, saved, requestedAssignees, previous ? assignmentState.byActivity.get(previous.id) || [] : [], access.user.id, now);
       }
     }
 
@@ -673,31 +659,12 @@ export async function PUT(request, { params }) {
       if (updateScheduleError) return Response.json({ error: updateScheduleError.message }, { status: 400 });
     }
 
-    let eventWarning = null;
-    let notified = 0;
-    if (project.activities_approval_status === "approved" && project.status === "active" && !project.deleted_at) {
-      if (assignmentState.available && newAssignmentNotifications.length) {
-        eventWarning = await createAssignmentEvents(access.admin, project, newAssignmentNotifications);
-        if (!eventWarning) {
-          const assignmentIds = newAssignmentNotifications.map(({ assignment }) => assignment.id);
-          const { error: markError } = await access.admin.from("project_activity_assignees").update({ notified_at: now, updated_at: now }).in("id", assignmentIds);
-          eventWarning = markError?.message || null;
-          notified = markError ? 0 : assignmentIds.length;
-        }
-      } else if (!assignmentState.available && legacyCreatedOrReassigned.length) {
-        const legacyNotifications = legacyCreatedOrReassigned.map((activity) => ({ activity, assignment: { staff_user_id: activity.staff_user_id } }));
-        eventWarning = await createAssignmentEvents(access.admin, project, legacyNotifications);
-        if (!eventWarning) {
-          const notifiedIds = legacyCreatedOrReassigned.map((activity) => activity.id);
-          const { error: markError } = await access.admin.from("project_activities").update({ notified_at: now }).in("id", notifiedIds);
-          eventWarning = markError?.message || null;
-          notified = markError ? 0 : notifiedIds.length;
-        }
-      }
-    }
+    const delivery = project.activities_approval_status === "approved" && project.status === "active" && !project.deleted_at
+      ? await reconcileAssignmentDelivery(access, params.projectId)
+      : { notified: 0, event_warning: null };
     const finalAssignments = await loadAssignments(access.admin, persisted.map((activity) => activity.id));
     const hydrated = await hydrateActivities(access, persisted, finalAssignments.available ? finalAssignments : { available: false, rows: [], byActivity: new Map() });
-    return Response.json({ success: true, count: persisted.length, activities: hydrated, notified, event_warning: eventWarning, multiAssigneeReady: assignmentState.available });
+    return Response.json({ success: true, count: persisted.length, activities: hydrated, notified: delivery.notified, event_warning: delivery.event_warning, multiAssigneeReady: assignmentState.available });
   } catch (error) {
     return serverError(error);
   }

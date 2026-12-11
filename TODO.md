@@ -58,3 +58,90 @@ The merged full `npm test` suite and production build passed. Added tests exerci
 - [x] Local evidence: full `npm test`, production build, PGlite migration tests, Chromium importer interactions and tracker responsive/keyboard checks passed. No live test timesheets were created.
 - [x] Applied and verified the additive duplicate-guard migration on Ecology Supabase (version 20261202235538); no live timesheets or budgets were written.
 - [ ] Deploy the matching application and verify production.
+
+## Internal project QA — 10 December 2026
+
+- [x] Add per-project Internal QA in Project Operations, an authorised portfolio overview and staff completion/review/approval/acknowledgement queues, preserving existing navigation and domains.
+- [x] Include Stage 00 plus ten technical stages and all 251 task definitions, sub-items, owners, due/completion dates, evidence, reviewer/review dates, approver/approval dates and audit history. Calculate progress from accepted applicable work.
+- [x] Stage 00 checks SharePoint/DASH/project numbering, contact name/email, Senior Ecologist, proposal/acceptance, budgets/activities/hours, separate invoice-raised/issued/paid conditions, team roles, dates, Teams and client introduction evidence before commencement.
+- [x] Enforce separate named preparer/reviewer/approver at mandatory gates, scoped current delegation and server-side permissions. Admin access alone cannot sign. Persist using expected-version atomic changes and append-only audit.
+- [x] Approve the plan before individual activity/methodology acknowledgements and mobilisation approval. Material revisions/new personnel require fresh acknowledgements; competence and safety remain distinct.
+- [x] Evidence/comments/issues/authorised N/A control acceptance. Preserve originals, snapshots and review cycles; material changes reopen affected gates. G3 requires GIS plus applicable BAM-C; final issue/certification, submission and archive remain separate.
+- [x] Use existing notifications/source-refresh and relevant QA dates, preserve calendar/backup/log/error-code surfaces, and distinguish manual evidence from live integration.
+- [x] Deliver a branded formal draft QA procedure in Australian English with supplied corporate logo, Quicksand and green/blue/earth colours, plus allocation/review/approval/acknowledgement records.
+- [x] Provide a clearly labelled read-only synthetic design preview, local automated checks and one read-only implementation review. Keep production data unchanged; deliver a development branch/PR and migration handover without auto-merging/releasing.
+
+Delivery evidence: full `npm test` and `npm run build` passed on 10 December 2026. Draft [PR #50](https://github.com/EcologyConsultingPM/OnBoarding/pull/50) contains the implementation and four QA migrations, subsequently approved and applied without creating project records. The design Preview is read-only and synthetic. Authenticated staging acceptance and matching application release remain outstanding; the owner explicitly deferred failed backup repair.
+
+## Staff project overview — 10 December 2026
+
+- [x] Staff can browse a short overview of all active, non-deleted projects, not just their assignments, with clear selected-project and search/page controls.
+- [x] Each project shows current assigned team members and their roles, work activities with assignees/status, schedule dates and milestones, and its project-specific QA status.
+- [x] Show authoritative whole-project tracker budget, recorded spend, remaining budget, budgeted/used/remaining hours; preserve unavailable/null values and overspent negative balances without exposing personal rates, costs, margin or raw colleague timesheets.
+- [x] The broader overview is read-only. Staff cannot amend project settings, teams, budgets, schedules or work assigned to someone else. Existing assigned-only activity and personally delegated QA actions remain in their controlled workspaces.
+- [x] Require active internal staff and existing Portal Management visibility; apply child activity/tracker/QA visibility server-side, even for administrators using the staff endpoint. Keep protected QA evidence, private competence records, closed/deleted projects and commercial details out of the response.
+- [x] Reuse source-change/focus/visible refresh, retain learning/WHS/forms/timesheets/assigned-work navigation, provide a clearly synthetic read-only design preview, and validate with local tests/build plus one read-only implementation review. Leave the open Word document and production data unchanged.
+
+Delivery evidence: full `npm test` passed before the two independent-review corrections. After correction, all 18 isolated staff backend groups, browser-free staff frontend checks, existing QA engine/API/SQL/calendar/operations/frontend tests and affected tracker/persistence/assignment/visibility tests passed. The final production build passed. Explicit unavailable tracker links no longer open a different project; QA approval currency uses current active team membership, including field-plan participants, and fails closed when team data is unavailable. The Word procedure checksum is unchanged. Authenticated staging acceptance and application release remain outstanding. Four live QA migrations were subsequently approved and applied without project record changes; failed backup repair is explicitly deferred.
+
+Final development HTTP: home/QA preview, staff project preview and 21-route JSON manifest returned 200. Anonymous staff overview returned 401 with private/no-store caching. Next.js owns the final framework Vary header. The design Preview remains synthetic; live authenticated staging acceptance has not been performed.
+
+## QA setup, tracker, regulatory considerations and portfolio readability — 10 December 2026
+
+- [x] Use Ecology Consulting, not SolumPM, in visible QA branding; distinguish core delivered workflow from suggested stage inheritance, analytics, expanded dropdowns and upload gaps.
+- [x] Initiate & plan has seven stages: Initiation, PMP team, Deliverables, Work activities, Schedule, QA process setup, Review & activate. Step 6 configures persistent saved selected-project QA and individual delegates; navigation is GET-only, forms save their own audited changes, and step 7 retains server activation gates.
+- [x] Each selected administrator Project Tracker embeds Internal QA immediately after Work activities, keyed to that project and guarded by actual QA resource visibility. Hidden/loading/error access cannot mount QA; staff broad visibility remains read-only and independent signing safeguards remain authoritative.
+- [x] Portfolio overview owns readable notice, heading, summary, filter, table, action and loading/error/empty colours with usable desktop/narrow layouts. Preserve formulas, unavailable/zero/negative financial values and export/manage/open-tracker actions.
+- [x] Mandatory establishment explicitly considers accreditation/code of practice, methodology, scientific licence/BAM-C data conditions, animal ethics/ACEC/ARA, survey approvals, current guidance and specialists. Retain methods/locations/personnel/subcontractor/competency/notification/conditions/change/report evidence requirements and linked G0/G1 checks without inventing approval conditions or adding task IDs.
+- [x] Validate with focused and full local regressions, production build and one completed read-only integration review. Save draft PR50 and a managed checkpoint without merging/promoting production. Leave timesheets, backup schedule, applied migrations, sign-offs and the Word procedure unchanged.
+
+Delivery evidence: recovered full `npm test` and build passed at 16:30 AEDT before two confirmed review fixes. Both fixes passed targeted real-component/effect and CSS-cascade regressions; the final corrected build passed at 16:37. Portfolio: 574 assertions, seven viewport/container cases, minimum checked resting-state contrast 5.70:1. Regulatory: 35 expected workflow denials with unchanged 251 IDs, applicability, engine/template. Development HTTP: three design/home pages and 21-route JSON manifest 200; anonymous QA/staff APIs 401 with private/no-store overview caching. Source checkpoint `39956b4c0b85df82b9fda573239a898ca1bd7a11` saved; GitHub follow-up `7db1fbb3201bc1657675c8a30bb92116e38f1459` pushed to draft PR50. No production merge/promotion or further database/backup/Word changes; authenticated staging acceptance remains outstanding.
+
+Final combined-source evidence: newer main `fa61e1e` was integrated into the feature branch, preserving WHS/SSERP and governance controls. Only package test registrations conflicted, and both sets are retained. The merged full `npm test` and production build passed at 16:46 AEDT after all QA fixes. The imported governance SQL file was retained but not applied.
+
+## Deferred deliverable-driven QA specification
+
+- [x] Retain the complete newly supplied master checklist unchanged and save a next-phase specification for deliverable-selected QA, shared core controls, scope-specific triggers and separate output approval. Aaron explicitly chose to finish the current update and defer this larger model on 10 December 2026. This is a saved specification, not implemented functionality.
+
+## Authorised deliverable-driven QA — 10 December 2026
+
+- [x] Generate shared core, each saved deliverable instance and explicit conditional QA from the complete supplied master. Preserve all 22 stated service pathways, source lines, stable component IDs, criteria, evidence requirements, roles, approval authority, hold points, dependencies and library/component versions. Retain the existing 251 project controls without silently rewriting evidence or approving N/A.
+- [x] QA setup remains step 6 after Schedule; use the same selected-project QA workspace in Project Tracker. Project Manager submission and independently named Senior Ecologist authorisation precede component submission. Record pending/applicable/reasoned not-triggered decisions; BOSTA retains its term and requires explicit Stage 1 scope confirmation.
+- [x] Share genuinely common components without duplicated completion; retain separate exact-version technical review and final delegated approval for every output, including multiple outputs of the same type. Preserve named active roles, expected versions, evidence, comments, assignment/due dates, transition timestamps, histories and audit.
+- [x] Material deliverable, trigger, governance or output revisions preserve superseded records, reopen relevant checks and gates, and invalidate affected fieldwork readiness. Template updates cannot silently replace an authorised plan. Retain private staff projection, controlled evidence and atomic notification/audit persistence.
+- [x] Prepare and test an additive protected SQL migration without applying unapproved schema or writing live test records. Preserve existing external hosting, training/WHS/forms/planning/timesheets, daily jobs and deferred backup repair. Save the work on draft PR50 and a managed checkpoint without production merge/promotion.
+
+## Full portal audit and improvements
+
+- [x] Audit every actual portal domain for consistent navigation and labels, natural direct Australian English, user-friendly workflows, corporate colours/typography, authorisation and functionality, and trigger/event behaviour. Use independent bounded domain reviews and current authoritative sources.
+- [x] Fix confirmed low-impact defects and retain targeted regression evidence. Deliver a sourced Markdown report identifying fixed versus remaining findings, severity, actual coverage and live authenticated/cron verification gaps; do not claim unperformed live end-to-end testing.
+
+## QA dashboard PDF and navigation
+
+- [x] Generate a landscape A4 PDF of the selected project's current QA dashboard at any time, including draft and blocked states, with Ecology Consulting corporate styling, traceable current versions, summary/gates/checklists/deliverable approvals and safe staff redaction. Export is a snapshot, not an approval action.
+- [x] Provide clear Home and Back controls for actual portal domains and subdomains with safe fallback destinations and preserved navigation/access rules.
+
+Final next-stage evidence: full `npm test` including all seven new `test:portal-audit` suites passed at 18:26 AEDT on 10 December 2026. The Next.js production build passed at 18:19 AEDT. HTTP returned 200 for home, both synthetic design pages and the 21-route JSON manifest; anonymous QA, staff overview and PDF endpoints returned 401 with private/no-store. Real generated BDAR PDFs passed for draft (111 pages), authorised (117) and retained revision (230), including 251 legacy tasks and 289 components; full staff export passed at 127 pages with private readiness markers absent. The complete source master checksum remains unchanged.
+
+The completed independent portal audit records 54 corrected entries and three partial corrections, including latent/recommendation entries and seven separate integration entries. Remaining authentication, transactional draft, durable notification-recovery, governance/file controls and live acceptance findings are retained in the report. Additional DQA SQL is prepared, tested and unapplied. No live records, production merge/promotion, backup secrets, retention or schedules were changed; failed backup repair remains deferred.
+
+## Connected-platform amendments and dark QA workspace — 11 December 2026
+
+- [x] Keep actual Internal QA and deliverable QA dashboards dark, with corporate typography, readable foreground/background contrast and labelled status colours. Retain visible focus, responsive layouts, controlled evidence and personal approval safeguards.
+- [x] Make the default QA view concise: project status and next actions first, one route to stage controls, and focused deliverable/component views. Keep retained requirements and approval rules accessible and unchanged.
+- [x] Amend confirmed integration and synchronisation defects while preserving training/quizzes/resources, WHS/forms, requests, planner, project allocation/trackers, reporting and the external timesheet link. Verify affected real routes and components using isolated data.
+- [ ] Retest the combined platform and build. Record source, database, live deployment, backup and authenticated/browser acceptance separately. Save amendments to the existing draft feature handover without automatically merging, migrating or promoting production.
+- [x] Show Admin home cards left-to-right in rows of three: Portal guide, Quote Pipeline, Projects & Operations; WHS & Compliance, Internal Registers, Staff Capacity Planner; Service Requests, Portal Management, Regulatory Watch; Species Profiles, Learning & Development, Ecado. Preserve responsive smaller-screen order and existing visibility rules.
+- [x] Remove the Task Briefs home entry altogether where safe; do not add a replacement Task Briefs tab in Service Requests. Retain saved briefs, legacy deep links, recipient scope and independent permissions without deleting data. Present Ecado as on-request Project Manager briefing for portfolio, deadlines, budgets/spend, staff leave and capacity/workload; do not imply unavailable feeds or unperformed actions.
+
+## Authorised release and noticeboard readers — 11 December 2026
+
+Aaron's latest instruction authorises pushing deployments and the updates, amendments and improvements, testing while proceeding. This supersedes the earlier no-migration/no-promotion handover limit for this release; historical evidence above remains unchanged. Backup repair remains expressly deferred.
+
+- [x] Hovering the noticeboard seen count for one second shows the people with a saved receipt for that exact published notice. Leaving early cancels the delay. Click/touch and keyboard controls provide the same access, with Escape to close and safe loading, empty, unavailable and retry states. Preserve existing administrator-only reader-count access, explicit Mark as seen, historical receipt caveat and private current-actor scope; hovering must never create a receipt.
+- [x] Remove Made with Manus imagery/badge while retaining Ecology Consulting logos and corporate assets.
+- [ ] Save the tested amendments as a managed checkpoint and push to the existing Ecology Consulting GitHub feature branch, preserving current remote changes and PR50. Use the existing Vercel project, not a duplicate website.
+- [x] Activate reviewed additive schema dependencies in the existing Supabase project before the matching production release, without seeding projects, changing approvals, importing timesheets, resetting passwords or changing backup secrets. Aaron confirmed Auth database audit logging enabled; record live evidence and outstanding authenticated acceptance separately.
+- [ ] Confirm the matching Vercel release, actual deployed Git SHA/build state and safe anonymous HTTP access. Keep remaining draft financial-duplication and cross-write transaction limits explicit; do not claim unperformed live acceptance cases passed.
+
+Source outcome evidence: completed independent cross-domain repairs and targeted real-handler/component regressions; actual Chromium Admin/QA/staff checks passed at 375/768/1024/1440 pixels on 11 December. Notice readers passed 16 isolated actual-component/GET groups. Seven reviewed release migrations activated and verified, including explicit denial of anon/authenticated on all 16 protected RPCs and private Auth evidence/receipt tables. Learning deletion now tests real Supabase default-grant exposure and retains unused drafts for denied roles. Auth triggers are enabled and the Auth owner retains INSERT, but live audit/password acceptance remains outstanding (zero observed events at 15:15).

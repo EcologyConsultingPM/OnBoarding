@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, BellRing, CheckCircle2, ClipboardCheck, ExternalLink, Loader2, ShieldAlert, Trash2, Clock3, ChevronDown, XCircle } from "lucide-react";
+import { AlertTriangle, BellRing, CheckCircle2, ClipboardCheck, ExternalLink, Loader2, ShieldAlert, Trash2, Clock3, ChevronDown, XCircle, RefreshCw } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
+import { signalProjectSourceChange, subscribeProjectSourceRefresh } from "../lib/projectSourceSignals";
 
 const SEVERITY = {
   information: { label: "Update", Icon: CheckCircle2 },
@@ -76,9 +77,28 @@ export default function StaffPortalEvents({ limit = 5, excludeTypes = NO_EXCLUSI
   const [responding, setResponding] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [warning, setWarning] = useState("");
   const [expanded, setExpanded] = useState("");
   const [notes, setNotes] = useState({});
   const [pendingAction, setPendingAction] = useState(null);
+  const [draftTitles, setDraftTitles] = useState({});
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastLoaded, setLastLoaded] = useState("");
+  const actorKey = session?.user?.id || "";
+  const actorRef = useRef(actorKey);
+  const previousActor = useRef(actorKey);
+  const tokenRef = useRef(session?.access_token || "");
+  const generation = useRef(0);
+  const activeRequest = useRef(null);
+  const refreshPending = useRef(false);
+  const mutationInFlight = useRef(false);
+  const loadRef = useRef(null);
+  tokenRef.current = session?.access_token || "";
+  if (actorRef.current !== actorKey) {
+    actorRef.current = actorKey;
+    generation.current += 1;
+    activeRequest.current?.abort();
+  }
 
   // Guards against an inline array literal from a caller (excludeTypes={["x"]})
   // creating a new identity every render, which would make `load` unstable and
@@ -86,27 +106,58 @@ export default function StaffPortalEvents({ limit = 5, excludeTypes = NO_EXCLUSI
   const excludeKey = excludeTypes.join("|");
   const exclusions = useMemo(() => excludeTypes, [excludeKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const headers = useCallback(() => ({ Authorization: `Bearer ${session?.access_token || ""}`, "Content-Type": "application/json" }), [session?.access_token]);
+  const headers = useCallback(() => ({ Authorization: `Bearer ${tokenRef.current}`, "Content-Type": "application/json" }), []);
 
   const load = useCallback(async () => {
-    if (!session?.access_token) return;
+    if (!tokenRef.current || !actorRef.current) { setLoading(false); return; }
+    const actor = actorRef.current;
+    const requestId = ++generation.current;
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    refreshPending.current = false;
+    const current = () => !controller.signal.aborted && requestId === generation.current && actor === actorRef.current;
+    setRefreshing(true);
     try {
-      const response = await fetch(`/api/portal-events?limit=${limit}`, { headers: headers() });
+      const response = await fetch(`/api/portal-events?limit=${limit}`, { headers: headers(), cache: "no-store", signal: controller.signal });
       const data = await response.json().catch(() => ({}));
-      // Previously `if (response.ok) setEvents(...)` with no else, so a failed
-      // load rendered the "No new actions" empty state and the real error was
-      // never shown.
-      if (!response.ok) { setError(data.error || "Could not load your updates."); return; }
+      if (!response.ok) throw new Error(data.error || "Could not load your updates.");
+      if (!current()) return;
       setError("");
       setEvents(dedupeEvents((data.events || []).filter((event) => !exclusions.includes(event.event_type))));
+      setLastLoaded(new Date().toISOString());
     } catch {
-      setError("Could not load your updates. Check your connection and try again.");
+      if (current()) setError("Could not refresh your updates. The last loaded updates and unsent notes are retained. Try Refresh again.");
     } finally {
-      setLoading(false);
+      if (current()) {
+        activeRequest.current = null;
+        setLoading(false);
+        setRefreshing(false);
+        if (refreshPending.current && !mutationInFlight.current) void loadRef.current?.();
+      }
     }
-  }, [headers, limit, session?.access_token, exclusions]);
+  }, [headers, limit, exclusions]);
+  loadRef.current = load;
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (previousActor.current !== actorKey) {
+      previousActor.current = actorKey;
+      setEvents([]); setNotes({}); setDraftTitles({}); setExpanded(""); setPendingAction(null);
+      setResponding(""); setError(""); setNotice(""); setWarning(""); setLastLoaded(""); setRefreshing(false);
+      setLoading(Boolean(actorKey && tokenRef.current));
+      refreshPending.current = false;
+      mutationInFlight.current = false;
+    }
+    void load();
+    return () => { generation.current += 1; activeRequest.current?.abort(); };
+  }, [actorKey, session?.access_token, load]);
+  useEffect(() => {
+    if (!actorKey || !session?.access_token) return;
+    return subscribeProjectSourceRefresh(() => {
+      if (activeRequest.current || mutationInFlight.current) refreshPending.current = true;
+      else void load();
+    });
+  }, [actorKey, session?.access_token, load]);
 
   const markRead = useCallback((event) => {
     if (event.read_at) return;
@@ -130,31 +181,47 @@ export default function StaffPortalEvents({ limit = 5, excludeTypes = NO_EXCLUSI
   };
 
   const manageEvent = async (event, action) => {
+    if (mutationInFlight.current) return;
     if (action === "delete" && !window.confirm("Delete this notification from your inbox? The underlying project or workflow record will be retained.")) return;
+    const actor = actorRef.current;
+    mutationInFlight.current = true;
     setResponding(`${event.id}:${action}`);
     setError("");
     try {
       const response = await fetch("/api/portal-events", { method: "PATCH", headers: headers(), body: JSON.stringify({ id: event.id, action }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "Could not update this notification.");
+      if (actor !== actorRef.current) return;
+      generation.current += 1;
+      activeRequest.current?.abort();
+      activeRequest.current = null;
       // Deferred and deleted events leave the active inbox immediately. A deferred
       // event becomes visible again after the server-set reminder period.
       setEvents((records) => records.filter((record) => record.id !== event.id));
       setNotice(action === "defer" ? "Deferred for one day." : "Notification deleted.");
+      signalProjectSourceChange("/api/portal-events");
     } catch (requestError) {
-      setError(requestError.message || "Could not update this notification.");
+      if (actor === actorRef.current) setError(requestError.message || "Could not update this notification.");
     } finally {
-      setResponding("");
+      if (actor === actorRef.current) {
+        mutationInFlight.current = false;
+        setResponding("");
+        setRefreshing(false);
+        if (refreshPending.current) void load();
+      }
     }
   };
 
   const respondToProjectActivity = async (event, action) => {
+    if (mutationInFlight.current) return;
     const responseNote = (notes[event.id] || "").trim();
     if (action === "decline" && !responseNote) {
       setError("A reason or reassignment request is required when declining an activity.");
       setExpanded(event.id);
       return;
     }
+    const actor = actorRef.current;
+    mutationInFlight.current = true;
     setResponding(`${event.id}:${action}`);
     setError("");
     try {
@@ -164,6 +231,7 @@ export default function StaffPortalEvents({ limit = 5, excludeTypes = NO_EXCLUSI
         body: JSON.stringify({ action, responseNote }),
       });
       const payload = await response.json().catch(() => ({}));
+      if (actor !== actorRef.current) return;
 
       if (!response.ok) {
         // 404 => the activity row is gone or is_active=false, i.e. the project
@@ -184,45 +252,77 @@ export default function StaffPortalEvents({ limit = 5, excludeTypes = NO_EXCLUSI
         throw new Error(payload.error || "Could not save your activity response.");
       }
 
-      // The response is recorded on the project activity and in the administrator
-      // workflow audit. The notification is NOT deleted: for an ISO 45001-aligned
-      // portal the record of who accepted or declined a field activity has to
-      // survive. It is marked read and re-rendered in a resolved state, which
-      // also prevents a second response (the server returns 409) while leaving
-      // the trail intact.
-      const accepted = payload.activity?.acceptance_status || (action === "accept" ? "accepted" : action === "decline" ? "declined" : "actioned");
-      await fetch("/api/portal-events", { method: "PATCH", headers: headers(), body: JSON.stringify({ id: event.id }) }).catch(() => {});
+      if (!payload.activity?.acceptance_status) throw new Error("The saved activity response could not be confirmed. Refresh updates before trying again.");
+      // Reconcile the confirmed activity, without promising missing history or
+      // notification delivery. The server marks the recipient's pending events
+      // read; no duplicate follow-up write or automatic activity replay is needed.
+      const accepted = payload.activity.acceptance_status;
+      generation.current += 1;
+      activeRequest.current?.abort();
+      activeRequest.current = null;
       setEvents((records) => records.map((record) => record.id === event.id
-        ? { ...record, acceptance_status: accepted, response_note: responseNote, read_at: new Date().toISOString() }
+        ? { ...record, acceptance_status: accepted, response_note: payload.activity.response_note ?? responseNote, read_at: payload.notification_read_warning ? record.read_at : new Date().toISOString() }
         : record));
       setNotes((current) => ({ ...current, [event.id]: "" }));
       setExpanded("");
-      setNotice(`${RESPONSE_LABEL[accepted] || "Response"} recorded and sent to the Project Manager.`);
+      setNotice("Activity response recorded.");
+      // Only a canonical ID returned/projected by the API is a project scope;
+      // never convert the displayed free-text project name into an identifier.
+      const projectId = payload.activity?.project_id || event.project_id;
+      const canonical = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId || "");
+      signalProjectSourceChange(canonical ? `/api/projects/${projectId}/activities` : "/api/my-activities");
 
-      if (payload.schedule_warning || payload.event_warning) {
-        setError(`Saved, but: ${[payload.schedule_warning, payload.event_warning].filter(Boolean).join(" · ")}`);
-      }
+      const warnings = [payload.history_warning || payload.history_recorded === false ? "some or all status history could not be confirmed; do not repeat the activity change to recreate history" : "",
+        payload.schedule_warning ? "the linked schedule could not be refreshed" : "",
+        payload.event_warning ? "the Project Manager notification could not be confirmed" : "",
+        payload.notification_read_warning ? "the pending notification could not be marked read" : ""].filter(Boolean);
+      setWarning(warnings.length ? `Saved, but: ${warnings.join(" · ")}.` : "");
     } catch (requestError) {
-      setError(requestError.message || "Could not save your activity response.");
+      if (actor === actorRef.current) setError(requestError.message || "Could not save your activity response.");
     } finally {
-      setResponding("");
-      setPendingAction(null);
+      if (actor === actorRef.current) {
+        mutationInFlight.current = false;
+        setResponding("");
+        setRefreshing(false);
+        setPendingAction(null);
+        if (refreshPending.current) void load();
+      }
     }
   };
 
+  if (!session?.access_token || !actorKey) return <p>Sign in to load your updates.</p>;
+  if (previousActor.current !== actorKey) return <p>Loading your updates…</p>;
   if (loading) return <div className="portal-events-loading"><Loader2 className="spin" size={16} /> Loading updates…</div>;
 
+  const retainedNotes = Object.entries(notes).filter(([id, value]) => String(value || "").trim() && !events.some((event) => event.id === id && activityState(event) === "awaiting"));
+  const freshness = <div className="portal-events-refresh">
+    <button type="button" onClick={load} disabled={refreshing || Boolean(responding)}><RefreshCw size={14} /> Refresh updates</button>
+    <p role="status">{refreshing ? "Refreshing updates. Unsent notes are retained." : lastLoaded ? `Last loaded ${new Date(lastLoaded).toLocaleTimeString("en-AU")}.` : "Updates have not loaded yet."}</p>
+  </div>;
+  // Reconciliation may resolve/remove a card, but must leave copied input
+  // available without offering a stale acceptance or decline action.
+  const savedDrafts = retainedNotes.length ? <section aria-label="Retained unsent activity notes">
+    <h3>Unsent activity notes</h3>
+    <p>These updates are no longer awaiting your response or are outside the latest loaded inbox. Your notes are retained; they have not been submitted.</p>
+    {retainedNotes.map(([id, value]) => <div key={id}>
+      <label>{draftTitles[id] || "Activity note"}<textarea aria-label="Retained unsent activity note" value={value} onChange={(event) => setNotes((current) => ({ ...current, [id]: event.target.value }))} /></label>
+      <button type="button" onClick={() => { setNotes((current) => ({ ...current, [id]: "" })); if (pendingAction?.id === id) setPendingAction(null); }}>Discard unsent note</button>
+    </div>)}
+  </section> : null;
   // The error was previously unreachable when the list was empty, because the
   // empty state returned before the error was rendered.
   const banners = <>
     {error ? <p className="portal-events-error"><AlertTriangle size={14} /> {error}</p> : null}
     {notice ? <p className="portal-events-notice"><CheckCircle2 size={14} /> {notice}</p> : null}
+    {warning ? <p className="portal-events-error" role="status"><AlertTriangle size={14} /> {warning}</p> : null}
   </>;
 
-  if (!events.length) return <div className="portal-events-empty">{banners}<CheckCircle2 size={17} /><span>No new actions. Your work and governance updates will appear here.</span></div>;
+  if (!events.length) return <div className="portal-events-empty">{freshness}{banners}{savedDrafts}<CheckCircle2 size={17} /><span>No new actions in the last loaded inbox. Your work and governance updates will appear here.</span></div>;
 
   return <div className="portal-events-list">
+    {freshness}
     {banners}
+    {savedDrafts}
     {events.map((event) => {
       const style = SEVERITY[event.severity] || SEVERITY.information;
       const Icon = style.Icon;
@@ -279,7 +379,7 @@ export default function StaffPortalEvents({ limit = 5, excludeTypes = NO_EXCLUSI
               className="portal-event-note"
               rows={2}
               value={notes[event.id] || ""}
-              onChange={(changeEvent) => setNotes((current) => ({ ...current, [event.id]: changeEvent.target.value }))}
+              onChange={(changeEvent) => { setNotes((current) => ({ ...current, [event.id]: changeEvent.target.value })); setDraftTitles((current) => ({ ...current, [event.id]: event.title })); }}
               placeholder={pendingAction?.action === "decline"
                 ? "Reason or reassignment request (required)"
                 : "Optional comment for the Project Manager"}

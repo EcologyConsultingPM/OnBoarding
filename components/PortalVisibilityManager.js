@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Eye, EyeOff, Loader2, ShieldCheck, X } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
 
@@ -13,6 +13,17 @@ export default function PortalVisibilityManager({ resourceKey, onClose, showAll 
   const [saving, setSaving] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const dialogRef = useRef(null);
+  const openerRef = useRef(typeof document === "undefined" ? null : document.activeElement);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    dialog.showModal();
+    dialog.querySelector(".pvm-close")?.focus();
+    return () => {
+      dialog.close();
+      if (openerRef.current?.isConnected) openerRef.current.focus();
+    };
+  }, []);
 
   const load = useCallback(async () => {
     if (!session?.access_token) return;
@@ -24,7 +35,12 @@ export default function PortalVisibilityManager({ resourceKey, onClose, showAll 
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not load visibility controls.");
-      setResources(data.resources || []);
+      setResources((data.resources || []).map((resource) => ({
+        ...resource,
+        label: ["staff.domain_videos", "admin.domain_videos"].includes(resource.key) ? "Portal guides"
+          : ["staff.remote_operations", "admin.remote_operations"].includes(resource.key) ? "Task Briefs & Remote Coordination"
+          : resource.label,
+      })));
       setStaff(data.staff || []);
       setError("");
     } catch (err) {
@@ -32,7 +48,7 @@ export default function PortalVisibilityManager({ resourceKey, onClose, showAll 
     } finally {
       setLoading(false);
     }
-  }, [session?.access_token]);
+  }, [session?.access_token, resourceKey, showAll]);
 
   useEffect(() => {
     load();
@@ -51,6 +67,7 @@ export default function PortalVisibilityManager({ resourceKey, onClose, showAll 
   }, [managedResources, resourceKey, selectedResource]);
 
   const selected = resources.find((resource) => resource.key === selectedResource);
+  const eligibleStaff = staff.filter((person) => selected?.portal !== "admin" || person.isAdmin === true || person.isPrimary === true);
 
   const CAPACITY_VIEW = "admin.staff_capacity";
   const CAPACITY_EDIT = "admin.staff_capacity.edit";
@@ -128,13 +145,15 @@ export default function PortalVisibilityManager({ resourceKey, onClose, showAll 
   };
 
   return (
-    <div className="pvm-backdrop" role="presentation" onMouseDown={onClose}>
-      <section
-        className="pvm-panel"
-        role="dialog"
-        aria-modal="true"
+      <dialog
+        ref={dialogRef}
+        className="pvm-panel pvm-dialog"
         aria-labelledby="pvm-title"
-        onMouseDown={(event) => event.stopPropagation()}
+        onCancel={(event) => { event.preventDefault(); onClose(); }}
+        onClick={(event) => {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          if (event.target === event.currentTarget && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) onClose();
+        }}
       >
         <header className="pvm-header">
           <div>
@@ -166,14 +185,14 @@ export default function PortalVisibilityManager({ resourceKey, onClose, showAll 
           </div>
         ) : null}
 
-        {error ? <p className="pvm-error">{error}</p> : null}
-        {message ? <p className="pvm-success"><CheckCircle2 size={14} /> {message}</p> : null}
+        {error ? <p className="pvm-error" role="alert">{error}</p> : null}
+        {message ? <p className="pvm-success" role="status"><CheckCircle2 size={14} /> {message}</p> : null}
 
         {loading ? (
-          <p className="pvm-loading"><Loader2 className="spin" size={16} /> Loading active Staff List…</p>
+          <p className="pvm-loading" role="status"><Loader2 className="spin" size={16} /> Loading active Staff List…</p>
         ) : (
           <div className="pvm-staff-list">
-            {staff.map((person) => {
+            {eligibleStaff.map((person) => {
               const permanentlyVisible = person.isPrimary === true;
               const visible = permanentlyVisible || person.visibility?.[selectedResource] === true;
               const actionKey = `${person.id}:${selectedResource}`;
@@ -215,10 +234,9 @@ export default function PortalVisibilityManager({ resourceKey, onClose, showAll 
                 </div>
               );
             })}
-            {!staff.length ? <p className="pvm-empty">No eligible active staff are available for this portal area yet.</p> : null}
+            {!eligibleStaff.length ? <p className="pvm-empty">No eligible active staff are available for this portal area yet.</p> : null}
           </div>
         )}
-      </section>
-    </div>
+      </dialog>
   );
 }

@@ -110,7 +110,8 @@ function toValues(body, directory, current) {
 }
 
 async function notifyAssignee(admin, draft, recipientId, kind = "assigned") {
-  if (!recipientId) return;
+  if (!recipientId) return null;
+  try {
   const { error } = await admin.from("portal_events").insert({
     recipient_id: recipientId,
     event_type: kind === "assigned" ? "quote_draft_assigned" : "quote_draft_ready",
@@ -123,7 +124,12 @@ async function notifyAssignee(admin, draft, recipientId, kind = "assigned") {
     source_table: "quote_drafts",
     source_id: draft.id,
   });
-  if (error) console.warn("Quote draft notification could not be created:", error.message);
+  if (error) throw error;
+  return null;
+  } catch (error) {
+    console.warn("Quote draft notification could not be created:", error.message);
+    return "The enquiry was saved, but the assignee’s portal notification could not be created. Check the enquiry in the Quote Draft Workspace.";
+  }
 }
 
 async function readDraft(admin, draftId) {
@@ -149,8 +155,8 @@ export async function PATCH(request, { params }) {
       const { data, error } = await access.admin.rpc("generate_quote_draft_numbers", { p_draft_id: current.id });
       if (error) return jsonError(error.message);
       const draft = await readDraft(access.admin, current.id);
-      await notifyAssignee(access.admin, draft, draft.assigned_to, "ready");
-      return Response.json({ draft, numbers: data || [] });
+      const notificationWarning = await notifyAssignee(access.admin, draft, draft.assigned_to, "ready");
+      return Response.json({ draft, numbers: data || [], ...(notificationWarning ? { notificationWarning } : {}) });
     }
 
     if (action === "transfer") {
@@ -187,9 +193,11 @@ export async function PATCH(request, { params }) {
       .select(DRAFT_COLUMNS)
       .single();
     if (error) return jsonError(error.message);
-    if (draft.assigned_to && draft.assigned_to !== wasAssigned) await notifyAssignee(access.admin, draft, draft.assigned_to);
-    if (draft.status === "ready_to_generate" && current.status !== "ready_to_generate") await notifyAssignee(access.admin, draft, draft.assigned_to, "ready");
-    return Response.json({ draft });
+    const warnings = [];
+    if (draft.assigned_to && draft.assigned_to !== wasAssigned) warnings.push(await notifyAssignee(access.admin, draft, draft.assigned_to));
+    if (draft.status === "ready_to_generate" && current.status !== "ready_to_generate") warnings.push(await notifyAssignee(access.admin, draft, draft.assigned_to, "ready"));
+    const notificationWarning = warnings.find(Boolean);
+    return Response.json({ draft, ...(notificationWarning ? { notificationWarning } : {}) });
   } catch (error) {
     return jsonError(error.message || "Could not update the quote enquiry.", 400);
   }

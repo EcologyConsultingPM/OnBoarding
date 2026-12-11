@@ -56,16 +56,19 @@ export async function GET(request) {
 
     const staff = await listDirectoryUsers(access.admin, { activeOnly: true });
     const managesAdminResources = keys.some((key) => resourceDefinition(key)?.portal === "admin");
-    let eligibleStaff = staff;
+    const administratorEmails = new Set();
+    PRIMARY_ADMIN_EMAILS.forEach((email) => administratorEmails.add(email));
     if (managesAdminResources) {
       const { data: adminRows, error: adminError } = await access.admin
         .from("admin_emails")
         .select("email");
       if (adminError) return Response.json({ error: adminError.message }, { status: 400 });
-      const administratorEmails = new Set((adminRows || []).map((row) => normaliseStaffEmail(row.email)));
-      PRIMARY_ADMIN_EMAILS.forEach((email) => administratorEmails.add(email));
-      eligibleStaff = staff.filter((person) => administratorEmails.has(normaliseStaffEmail(person.email)));
+      (adminRows || []).forEach((row) => administratorEmails.add(normaliseStaffEmail(row.email)));
     }
+    // A mixed catalogue must retain ordinary staff. The selected resource's
+    // portal determines eligibility in the UI; POST still checks each grant.
+    const adminOnly = keys.length > 0 && keys.every((key) => resourceDefinition(key)?.portal === "admin");
+    const eligibleStaff = adminOnly ? staff.filter((person) => administratorEmails.has(normaliseStaffEmail(person.email))) : staff;
     const { data, error } = await access.admin
       .from("portal_visibility_overrides")
       .select("user_id, resource_key, is_visible, updated_at")
@@ -93,8 +96,9 @@ export async function GET(request) {
       eligibleStaff.map(async (person) => ({
         ...person,
         isPrimary: PRIMARY_ADMIN_EMAILS.includes(normaliseStaffEmail(person.email)),
+        isAdmin: administratorEmails.has(normaliseStaffEmail(person.email)),
         visibility: await visibilityForUser(
-          { ...access, user: { ...access.user, id: person.id, email: person.email } },
+          { ...access, isAdmin: administratorEmails.has(normaliseStaffEmail(person.email)), user: { ...access.user, id: person.id, email: person.email } },
           keys,
         ),
         overrides: rowsByUser.get(person.id) || {},

@@ -12,11 +12,57 @@ function validId(value) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ""));
 }
 
+function assignmentTableUnavailable(error) {
+  return ["42P01", "42703", "PGRST204", "PGRST205"].includes(error?.code);
+}
+
+// Match the project detail read boundary, not authentication alone. A live
+// multi-assignee table makes individual acceptance authoritative; the scalar
+// activity assignment remains a fallback only before that table is installed.
+async function deliverablesProjectRead(access, projectId, staffWorkspace) {
+  let query = access.admin.from("projects").select("id, status").eq("id", projectId).is("deleted_at", null).limit(1);
+  if (!access.isAdmin || staffWorkspace) query = query.eq("status", "active");
+  const { data: project, error } = await query.maybeSingle();
+  if (error) throw error;
+  if (!project) return jsonError("Project not found.", 404);
+  if (access.isAdmin && !staffWorkspace) return null;
+
+  const { data: allocations, error: allocationError } = await access.admin.from("project_allocations")
+    .select("id").eq("project_id", projectId).eq("staff_user_id", access.user.id).neq("active", false).limit(1);
+  if (allocationError) throw allocationError;
+  if (allocations?.length) return null;
+
+  for (let page = 0; page < 50; page += 1) {
+    const { data: assignments, error: assignmentError } = await access.admin.from("project_activity_assignees")
+      .select("id, activity_id").eq("staff_user_id", access.user.id).in("acceptance_status", ["accepted", "actioned"])
+      .is("removed_at", null).order("id").limit(200).range(page * 200, page * 200 + 199);
+    if (assignmentError) {
+      if (!assignmentTableUnavailable(assignmentError)) throw assignmentError;
+      const { data: activities, error: activityError } = await access.admin.from("project_activities")
+        .select("id").eq("project_id", projectId).eq("staff_user_id", access.user.id)
+        .eq("is_active", true).in("acceptance_status", ["accepted", "actioned"]).limit(1);
+      if (activityError) throw activityError;
+      return activities?.length ? null : jsonError("You are not allocated to this project.", 403);
+    }
+    for (let offset = 0; offset < (assignments || []).length; offset += 100) {
+      const { data: activities, error: activityError } = await access.admin.from("project_activities")
+        .select("id").eq("project_id", projectId).in("id", assignments.slice(offset, offset + 100).map(row => row.activity_id))
+        .eq("is_active", true).limit(1);
+      if (activityError) throw activityError;
+      if (activities?.length) return null;
+    }
+    if ((assignments || []).length < 200) return jsonError("You are not allocated to this project.", 403);
+  }
+  return jsonError("Project access could not be verified within the supported directory size.", 503);
+}
+
 export async function GET(request, { params }) {
   try {
     const access = await requireSession(request);
     if (access.error) return access.error;
     if (!validId(params.projectId)) return jsonError("A valid project id is required.");
+    const authorisation = await deliverablesProjectRead(access, params.projectId, new URL(request.url).searchParams.get("audience") === "staff");
+    if (authorisation) return authorisation;
 
     const { data, error } = await access.admin
       .from("project_deliverables")
@@ -73,9 +119,23 @@ export async function POST(request, { params }) {
       }
 
       const title = String(body.title || template.name).trim();
-      const { data: deliverable, error: deliverableError } = await access.admin
+      const requestId = body.resumeDeliverableId || body.requestId;
+      if (requestId && !validId(requestId)) return jsonError("A valid Quick Add request/output id is required.");
+      let deliverable = null;
+      if (requestId) {
+        const existing = await access.admin.from("project_deliverables")
+          .select("id, project_id, deliverable_type, title, due_date, status, is_active")
+          .eq("id", requestId).eq("project_id", params.projectId).maybeSingle();
+        if (existing.error) return jsonError(existing.error.message);
+        deliverable = existing.data;
+        if (deliverable && (deliverable.is_active === false || deliverable.deliverable_type !== template.code || deliverable.title !== title)) return jsonError("This Quick Add identity belongs to a different or retired output. Reload before continuing.", 409);
+        if (!deliverable && body.resumeDeliverableId) return jsonError("The saved output to resume was not found in this project.", 404);
+      }
+      if (!deliverable) {
+        const { data, error: deliverableError } = await access.admin
         .from("project_deliverables")
         .insert({
+          ...(requestId ? { id: requestId } : {}),
           project_id: params.projectId,
           deliverable_type: template.code,
           title,
@@ -86,7 +146,20 @@ export async function POST(request, { params }) {
         })
         .select("id, project_id, deliverable_type, title, due_date, status")
         .single();
-      if (deliverableError) return jsonError(deliverableError.message);
+        if (deliverableError) return jsonError(deliverableError.code === "23505" ? "This Quick Add request is already being saved. Retry the same request id to resume it." : deliverableError.message, deliverableError.code === "23505" ? 409 : 400);
+        deliverable = data;
+      } else {
+        // A bulk activity insert is atomic. Never replay a complete checklist or
+        // guess how a manually edited/partial checklist should be regenerated.
+        const existing = await access.admin.from("project_activities")
+          .select("id, title, task_category, deliverable_id").eq("project_id", params.projectId).eq("deliverable_id", deliverable.id);
+        if (existing.error) return Response.json({ error: existing.error.message, saved: true, partial: true, deliverable, resumeDeliverableId: deliverable.id }, { status: 500 });
+        if (existing.data?.length) {
+          const complete = existing.data.length === standardActivities.length && standardActivities.every((activity) => existing.data.some((row) => row.title === (activity.title || activity.category || "Activity") && row.task_category === activity.category));
+          if (!complete) return Response.json({ error: "This saved output already has an edited or partial checklist. Review its activities rather than replaying Quick Add.", saved: true, deliverable, resumeDeliverableId: deliverable.id }, { status: 409 });
+          return Response.json({ deliverable, activities: existing.data, templateUsed: template.name, resumed: true }, { status: 200 });
+        }
+      }
 
       // The database template remains the fallback for custom or future service
       // types.  The controlled ecological WBS adds activity detail and default
@@ -114,7 +187,7 @@ export async function POST(request, { params }) {
           .from("project_activities")
           .insert(activityRows)
           .select("id, title, task_category, deliverable_id");
-        if (activitiesError) return jsonError(`Deliverable created, but activities could not be generated: ${activitiesError.message}`, 500);
+        if (activitiesError) return Response.json({ error: `Output saved, but its activities could not be generated. Retry generation for this saved output: ${activitiesError.message}`, saved: true, partial: true, deliverable, resumeDeliverableId: deliverable.id }, { status: 500 });
         createdActivities = inserted || [];
       }
 

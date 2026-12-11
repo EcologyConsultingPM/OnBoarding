@@ -1,3 +1,4 @@
+import { approvedMonitoringRecipients, deliverMonitoringEvents, monitoringError, recordMonitoringJob, safeMonitoringCode } from "../../../../lib/monitoring.mjs";
 import { createClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
 
@@ -97,127 +98,108 @@ function adminClient() {
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
-async function notifyApprovedAdmins(admin, title, body, sourceId) {
-  const [{ data: users, error: usersError }, { data: adminEmails, error: adminEmailsError }] = await Promise.all([
-    admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
-    admin.from("admin_emails").select("email"),
-  ]);
-  if (usersError) throw new Error(usersError.message);
-  if (adminEmailsError) throw new Error(adminEmailsError.message);
-  const approvedEmails = new Set((adminEmails || []).map((row) => String(row.email || "").toLowerCase()));
-  const recipients = (users?.users || []).filter((user) => approvedEmails.has(String(user.email || "").toLowerCase()));
-  if (!recipients.length) return;
-  const { error } = await admin.from("portal_events").insert(recipients.map((user) => ({
-    recipient_id: user.id,
-    event_type: "regulatory_source_health",
-    severity: "action_required",
-    title,
-    body,
-    href: "/?portal=admin&area=regulatorywatch",
-    source_table: "regulatory_sources",
-    source_id: sourceId,
-  })));
-  if (error) throw new Error(error.message);
+// Only administrator-approved recipients receive unreviewed source detections.
+async function updateDelivery(admin, update) {
+  const recipients = await approvedMonitoringRecipients(admin);
+  return deliverMonitoringEvents(admin, recipients, {
+    event_type: "regulatory_update", severity: "review",
+    title: `Regulatory review required: ${update.title.replace("Review required: ", "")}`,
+    body: update.summary, href: "/?portal=admin&area=whsmonitor&tab=regulatory-watch",
+    source_table: "regulatory_updates", source_id: update.id,
+  });
 }
 
-// Vercel Cron (or another authenticated scheduler) calls this endpoint. It only
-// creates an admin review item for a changed official source; it never rewrites
-// requirements, notifies staff or changes controlled documents automatically.
 export async function GET(request) {
   if (!jobAuthorised(request)) return Response.json({ error: "Unauthorised scheduler." }, { status: 401 });
+  let admin;
+  let start;
   try {
-    const admin = adminClient();
-    const { data: sources, error } = await admin.from("regulatory_sources").select("*").eq("active", true).order("title");
-    if (error) throw new Error(error.message);
-
+    admin = adminClient();
+    start = await recordMonitoringJob(admin, "regulatory-watch", { phase: "running" });
+    const { data: sources, error } = await admin.from("regulatory_sources").select("*").eq("active", true).order("title").limit(500);
+    if (error || sources?.length >= 500) throw monitoringError("REG_SOURCE_QUERY_FAILED");
     const outcomes = [];
     for (const source of sources || []) {
       const checkedAt = new Date().toISOString();
+      let changed = false;
+      let observed = false;
+      let deliveryPending = false;
       try {
         const response = await fetchSourceWithRetry(sourceTarget(source));
         const raw = await response.text();
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        if (!response.ok) throw monitoringError("REG_SOURCE_FETCH_FAILED");
         const digest = fingerprint(normaliseStructured(raw, source.fetch_type || "page"));
-        const versionValue = response.headers.get("etag") || response.headers.get("last-modified") || digest;
-        const changed = Boolean(source.last_fingerprint && source.last_fingerprint !== digest);
-
-        if (changed) {
-          const { data: update, error: insertError } = await admin.from("regulatory_updates").insert({
-            source_id: source.id,
-            title: `Review required: ${source.title}`,
-            summary: defaultSummary(source),
-            source_url: sourceTarget(source),
-            fingerprint: digest,
-            affected_domains: sourceDomains(source.category),
-            severity: "review",
-            status: "new",
-          }).select("id, title, summary, severity").single();
-          // A duplicate fingerprint means the same detected update is already
-          // awaiting review; it is deliberately not duplicated.
-          if (insertError && insertError.code !== "23505") throw new Error(insertError.message);
-          if (update) {
-            const [{ data: users, error: usersError }, { data: adminEmails, error: adminEmailsError }] = await Promise.all([
-              admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
-              admin.from("admin_emails").select("email"),
-            ]);
-            if (usersError) throw new Error(usersError.message);
-            if (adminEmailsError) throw new Error(adminEmailsError.message);
-            const approvedEmails = new Set((adminEmails || []).map((row) => String(row.email || "").toLowerCase()));
-            const recipients = (users?.users || []).filter((user) => approvedEmails.has(String(user.email || "").toLowerCase()));
-            if (recipients.length) {
-              const { error: eventError } = await admin.from("portal_events").insert(recipients.map((user) => ({
-                recipient_id: user.id,
-                event_type: "regulatory_update",
-                severity: "review",
-                title: `Regulatory review required: ${update.title.replace("Review required: ", "")}`,
-                body: update.summary,
-                href: "/?portal=admin&area=whsmonitor&tab=regulatory-watch",
-                source_table: "regulatory_updates",
-                source_id: update.id,
-              })));
-              if (eventError) throw new Error(eventError.message);
-            }
+        observed = true;
+        changed = Boolean(source.last_fingerprint && source.last_fingerprint !== digest);
+        // Also reconcile legacy acknowledged detections for the current snapshot.
+        const lookup = () => admin.from("regulatory_updates").select("id, title, summary, severity").eq("source_id", source.id).eq("fingerprint", digest).limit(1).maybeSingle();
+        let { data: update, error: lookupError } = await lookup();
+        if (lookupError) throw monitoringError("REG_DETECTION_QUERY_FAILED");
+        if (changed && !update) {
+          const inserted = await admin.from("regulatory_updates").insert({ source_id: source.id, title: `Review required: ${source.title}`, summary: defaultSummary(source), source_url: sourceTarget(source), fingerprint: digest, affected_domains: sourceDomains(source.category), severity: "review", status: "new" }).select("id, title, summary, severity").single();
+          if (inserted.error && inserted.error.code !== "23505") throw monitoringError("REG_DETECTION_WRITE_FAILED");
+          update = inserted.data;
+          if (!update) {
+            const existing = await lookup();
+            if (existing.error || !existing.data) throw monitoringError("REG_DETECTION_QUERY_FAILED");
+            update = existing.data;
           }
         }
-
-        const { error: sourceError } = await admin.from("regulatory_sources").update({
-          last_checked_at: checkedAt,
-          last_http_status: response.status,
-          last_fingerprint: digest,
-          last_error: null,
-          last_successful_check_at: checkedAt,
-          failure_count: 0,
-          version_value: versionValue,
-          next_retry_at: null,
-          updated_at: checkedAt,
-        }).eq("id", source.id);
-        if (sourceError) throw new Error(sourceError.message);
-        await admin.from("regulatory_source_health_alerts").update({ status: "resolved", resolved_at: checkedAt, updated_at: checkedAt }).eq("source_id", source.id).eq("status", "open");
-        outcomes.push({ source: source.source_key, changed, ok: true, failure_count: 0 });
-      } catch (sourceError) {
-        const { data: sourceState } = await admin.from("regulatory_sources").select("failure_count").eq("id", source.id).maybeSingle();
-        const failureCount = Number(sourceState?.failure_count || 0) + 1;
-        await admin.from("regulatory_sources").update({
-          last_checked_at: checkedAt,
-          last_http_status: null,
-          last_error: String(sourceError.message || "Source check failed").slice(0, 1000),
-          failure_count: failureCount,
-          next_retry_at: new Date(Date.now() + Math.min(failureCount, 6) * 60 * 60 * 1000).toISOString(),
-          updated_at: checkedAt,
-        }).eq("id", source.id);
-        const { data: openAlert } = await admin.from("regulatory_source_health_alerts").select("id").eq("source_id", source.id).eq("status", "open").maybeSingle();
-        if (!openAlert) {
-          const { data: createdAlert, error: alertError } = await admin.from("regulatory_source_health_alerts").insert({ source_id: source.id, status: "open", error_message: String(sourceError.message || "Source check failed").slice(0, 1000), last_notified_at: checkedAt }).select("id").single();
-          if (alertError && alertError.code !== "23505") throw new Error(alertError.message);
-          if (createdAlert) await notifyApprovedAdmins(admin, `Regulatory source unavailable: ${source.title}`, `Regulatory Watch could not check ${source.title}. Error: ${sourceError.message}. The source will be retried on the next scheduled run.`, source.id);
-        } else {
-          await admin.from("regulatory_source_health_alerts").update({ error_message: String(sourceError.message || "Source check failed").slice(0, 1000), last_seen_at: checkedAt, updated_at: checkedAt }).eq("id", openAlert.id);
+        // An official source can change again before retry: older retained new
+        // detections must not lose their delivery when the latest baseline advances.
+        deliveryPending = true;
+        const pending = await admin.from("regulatory_updates").select("id, title, summary, severity").eq("source_id", source.id).eq("status", "new").order("detected_at").limit(150);
+        if (pending.error || pending.data?.length >= 150) throw monitoringError("REG_PENDING_DELIVERY_QUERY_FAILED");
+        let delivery = { delivered: 0 };
+        const retained = new Map((pending.data || []).map((item) => [item.id, item]));
+        if (update) retained.set(update.id, update);
+        for (const item of retained.values()) delivery.delivered += (await updateDelivery(admin, item)).delivered;
+        deliveryPending = false;
+        // Do not acknowledge a new fingerprint until its recipient delivery is durable.
+        const { error: sourceError } = await admin.from("regulatory_sources").update({ last_checked_at: checkedAt, last_http_status: response.status, last_fingerprint: digest, last_error: null, last_successful_check_at: checkedAt, failure_count: 0, version_value: response.headers.get("etag") || response.headers.get("last-modified") || digest, next_retry_at: null, updated_at: checkedAt }).eq("id", source.id);
+        if (sourceError) throw monitoringError("REG_BASELINE_WRITE_FAILED");
+        const { error: resolutionError } = await admin.from("regulatory_source_health_alerts").update({ status: "resolved", resolved_at: checkedAt, updated_at: checkedAt }).eq("source_id", source.id).eq("status", "open");
+        if (resolutionError) throw monitoringError("REG_ALERT_RESOLUTION_WRITE_FAILED");
+        outcomes.push({ source: source.source_key, changed, observed, ok: true, delivery, failure_count: 0 });
+      } catch (error) {
+        const code = safeMonitoringCode(error, "REG_SOURCE_CHECK_FAILED");
+        const warnings = [];
+        const failureCount = Number(source.failure_count || 0) + 1;
+        const { error: stateError } = await admin.from("regulatory_sources").update({ last_checked_at: checkedAt, last_error: code, failure_count: failureCount, next_retry_at: new Date(Date.now() + Math.min(failureCount, 6) * 3600000).toISOString(), updated_at: checkedAt }).eq("id", source.id);
+        if (stateError) warnings.push("REG_FAILURE_STATE_WRITE_FAILED");
+        const alertResult = await admin.from("regulatory_source_health_alerts").select("id").eq("source_id", source.id).eq("status", "open").limit(1).maybeSingle();
+        let alert = alertResult.data;
+        if (alertResult.error) warnings.push("REG_ALERT_QUERY_FAILED");
+        else {
+          if (!alert) {
+            const inserted = await admin.from("regulatory_source_health_alerts").insert({ source_id: source.id, status: "open", error_message: code }).select("id").single();
+            alert = inserted.data;
+            if (inserted.error?.code === "23505") {
+              const existing = await admin.from("regulatory_source_health_alerts").select("id").eq("source_id", source.id).eq("status", "open").limit(1).maybeSingle();
+              alert = existing.data;
+              if (existing.error || !alert) warnings.push("REG_ALERT_QUERY_FAILED");
+            } else if (inserted.error) warnings.push("REG_ALERT_WRITE_FAILED");
+          } else {
+            const { error: alertError } = await admin.from("regulatory_source_health_alerts").update({ error_message: code, last_seen_at: checkedAt, updated_at: checkedAt }).eq("id", alert.id);
+            if (alertError) warnings.push("REG_ALERT_WRITE_FAILED");
+          }
+          if (alert) {
+            try {
+              await deliverMonitoringEvents(admin, await approvedMonitoringRecipients(admin), { event_type: "regulatory_source_health", severity: "action_required", title: `Regulatory source needs attention: ${source.title}`, body: `Source observation or delivery needs retry (${code}). Human review is retained.`, href: "/?portal=admin&area=regulatorywatch", source_table: "regulatory_source_health_alerts", source_id: alert.id });
+              const { error: notifiedError } = await admin.from("regulatory_source_health_alerts").update({ last_notified_at: checkedAt }).eq("id", alert.id);
+              if (notifiedError) warnings.push("REG_ALERT_NOTIFICATION_STATE_WRITE_FAILED");
+            } catch (notificationError) { warnings.push(safeMonitoringCode(notificationError, "REG_ALERT_DELIVERY_FAILED")); }
+          }
         }
-        outcomes.push({ source: source.source_key, changed: false, ok: false, failure_count: failureCount, error: sourceError.message });
+        outcomes.push({ source: source.source_key, changed, observed, ok: false, delivery_pending: deliveryPending, error_code: code, failure_count: failureCount, warnings });
       }
     }
-    return Response.json({ ok: true, checked_at: new Date().toISOString(), outcomes });
+    const ok = outcomes.every((outcome) => outcome.ok);
+    const finished = await recordMonitoringJob(admin, "regulatory-watch", { phase: "completed", ok: ok && start.ok, delivery_pending: outcomes.some((outcome) => outcome.delivery_pending), error_code: !start.ok ? start.code : outcomes.find((outcome) => !outcome.ok)?.error_code, checked: outcomes.length });
+    return Response.json({ ok: ok && start.ok && finished.ok, outcomes, checked_at: new Date().toISOString(), warnings: [start, finished].filter((result) => !result.ok).map((result) => result.code) });
   } catch (error) {
-    return Response.json({ error: error.message || "Regulatory Watch scan failed." }, { status: 500 });
+    const code = safeMonitoringCode(error, "REG_SCAN_FAILED");
+    if (admin) await recordMonitoringJob(admin, "regulatory-watch", { phase: "completed", error_code: code });
+    return Response.json({ ok: false, error: "Regulatory Watch scan needs attention.", code }, { status: 500 });
   }
 }

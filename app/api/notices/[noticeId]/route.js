@@ -56,12 +56,16 @@ export async function PATCH(request, { params }) {
   }
 }
 
-// POST marks the notice as read by the caller (read receipt). Idempotent via
+// POST explicitly marks a published notice as seen. Idempotent via
 // the unique (notice_id, staff_user_id) constraint.
 export async function POST(request, { params }) {
   try {
     const access = await requireSession(request);
     if (access.error) return access.error;
+    const { data: notice, error: noticeError } = await access.admin.from("notices").select("id, status").eq("id", params.noticeId).maybeSingle();
+    if (noticeError) return Response.json({ error: noticeError.message }, { status: 400 });
+    // Receipts only apply to the published board, including for owners/admins.
+    if (!notice || notice.status !== "published") return Response.json({ error: "Published notice not found." }, { status: 404 });
     const { error } = await access.admin
       .from("notice_receipts")
       .upsert({ notice_id: params.noticeId, staff_user_id: access.user.id }, { onConflict: "notice_id,staff_user_id", ignoreDuplicates: true });

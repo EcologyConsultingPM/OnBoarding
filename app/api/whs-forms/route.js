@@ -251,14 +251,17 @@ export async function POST(request) {
     // to administrators. Notification failure is non-fatal because the saved
     // WHS record remains authoritative. Never include checklist comments or
     // personal emergency-plan information in a notification payload.
+    const deliveryWarnings = [];
     if (["daily_risk_assessment", "ecological_field_swms", "pre_mobilisation"].includes(b.form_type)) {
       try {
-        const { data: adminRows } = await access.admin.from("admin_emails").select("email");
+        const { data: adminRows, error: adminLookupError } = await access.admin.from("admin_emails").select("email");
+        if (adminLookupError) throw adminLookupError;
         const recipientEmails = new Set([
           ...PRIMARY_ADMIN_EMAILS,
           ...(adminRows || []).map((row) => String(row.email || "").trim().toLowerCase()),
         ]);
-        const { data: usersData } = await access.admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+        const { data: usersData, error: userLookupError } = await access.admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+        if (userLookupError) throw userLookupError;
         const recipients = (usersData?.users || [])
           .filter((user) => recipientEmails.has(String(user.email || "").trim().toLowerCase()))
           .map((user) => user.id)
@@ -266,18 +269,22 @@ export async function POST(request) {
         if (recipients.length) {
           const preMobilisation = b.form_type === "pre_mobilisation";
           const blocked = preMobilisation && details.proceedStatus === "blocked";
-          await access.admin.from("portal_events").insert(recipients.map((recipientId) => ({
+          const { error: eventError } = await access.admin.from("portal_events").insert(recipients.map((recipientId) => ({
             recipient_id: recipientId,
             event_type: preMobilisation ? "pre_mobilisation_submitted" : b.form_type === "ecological_field_swms" ? "ecological_field_swms_submitted" : "daily_risk_assessment_submitted",
-            severity: blocked ? "warning" : "information",
+            severity: blocked ? "action_required" : "information",
             title: preMobilisation ? blocked ? "Pre-mobilisation: proceeding blocked" : "Pre-Mobilisation Checklist submitted" : b.form_type === "ecological_field_swms" ? "Ecological field survey SWMS submitted" : "Daily Risk Assessment submitted",
             body: `${title}${data.site ? ` · ${data.site}` : ""} is ready for WHS review.${blocked ? " Proceeding is blocked; review the recorded controls and Office action record." : ""}`,
             href: "/?mode=whsmonitor",
             source_table: "whs_forms",
             source_id: data.id,
           })));
+          if (eventError) throw eventError;
+        } else {
+          deliveryWarnings.push("No administrator notification recipients were available.");
         }
       } catch (notificationError) {
+        deliveryWarnings.push("Administrator portal notifications could not be delivered.");
         console.warn("WHS submission notification could not be created:", notificationError?.message);
       }
     }
@@ -290,17 +297,21 @@ export async function POST(request) {
       if (b.form_type === "injury_incident") {
         const incidentType = (b.details && b.details.incidentType) || "";
         const isNearMiss = /near miss|dangerous/i.test(incidentType);
-        await access.admin.from("service_requests").insert({
+        const { error: mirrorError } = await access.admin.from("service_requests").insert({
           created_by: access.user.id,
           request_type: isNearMiss ? "whs_near_miss" : "whs_incident",
           title: `${isNearMiss ? "Near miss / dangerous incident" : "Injury/Incident"}: ${title}`,
           details: { whs_form_id: data.id, incident_type: incidentType, notifiable: b.notifiable_flag === true, site: data.site },
           status: "submitted",
         });
+        if (mirrorError) throw mirrorError;
       }
-    } catch { /* non-fatal mirror */ }
+    } catch {
+      deliveryWarnings.push("The linked Service Desk item could not be created. The incident remains in WHS history for review.");
+    }
 
-    return Response.json({ form: data }, { status: 201 });
+    const notificationWarning = deliveryWarnings.length ? `Your form was saved. ${deliveryWarnings.join(" ")} Do not resubmit the form to retry delivery; contact the Ecology Consulting Office${details.proceedStatus === "blocked" ? " and do not proceed until the recorded controls are resolved" : ""}.` : null;
+    return Response.json({ form: data, ...(notificationWarning ? { notificationWarning } : {}) }, { status: 201 });
   } catch (error) {
     return serverError(error);
   }

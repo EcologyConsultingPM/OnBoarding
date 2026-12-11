@@ -10,6 +10,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const componentPath = join(root, "components/ProjectHealthReport.js");
 const source = await readFile(componentPath, "utf8");
 const css = await readFile(join(root, "app/globals.css"), "utf8");
+const scopedCss = (await readFile(join(root, "components/ProjectHealthReport.module.css"), "utf8")).replace(/:global\(([^)]+)\)/g, "$1").replace(/\.root\.phr/g, ".phr").replace(/\.root/g, ".phr");
 const require = createRequire(import.meta.url);
 const React = require("react");
 const postcss = require("postcss");
@@ -17,7 +18,7 @@ const { transformSync } = require("next/dist/build/swc");
 
 const reportStyles = css.slice(css.indexOf("/* Project Health Report / Portfolio tracker overview:"));
 assert(reportStyles.startsWith("/* Project Health Report / Portfolio tracker overview:"), "The scoped portfolio responsive rules are present");
-const sheet = postcss.parse(reportStyles);
+const sheet = postcss.parse(`${reportStyles}\n${scopedCss}`);
 function declaration(selector, property, viewport, container = viewport) {
   let result;
   sheet.walkRules((rule) => {
@@ -39,8 +40,13 @@ function declaration(selector, property, viewport, container = viewport) {
 for (const width of [320, 375, 768, 1024, 1440]) {
   assert.equal(declaration(".phr .phr-table-wrap", "overflow-x", width), "auto", `${width}px: wide tables stay in a local scroll region`);
   assert.equal(declaration(".phr .phr-table-card", "min-width", width), "0", `${width}px: table card can shrink`);
-  assert.match(declaration(".phr", "font-family", width), /Archivo/, `${width}px: report uses portal typography`);
-  assert.match(declaration(".phr .phr-table-title h2", "font-family", width), /Newsreader/, `${width}px: headings use portal typography`);
+  assert.match(declaration(".phr", "font-family", width), /Quicksand/, `${width}px: report uses corporate typography`);
+  assert.match(declaration(".phr .phr-table-title h2", "font-family", width), /Quicksand/, `${width}px: headings use corporate typography`);
+  assert.equal(declaration(".phr", "color", width), "#233b2d", `${width}px: workspace text is dark, not inherited pale text`);
+  assert.equal(declaration(".phr", "background", width), "#f4f4ee", `${width}px: report owns its light surface`);
+  assert.equal(declaration(".phr .phr-controls-fields select", "min-height", width), "44px", `${width}px: filter controls are touch-sized`);
+  assert.equal(declaration(".phr .phr-table .phr-actions button", "min-height", width), "44px", `${width}px: project actions are touch-sized`);
+  assert.equal(declaration(".phr .phr-summary.extended", "margin", width), "0", `${width}px: metric margins do not compound report gaps`);
   if (width <= 660) {
     assert.equal(declaration(".phr .phr-table tbody td", "display", width), "block", `${width}px: data cells stack`);
     assert.equal(declaration(".phr .phr-table tbody td::before", "content", width), "attr(data-label)", `${width}px: stacked cells retain visible labels`);
@@ -64,13 +70,18 @@ assert.match(declaration(".phr .phr-grid", "grid-template-columns", 1440, 820), 
 assert.match(declaration(".phr .phr-controls-fields", "grid-template-columns", 1440, 820), /repeat\(2/, "Manual tablet width adapts the filter controls");
 assert.equal(declaration(".phr .phr-table-wrap", "overflow-x", 1440, 820), "auto", "Manual tablet width retains local table scrolling");
 
+assert.equal(declaration(".phr .phr-notice", "margin", 1440), "0", "Grouped financial notices do not accumulate paragraph margins");
+assert.equal(declaration(".phr .phr-work-note", "color", 1440), "#405847", "Work explanation stays readable on the white table card");
+assert.match(css, /\.aps-stage-nav\s*\{[^}]*repeat\(auto-fit, minmax\(145px, 1fr\)\)/s, "Desktop stage grid accommodates all seven labels");
+assert.match(css, /\.aps-stage-tab strong\s*\{[^}]*line-height:\s*1\.4;[^}]*overflow-wrap:\s*anywhere;[^}]*white-space:\s*normal/s, "Stage labels wrap rather than disappear in ellipses");
+
 const projects = [
   { id: "p1", name: "Beta Project", clientName: "Client A", health: "Watch", taskCompletion: 60, teamCount: 2, trackerVisible: true, financials: { chargeOutSpend: 1250, remainingBudget: -30, estimatedProfit: 200, remainingHours: 4 }, activitySummary: {} },
   { id: "p2", name: "Alpha Project", clientName: "Client B", health: "On Track", taskCompletion: 25, teamCount: 1, trackerVisible: false, financials: { chargeOutSpend: 300, remainingBudget: 500, estimatedProfit: 100, remainingHours: 3 }, activitySummary: {} },
 ];
 let index = 0;
 const state = [projects, true, "", false, { client: "", health: "", sort: "risk_first" }];
-const fakeReact = { ...React, useState(initial) { const slot = index++; if (!(slot in state)) state[slot] = typeof initial === "function" ? initial() : initial; return [state[slot], (next) => { state[slot] = typeof next === "function" ? next(state[slot]) : next; }]; }, useEffect: () => {}, useMemo: (fn) => fn(), useCallback: (fn) => fn };
+const fakeReact = { ...React, useState(initial) { const slot = index++; if (!(slot in state)) state[slot] = typeof initial === "function" ? initial() : initial; return [state[slot], (next) => { state[slot] = typeof next === "function" ? next(state[slot]) : next; }]; }, useEffect: () => {}, useMemo: (fn) => fn(), useCallback: (fn) => fn, useRef: value => ({ current: value }) };
 const mod = new Module(componentPath);
 mod.filename = componentPath;
 mod.paths = Module._nodeModulePaths(dirname(componentPath));
@@ -78,6 +89,8 @@ const originalRequire = mod.require.bind(mod);
 mod.require = (name) => {
   if (name === "react") return fakeReact;
   if (name === "../lib/AuthProvider") return { useAuth: () => ({ session: { access_token: "fixture" } }) };
+  if (name === "../lib/projectSourceSignals") return { PROJECT_SOURCES_CHANGED: "ec:project-sources-changed" };
+  if (name.endsWith(".module.css")) return { __esModule: true, default: { root: "staff-portfolio" } };
   if (name === "./ProjectTrackerExport") return { __esModule: true, default: () => null };
   if (name === "./ProjectTrackerMiniOverview") return { usePortfolioWork: () => ({ projects: [], loading: false, error: "", reload() {} }), PortfolioActivityList: () => null };
   return originalRequire(name);
@@ -95,6 +108,9 @@ function find(node, predicate, found = []) {
   return found;
 }
 let tree = render();
+assert.equal(find(tree, (node) => node.props.className === "phr-notes").length, 1, "Financial scope and warnings share a compact group");
+assert.equal(find(tree, (node) => node.props.className === "phr-work-note").length, 1, "Work explanation uses a scoped readability class");
+assert.equal(find(tree, (node) => node.props.className === "phr-refresh").length, 1, "Refresh uses its reusable touch-sized action class");
 const table = find(tree, (node) => node.type === "table")[0];
 assert(table, "The real portfolio table remains present");
 assert.equal(table.props.role, "table");
@@ -128,7 +144,10 @@ const portfolioExport = find(tree, (node) => node.props?.portfolioView === true)
 assert.equal(portfolioExport.length, 1, "Portfolio exports use the visibility-checked source");
 props.view = "health";
 tree = render();
+assert.equal(find(tree, (node) => node.props.className === "phr-loading").length, 1, "Changing report audience/view hides the previous snapshot before effects");
+state[7] = ":false"; // Simulate the health source effect's new view scope.
+tree = render();
 assert.equal(find(tree, (node) => node.type === "table").length, 0, "Health report no longer duplicates the separately controlled portfolio table");
 assert.equal(find(tree, (node) => node.type === "aside" && node.props.className === "phr-side").length, 1, "Health report retains its health actions and drivers");
 assert.match(source, /portfolio \? "\/api\/admin\/project-tracker\?view=portfolio"/, "Portfolio data requests are independently visibility checked");
-console.log("Portfolio report responsive PASS: offline 320/375/768/1024/1440px and constrained manual-display CSS contracts, portal typography, distinct Health and Portfolio views, table semantics, filters, reset, sort, and project callbacks.");
+console.log("Portfolio report responsive PASS: offline 320/375/768/1024/1440px and constrained manual-display CSS contracts, explicit light surfaces, compact notices, 44px controls, wrapping stage labels, portal typography, distinct Health and Portfolio views, table semantics, filters, reset, sort, and project callbacks.");

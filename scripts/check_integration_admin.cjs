@@ -1,0 +1,44 @@
+/* Actual AdminHome rendering with isolated auth/effects. No network or live writes. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+const parser = require('@babel/parser');
+const babel = require('next/dist/compiled/babel/core');
+const root = path.resolve(__dirname, '..');
+const source = fs.readFileSync(path.join(root, 'components/OnboardingWorkbook.js'), 'utf8');
+const ast = parser.parse(source, { sourceType: 'module', plugins: ['jsx'] });
+const home = ast.program.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'AdminHome');
+assert(home, 'actual AdminHome exists');
+const code = babel.transformSync('import React from "react";\n' + source.slice(home.start, home.end), { presets: [['next/babel', { 'preset-env': { modules: 'commonjs' } }]], filename: 'AdminHome.js', babelrc: false, configFile: false }).code;
+let index = 0;
+let states = {};
+let email = 'aaron.dooley@ecologyconsulting.au';
+const Icon = () => React.createElement('svg', { 'aria-hidden': true });
+const scope = { React, exports: {}, require: name => name.startsWith('@babel/runtime/') ? require('next/dist/compiled/' + name) : require(name), FONT: 'Quicksand', SERIF: 'Quicksand', MONO: 'Quicksand', useState(initial) { const i = index++; return [Object.hasOwn(states, i) ? states[i] : initial, () => {}]; }, useEffect() {}, useAuth: () => ({ session: { access_token: 'isolated-fixture' }, user: { id: 'fixture', email } }), PortalVisibilityManager: () => null };
+for (const name of ['PlayCircle', 'Building2', 'CalendarDays', 'FileText', 'Users2', 'ShieldCheck', 'AlertCircle', 'BookOpen', 'ClipboardList', 'Leaf', 'Send', 'ArrowUpRight', 'Eye']) scope[name] = Icon;
+const context = vm.createContext(scope);
+vm.runInContext(code, context);
+function render(overrides = {}, identity = 'aaron.dooley@ecologyconsulting.au') {
+  index = 0; states = overrides; email = identity;
+  return renderToStaticMarkup(React.createElement(context.AdminHome, { onNavigate() {} }));
+}
+const order = ['adminvideos', 'quotepipeline', 'adminprojects', 'whsmonitor', 'internalregisters', 'staffcapacity', 'servicerequests', 'portalmgmt', 'regulatorywatch', 'speciesprofiles', 'ldlibrary', 'ecado'];
+const domains = markup => [...markup.matchAll(/data-domain="([^"]+)"/g)].map(match => match[1]);
+const all = render({ 4: true });
+assert.deepEqual(domains(all), order, 'twelve authorised cards render in requested row-major order');
+assert.match(all, /grid-template-columns:repeat\(3, minmax\(0,1fr\)\)/);
+assert.match(all, /grid-auto-flow:row/);
+assert.doesNotMatch(all, /Task Briefs|data-domain="remoteops"/, 'retired menu is absent');
+assert.match(all, /On-request Project Manager briefs/);
+assert.match(all, /href="\/admin\/ecado"/);
+assert.deepEqual(domains(render({ 4: false })), order.slice(0, -1), 'primary status does not bypass Ecado viewer probe');
+const restricted = render({ 3: { 'admin.quote_pipeline': true, 'admin.projects': false, 'admin.whs': false }, 4: false }, 'other@ecologyconsulting.au');
+assert.deepEqual(domains(restricted), order.slice(0, -1).filter(id => !['adminprojects', 'whsmonitor'].includes(id)), 'visibility preserves relative order');
+assert.doesNotMatch(render({ 4: false }, 'other@ecologyconsulting.au'), /data-domain="quotepipeline"/, 'quote opt-in retained');
+assert.match(source, /isAdmin && mode === "remoteops"[\s\S]*?<AdminRemoteOps/, 'legacy route retained without deleting existing work');
+assert.match(fs.readFileSync(path.join(root, 'components/StaffNotifications.js'), 'utf8'), /RemoteTasks/, 'staff recipient workflow retained');
+if (process.env.EC_ADMIN_FIXTURE_HTML) fs.writeFileSync(process.env.EC_ADMIN_FIXTURE_HTML, all);
+console.log('PASS Admin integration: exact 12-card order, three-column row flow, viewer/resource visibility, retired Task Brief navigation and preserved legacy/recipient workflow.');

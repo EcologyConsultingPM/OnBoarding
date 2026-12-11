@@ -179,7 +179,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ job.status }}" = "success" ] && [ "${{ steps.dump.outputs.storage_objects }}" = "true" ]; then
-            payload="{\"run_id\":\"$RUN_ID\",\"status\":\"succeeded\",\"started_at\":\"$BACKUP_STARTED_AT\",\"workflow_name\":\"private-daily-database-backup\",\"archive_bytes\":${{ steps.dump.outputs.bytes }},\"archive_sha256\":\"${{ steps.dump.outputs.sha256 }}\",\"retention_days\":$RETENTION_DAYS,\"coverage\":{\"database_roles\":true,\"database_schema\":true,\"database_data\":true,\"storage_objects\":true}}"
+            finished_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            payload="{\"run_id\":\"$RUN_ID\",\"status\":\"succeeded\",\"started_at\":\"$BACKUP_STARTED_AT\",\"finished_at\":\"$finished_at\",\"workflow_name\":\"private-daily-database-backup\",\"archive_bytes\":${{ steps.dump.outputs.bytes }},\"archive_sha256\":\"${{ steps.dump.outputs.sha256 }}\",\"retention_days\":$RETENTION_DAYS,\"coverage\":{\"database_roles\":true,\"database_schema\":true,\"database_data\":true,\"storage_objects\":true}}"
           else
             started_at="${BACKUP_STARTED_AT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
             payload="{\"run_id\":\"$RUN_ID\",\"status\":\"failed\",\"started_at\":\"$started_at\",\"workflow_name\":\"private-daily-database-backup\",\"retention_days\":$RETENTION_DAYS,\"error_summary\":\"No verified database and storage archive was retained. Inspect the failed GitHub Actions step for database or photo backup configuration, download, verification, or shared size/count/time ceiling failure.\",\"coverage\":{\"database_roles\":false,\"database_schema\":false,\"database_data\":false,\"storage_objects\":false}}"

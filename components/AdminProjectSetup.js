@@ -19,6 +19,9 @@ import {
 import { useAuth } from "../lib/AuthProvider";
 import ProjectGantt from "./ProjectGantt";
 import ProjectChargeRates from "./ProjectChargeRates";
+import ProjectQADashboard from "./ProjectQADashboard";
+import { qaConfigurationSummary, qaWorkspaceStateUpdate } from "../lib/qa/configuration.mjs";
+import { PROJECT_SOURCES_CHANGED } from "../lib/projectSourceSignals";
 import { ACTIVITY_STATUS } from "./ProjectHealth";
 import { TIME_CATEGORIES, wbsForDeliverable } from "../lib/ecologicalWbs";
 import { monthlyBudgetInputError } from "../lib/projectSetupBudgetBasis";
@@ -133,10 +136,11 @@ const PROJECT_SETUP_STAGES = [
   { key: "deliverables", label: "Deliverables", help: "Define the outputs the project must produce." },
   { key: "activities", label: "Work activities", help: "Break deliverables into assigned, budgeted and dated activities. Set delivery status and completion in the next Schedule step." },
   { key: "schedule", label: "Schedule", help: "Review the delivery sequence, milestones, status and completion measures for linked work activities." },
+  { key: "qa", label: "QA process setup", help: "Configure this project’s QA pathway, named delegates, due dates and authorised N/A decisions. Saving configuration does not grant commencement approval." },
   { key: "review", label: "Review & activate", help: "Complete readiness checks and record the Senior Ecologist approval gate." },
 ];
 
-export default function AdminProjectSetup({ initialProjectId = null, onOpenTracker = null, onOpenCloseOut = null }) {
+export default function AdminProjectSetup({ initialProjectId = null, onOpenTracker = null, onOpenCloseOut = null, onOpenInternalQa = null, qaVisibility = "hidden" }) {
   const { session } = useAuth();
   const [view, setView] = useState("list"); // list | detail
   const [projects, setProjects] = useState([]);
@@ -145,14 +149,17 @@ export default function AdminProjectSetup({ initialProjectId = null, onOpenTrack
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
+  const tokenRef = useRef(session?.access_token || "");
+  tokenRef.current = session?.access_token || "";
   const auth = useCallback(
     async (method, url, body) => {
+      if (!tokenRef.current) throw new Error("Sign in before accessing project records.");
       const response = await fetch(url, {
         method,
         ...(method === "GET" ? { cache: "no-store" } : {}),
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`,
+          Authorization: `Bearer ${tokenRef.current}`,
         },
         body: body ? JSON.stringify(body) : undefined,
       });
@@ -161,10 +168,8 @@ export default function AdminProjectSetup({ initialProjectId = null, onOpenTrack
       }
       return response;
     },
-    // Token string, not the session object: Supabase re-broadcasts a new
-    // session object on every TOKEN_REFRESHED (which fires on tab focus), and
-    // depending on the object made every consumer of `auth` unstable.
-    [session?.access_token],
+    // Transport freshness must not reload/remount the saved project editor.
+    [],
   );
 
   const notify = useCallback((m) => {
@@ -263,15 +268,18 @@ export default function AdminProjectSetup({ initialProjectId = null, onOpenTrack
   }, [auth]);
 
   useEffect(() => {
-    if (!session?.access_token) return;
+    if (!session?.access_token || !session?.user?.id) { setStaff([]); return; }
+    let current = true;
     loadProjects();
-    auth("GET", "/api/admin/staff")
-      .then((r) => r.json())
-      .then((d) =>
-        setStaff((d.staff || []).filter((person) => person.active !== false)),
-      )
-      .catch(() => {});
-  }, [session, loadProjects, auth]);
+    auth("GET", "/api/admin/staff?directoryOnly=true")
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not load the staff directory.");
+        if (current) setStaff((data.staff || []).filter((person) => person.active !== false));
+      })
+      .catch((directoryError) => { if (current) { setStaff([]); fail(directoryError); } });
+    return () => { current = false; };
+  }, [session?.access_token, session?.user?.id, loadProjects, auth, fail]);
 
   useEffect(() => {
     if (!initialProjectId) return;
@@ -338,10 +346,11 @@ export default function AdminProjectSetup({ initialProjectId = null, onOpenTrack
     }
   };
 
+  if (!session?.access_token || !session?.user?.id) return <p role="status">Sign in to load project setup.</p>;
   if (view === "detail" && openId) {
     return (
       <ProjectDetail
-        key={openId}
+        key={`${openId}:${session.user.id}:admin`}
         projectId={openId}
         userId={session?.user?.id}
         staff={staff}
@@ -355,6 +364,8 @@ export default function AdminProjectSetup({ initialProjectId = null, onOpenTrack
         }}
         onOpenTracker={onOpenTracker ? () => onOpenTracker(openId) : null}
         onOpenCloseOut={onOpenCloseOut ? (projectId, name) => onOpenCloseOut(projectId || openId, name) : null}
+        onOpenInternalQa={onOpenInternalQa ? () => onOpenInternalQa(openId) : null}
+        qaVisibility={qaVisibility}
         error={error}
         message={message}
       />
@@ -639,6 +650,8 @@ function ProjectDetail({
   onBack,
   onOpenTracker,
   onOpenCloseOut,
+  onOpenInternalQa,
+  qaVisibility,
   error,
   message,
 }) {
@@ -662,8 +675,9 @@ function ProjectDetail({
   const [quickAddTemplateId, setQuickAddTemplateId] = useState("");
   const [quickAddTitle, setQuickAddTitle] = useState("");
   const [quickAddBusy, setQuickAddBusy] = useState(false);
+  const [quickAddRequest, setQuickAddRequest] = useState(null);
+  const quickAddRequestKey = userId && projectId ? `ec-quick-add:${userId}:${projectId}` : "";
   const [activitiesDraftAvailable, setActivitiesDraftAvailable] = useState(null); // null=not checked, or the parsed draft
-  const [knownMaxUpdatedAt, setKnownMaxUpdatedAt] = useState("");
   const [conflictPending, setConflictPending] = useState(false);
   const [activitiesDraftRestored, setActivitiesDraftRestored] = useState(false);
   const activitiesDraftKey = userId && projectId ? `ec-activities-draft:${userId}:${projectId}` : "";
@@ -718,6 +732,63 @@ function ProjectDetail({
   const [gateBusy, setGateBusy] = useState(false);
   const [activeStage, setActiveStage] = useState("details");
   const [stageSaving, setStageSaving] = useState(false);
+  const [qaState, setQaState] = useState(null);
+  const qaIdentityRef = useRef(null);
+  const accessToken = session?.access_token;
+  const actorId = session?.user?.id;
+  const qaMountKey = `${projectId}:${actorId || "signed-out"}:admin`;
+  if (!qaIdentityRef.current
+    || qaIdentityRef.current.projectId !== projectId
+    || qaIdentityRef.current.accessToken !== accessToken
+    || qaIdentityRef.current.actorId !== actorId
+    || qaIdentityRef.current.userId !== userId
+    || qaIdentityRef.current.visibility !== qaVisibility
+    || qaIdentityRef.current.auth !== auth) {
+    const previous = qaIdentityRef.current;
+    const authorised = Boolean(projectId && actorId && actorId === userId && accessToken
+      && (qaVisibility === "visible" || (["loading", "error"].includes(qaVisibility)
+        && previous?.mountKey === qaMountKey && previous.authorised)));
+    // Requests/callbacks expire on credential or access changes; the child does
+    // not. Retain only a previously authorised same-actor/project draft tree.
+    qaIdentityRef.current = { projectId, accessToken, actorId, userId, visibility: qaVisibility, auth, mountKey: qaMountKey, authorised, generation: (previous?.generation || 0) + 1 };
+  }
+  const qaIdentity = qaIdentityRef.current;
+  const updateQaState = useCallback((next) => {
+    setQaState((current) => {
+      // Old callbacks are invalid as soon as project/session/access changes,
+      // including the render before the previous GET effect is cleaned up.
+      if (qaIdentityRef.current !== qaIdentity) return current;
+      if (qaIdentity.visibility !== "visible" || !qaIdentity.projectId || !qaIdentity.accessToken) return null;
+      const updated = qaWorkspaceStateUpdate(current, next, qaIdentity);
+      if (updated === current) return current;
+      return { ...updated, summary: next?.workspace ? next.summary || null : null };
+    });
+  }, [qaIdentity]);
+  const currentQaState = qaState?.identity === qaIdentity ? qaState : null;
+  const qaSetup = qaConfigurationSummary(currentQaState?.workspace, currentQaState?.summary);
+  const qaCommencementReady = qaSetup.g0Approved && currentQaState?.summary?.gates?.find((gate) => gate.id === "G0")?.ready === true;
+  useEffect(() => {
+    if (qaVisibility !== "visible" || !projectId || !session?.access_token) {
+      setQaState(null);
+      return;
+    }
+    let disposed = false;
+    let generation = 0;
+    const refreshQa = async (event) => {
+      if (event?.detail?.projectId && event.detail.projectId !== projectId) return;
+      const request = ++generation;
+      try {
+        const response = await auth("GET", `/api/project-qa?projectId=${encodeURIComponent(projectId)}`);
+        const data = await response.json();
+        if (!disposed && request === generation) updateQaState({ projectId, workspace: response.ok ? data.workspace : null, summary: response.ok ? data.summary : null });
+      } catch {
+        if (!disposed && request === generation) updateQaState({ projectId, workspace: null });
+      }
+    };
+    refreshQa();
+    window.addEventListener(PROJECT_SOURCES_CHANGED, refreshQa);
+    return () => { disposed = true; window.removeEventListener(PROJECT_SOURCES_CHANGED, refreshQa); };
+  }, [projectId, qaVisibility, session?.access_token, auth, updateQaState]);
   const stageTopRef = useRef(null);
   const activitiesBusy = deletingActivities || savingActivities || stageSaving || quickAddBusy || loadingProject;
   useEffect(() => {
@@ -745,12 +816,22 @@ function ProjectDetail({
       .catch(() => setDeliverableTemplates([]));
   }, [auth]);
 
+  useEffect(() => {
+    let retained = null;
+    try {
+      const value = JSON.parse(window.localStorage.getItem(quickAddRequestKey) || "null");
+      if (value?.projectId === projectId && value?.userId === userId && value?.requestId && value?.templateId) retained = value;
+    } catch {}
+    setQuickAddRequest(retained);
+    if (retained) { setQuickAddTemplateId(retained.templateId); setQuickAddTitle(retained.title || ""); }
+  }, [quickAddRequestKey, projectId, userId]);
+
   const quickAddFromTemplate = async () => {
     if (deletingActivitiesRef.current || quickAddBusy || loadingProject) return;
-    if (!quickAddTemplateId) { fail("Choose a deliverable template first."); return; }
+    if (!quickAddTemplateId && !quickAddRequest) { fail("Choose a deliverable template first."); return; }
     setQuickAddBusy(true);
     try {
-      if (quickAddTemplateId === MANUAL_ACTIVITY_DELIVERABLE) {
+      if (!quickAddRequest && quickAddTemplateId === MANUAL_ACTIVITY_DELIVERABLE) {
         const title = quickAddTitle.trim() || "Other — manual work activities";
         const res = await auth("POST", `/api/projects/${projectId}/deliverables`, {
           title,
@@ -768,13 +849,29 @@ function ProjectDetail({
         goToStage("activities");
         return;
       }
+      const retained = quickAddRequest?.projectId === projectId && quickAddRequest?.userId === userId ? quickAddRequest : null;
+      const request = retained || { projectId, userId, requestId: window.crypto.randomUUID(), templateId: quickAddTemplateId, title: quickAddTitle.trim() || undefined };
+      // Store before the request, so a lost response cannot make the next click
+      // create a second QA source identity. Retries use this exact request.
+      window.localStorage.setItem(quickAddRequestKey, JSON.stringify(request));
+      setQuickAddRequest(request);
       const res = await auth("POST", `/api/projects/${projectId}/deliverables`, {
-        templateId: quickAddTemplateId,
-        title: quickAddTitle.trim() || undefined,
+        templateId: request.templateId,
+        title: request.title,
+        requestId: request.requestId,
+        ...(request.resumeDeliverableId ? { resumeDeliverableId: request.resumeDeliverableId } : {}),
       });
       const d = await res.json();
+      if (!res.ok && d.deliverable) {
+        const pending = { ...request, resumeDeliverableId: d.deliverable.id };
+        setQuickAddRequest(pending);
+        window.localStorage.setItem(quickAddRequestKey, JSON.stringify(pending));
+        await load();
+      }
       if (!res.ok) throw new Error(d.error);
       notify(`${d.activities?.length || 0} activities generated from "${d.templateUsed}" — allocate staff, budget and dates below.`);
+      window.localStorage.removeItem(quickAddRequestKey);
+      setQuickAddRequest(null);
       setQuickAddTemplateId("");
       setQuickAddTitle("");
       await load();
@@ -830,11 +927,11 @@ function ProjectDetail({
       );
       const actData = await aRes.json();
       if (aRes.ok) {
-        setKnownMaxUpdatedAt((actData.activities || []).reduce((max, a) => (a.updated_at && a.updated_at > max ? a.updated_at : max), ""));
         setActivities(
           (actData.activities || []).map((x) => {
             const activity = {
               id: x.id,
+              loadedUpdatedAt: x.updated_at || null,
               staffUserId: x.staff_user_id || "",
               taskCategory: x.task_category || "",
               title: x.title,
@@ -1118,7 +1215,7 @@ function ProjectDetail({
       return false;
     }
   };
-  const saveActivities = async (forceSave = false) => {
+  const saveActivities = async () => {
     if (deletingActivitiesRef.current || savingActivities || loadingProject) return false;
     if (deletionResult?.unverified) {
       fail("Retry deletion to verify the remaining active activities before saving this draft.");
@@ -1145,17 +1242,17 @@ function ProjectDetail({
         });
       const res = await auth("PUT", `/api/projects/${projectId}/activities`, {
         activities: activityPayload,
-        knownMaxUpdatedAt,
-        forceSave,
       });
       const d = await res.json();
-      if (res.status === 409 && d.conflict) {
+      if (res.status === 409 && d.conflicts) {
         setConflictPending(true);
-        fail(d.error);
-        return;
+        fail(`${d.error} Your unsaved input is retained. Reload and reconcile the changed rows before saving; there is no force-save bypass.`);
+        return false;
       }
       if (!res.ok) throw new Error(d.error);
-      notify(`${d.count || 0} activities saved. ${d.notified || 0} staff response request${d.notified === 1 ? "" : "s"} sent.`);
+      const savedMessage = `${d.count || 0} activities saved. ${d.notified || 0} staff response request${d.notified === 1 ? "" : "s"} delivered.`;
+      notify(savedMessage);
+      if (d.event_warning) fail(`Activities are saved. Notification delivery needs attention: ${d.event_warning} Use Retry assignment notifications; do not repeat approval.`);
       if (activitiesDraftKey) window.localStorage.removeItem(activitiesDraftKey);
       setActivitiesDraftAvailable(null);
       setActivitiesDraftRestored(false);
@@ -1190,13 +1287,14 @@ function ProjectDetail({
       });
     })(),
     schedule: schedule.some((item) => item.title?.trim() && (item.startDate || item.endDate)),
+    qa: qaVisibility === "visible" && qaSetup.configured,
     review: project?.activities_approval_status === "approved",
   };
 
   const stageIndex = PROJECT_SETUP_STAGES.findIndex((stage) => stage.key === activeStage);
   const currentStage = PROJECT_SETUP_STAGES[stageIndex] || PROJECT_SETUP_STAGES[0];
   const nextStage = PROJECT_SETUP_STAGES[stageIndex + 1] || null;
-  const setupReadyForReview = ["details", "team", "deliverables", "activities", "schedule"].every((key) => stageChecks[key]);
+  const setupReadyForReview = ["details", "team", "deliverables", "activities", "schedule"].every((key) => stageChecks[key]) && (qaVisibility === "hidden" || (stageChecks.qa && qaCommencementReady));
 
   const saveStage = async (advance = false) => {
     if (deletingActivitiesRef.current || stageSaving || savingActivities || loadingProject) return;
@@ -1208,6 +1306,7 @@ function ProjectDetail({
         deliverables: "Add at least one deliverable before continuing.",
         activities: "Add at least one activity with a title, one or more staff members, budgeted hours for each person, and a start or due date before continuing.",
         schedule: "Add at least one dated schedule item before continuing.",
+        qa: qaVisibility === "hidden" ? null : "Save named QA governance in step 6 before continuing. QA access must finish loading successfully.",
       };
       if (advance && validationMessages[activeStage] && !stageChecks[activeStage]) {
         fail(validationMessages[activeStage]);
@@ -1216,7 +1315,7 @@ function ProjectDetail({
       let saved = true;
       if (activeStage === "details") saved = await saveDetails();
       if (activeStage === "team") saved = await saveAllocations();
-      if (activeStage === "activities") saved = await saveActivities(conflictPending);
+      if (activeStage === "activities") saved = await saveActivities();
       if (activeStage === "schedule") saved = await saveSchedule();
       if (advance && saved && nextStage) goToStage(nextStage.key);
       if (!advance && saved && ["deliverables", "review"].includes(activeStage)) notify("Project setup progress saved.");
@@ -1239,9 +1338,13 @@ function ProjectDetail({
       if (action === "request_review") notify("Setup submitted for Senior Ecologist review.");
       else if (["approve", "administrator_override"].includes(action)) {
         const method = action === "administrator_override" ? "Administrator override recorded" : "Senior Ecologist approval recorded";
-        const base = `${method} — project activated, ${d.notified || 0} staff notification${d.notified === 1 ? "" : "s"} sent and the tracker enabled.`;
-        if (d.tracker_warning) fail(`${base} Tracker warning: ${d.tracker_warning}`);
-        else notify(base);
+        const base = `${method} — project activated. ${d.notified || 0} staff notification${d.notified === 1 ? "" : "s"} delivered.`;
+        notify(base);
+        const warnings = [d.event_warning ? `Assignment delivery warning: ${d.event_warning}. Retry notifications without reapproval.` : "", d.tracker_warning ? `Tracker warning: ${d.tracker_warning}` : ""].filter(Boolean);
+        if (warnings.length) fail(`${base} ${warnings.join(" ")}`);
+      } else if (action === "retry_notifications") {
+        notify(`${d.notified || 0} assignment notification${d.notified === 1 ? "" : "s"} delivered; approval and saved work were not repeated.`);
+        if (d.event_warning) fail(`Notification delivery needs attention: ${d.event_warning}`);
       } else notify("Project returned to draft setup.");
     } catch (e) {
       fail(e);
@@ -1297,6 +1400,11 @@ function ProjectDetail({
           value={project.name}
           onChange={(e) => setProject({ ...project, name: e.target.value })}
         />
+        {onOpenInternalQa ? (
+          <button type="button" className="aps-secondary" onClick={() => goToStage("qa")} title="Configure this project’s QA pathway in step 6">
+            <ClipboardCheck size={14} /> QA process setup →
+          </button>
+        ) : null}
         {onOpenCloseOut && project.activities_approval_status === "approved" ? (
           <button className="aps-secondary" onClick={() => onOpenCloseOut(projectId, project.name)} title="Open Project Close-out for this project">
             <ClipboardCheck size={14} /> Project Close-out →
@@ -1322,7 +1430,7 @@ function ProjectDetail({
               onClick={() => goToStage(stage.key)}
             >
               <span>{stageChecks[stage.key] ? <CheckCircle2 size={15} /> : index + 1}</span>
-              <div><strong>{stage.label}</strong><small>{stageChecks[stage.key] ? "Complete" : "In progress"}</small></div>
+              <div><strong>{stage.label}</strong><small>{stage.key === "qa" ? stageChecks.qa ? "Configuration saved" : qaVisibility === "hidden" ? "Access restricted" : "Setup required" : stageChecks[stage.key] ? "Complete" : "In progress"}</small></div>
             </button>
           ))}
         </nav>
@@ -1565,7 +1673,7 @@ function ProjectDetail({
           <div className="aps-quick-add" style={{ background: "#0f2a1a", borderRadius: 12, padding: "14px 16px", marginBottom: 16 }}>
             <div style={{ color: "#fffdf8", fontWeight: 700, fontSize: 13.5, marginBottom: 4 }}>Quick Add from Deliverable</div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <select value={quickAddTemplateId} onChange={(e) => setQuickAddTemplateId(e.target.value)} style={{ minWidth: 220 }}>
+              <select value={quickAddTemplateId} disabled={Boolean(quickAddRequest)} onChange={(e) => setQuickAddTemplateId(e.target.value)} style={{ minWidth: 220 }}>
                 <option value="">Select a deliverable…</option>
                 {deliverableTemplates.map((t) => <option key={t.id} value={t.id}>{t.name} ({wbsForDeliverable(t.code, t.standard_activities || []).length} activities)</option>)}
                 <option value={MANUAL_ACTIVITY_DELIVERABLE}>Other — enter work activities manually</option>
@@ -1574,13 +1682,15 @@ function ProjectDetail({
                 type="text"
                 placeholder="Deliverable title (optional)"
                 value={quickAddTitle}
+                disabled={Boolean(quickAddRequest)}
                 onChange={(e) => setQuickAddTitle(e.target.value)}
                 style={{ minWidth: 200 }}
               />
               <button type="button" className="aps-secondary" onClick={quickAddFromTemplate} disabled={quickAddBusy || !quickAddTemplateId}>
-                <ClipboardList size={13} /> {quickAddBusy ? "Saving…" : quickAddTemplateId === MANUAL_ACTIVITY_DELIVERABLE ? "Continue to work activities" : "Generate activities"}
+                <ClipboardList size={13} /> {quickAddBusy ? "Saving…" : quickAddRequest ? "Retry saved output generation" : quickAddTemplateId === MANUAL_ACTIVITY_DELIVERABLE ? "Continue to work activities" : "Generate activities"}
               </button>
             </div>
+            {quickAddRequest ? <p className="aps-note" role="status">Quick Add request retained: {quickAddRequest.resumeDeliverableId || quickAddRequest.requestId}. Retry resumes this output, not a new creation. If its checklist was edited, review the saved activities before continuing.</p> : null}
             {quickAddTemplateId === MANUAL_ACTIVITY_DELIVERABLE ? <p className="aps-manual-deliverable-choice">Use this option when no standard deliverable applies. It creates an <strong>Other</strong> deliverable without a generated checklist, then opens Work Activities with a blank row ready for your project-specific activity.</p> : null}
           </div>
         ) : null}
@@ -1606,6 +1716,7 @@ function ProjectDetail({
 
       {activeStage === "activities" ? <section className="aps-card aps-stage-panel" id="aps-section-activities">
         <fieldset className="aps-activity-editor-controls" disabled={activitiesBusy}>
+        {conflictPending ? <p className="aps-note" role="alert">Another editor changed saved activities. Your input is retained here and in the device draft. Reload and reconcile the current rows before saving; stale changes cannot be forced over another editor’s work.</p> : null}
         {activitiesDraftAvailable && !activitiesDraftRestored ? (
           <div style={{ background: "#fbf6e6", border: "1px solid #ece0bc", borderLeft: "3px solid #c9962a", borderRadius: 8, padding: "10px 14px", marginBottom: 14, fontSize: 12.5 }}>
             <strong>Unsaved activities found from a previous session.</strong> Restoring will replace what's currently shown below with your unsaved draft — review carefully if someone else may have edited this project since.
@@ -1889,6 +2000,19 @@ function ProjectDetail({
       <ProjectGantt schedule={schedule} />
       </> : null}
 
+      {activeStage === "qa" ? <section className="aps-stage-panel" id="aps-section-qa" aria-label="Project QA process setup">
+        <div hidden={qaVisibility !== "visible"} inert={qaVisibility !== "visible" ? "" : undefined}>
+        {qaIdentity.authorised && projectId && project.id ? <ProjectQADashboard
+          key={qaMountKey}
+          projectId={projectId}
+          embedded
+          setupMode
+          onWorkspaceChange={updateQaState}
+        /> : null}
+        </div>
+        {qaVisibility !== "visible" || !qaIdentity.authorised || !project.id ? <p className="aps-note" role="status">{!projectId || !project.id ? "Save the project before configuring its QA pathway." : qaVisibility === "loading" ? "Checking QA access…" : qaVisibility === "error" ? "Could not check QA access. Refresh before continuing." : "QA setup is restricted by Portal Management. Ask an authorised QA administrator to configure this project. Existing server approval gates still apply."}</p> : null}
+      </section> : null}
+
       {activeStage === "review" ? (() => {
         const namedActivities = activities.filter((a) => (a.title || "").trim());
         const checks = [
@@ -1897,6 +2021,8 @@ function ProjectDetail({
           { label: "Activity Hours Budgeted", pass: namedActivities.length > 0 && namedActivities.every((activity) => activityAssignees(activity).every((assignee) => Number(assignee.allocatedHours) > 0)) },
           { label: "Team Assigned", pass: allocations.some((a) => a.staffUserId) },
           { label: "Dates Assigned", pass: namedActivities.length > 0 && namedActivities.every((a) => a.dueDate || a.startDate) },
+          { label: "QA configuration saved (technical approvals remain separate)", pass: qaVisibility === "visible" && qaSetup.configured },
+          { label: qaVisibility === "visible" ? "QA G0 commencement approved and current server readiness confirmed" : "Current QA G0 readiness not verified — authorised QA access required", pass: qaVisibility === "visible" && qaCommencementReady },
         ];
         const readiness = Math.round((checks.filter((c) => c.pass).length / checks.length) * 100);
         const totalBudget = allocations.reduce((sum, a) => sum + (Number(a.allocatedHours) || 0) * (Number(a.hourlyRate) || 0), 0);
@@ -1937,7 +2063,11 @@ function ProjectDetail({
           <ArrowLeft size={14} /> Previous stage
         </button>
         <div className="aps-stage-actions__right">
-          {activeStage !== "review" ? (
+          {activeStage === "qa" ? (
+            <button type="button" className="aps-primary" disabled={activitiesBusy || qaVisibility === "loading" || qaVisibility === "error"} onClick={() => saveStage(true)}>
+              <CheckCircle2 size={14} /> Continue to Review &amp; activate
+            </button>
+          ) : activeStage !== "review" ? (
             <>
               <button type="button" className="aps-secondary" disabled={activitiesBusy || (activeStage === "details" && Boolean(monthlyBudgetBaseline && !monthlyBudgetBaseline.uniform))} onClick={() => saveStage(false)}>
                 <Save size={14} /> {stageSaving ? "Saving…" : "Save progress"}
@@ -1948,6 +2078,7 @@ function ProjectDetail({
             </>
           ) : project.activities_approval_status === "approved" ? (
             <>
+              <button type="button" className="aps-secondary" disabled={gateBusy} onClick={() => runApprovalGate("retry_notifications")}>Retry assignment notifications</button>
               {onOpenTracker ? <button type="button" className="aps-primary" onClick={onOpenTracker}><ClipboardList size={14} /> Open live tracker</button> : null}
               {onOpenCloseOut ? <button type="button" className="aps-secondary" onClick={() => onOpenCloseOut(projectId, project.name)}><ClipboardCheck size={14} /> Project close-out</button> : null}
             </>

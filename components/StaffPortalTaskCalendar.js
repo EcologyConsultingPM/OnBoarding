@@ -68,7 +68,7 @@ export default function StaffPortalTaskCalendar() {
         const year = today.getFullYear();
         const month = today.getMonth();
         const start = `${year}-${String(month + 1).padStart(2, "0")}-01`;
-        const end = new Date(year, month + 1, 0).toISOString().slice(0, 10);
+        const end = `${year}-${String(month + 1).padStart(2, "0")}-${String(new Date(year, month + 1, 0).getDate()).padStart(2, "0")}`;
         const response = await fetch(`/api/staff/capacity?start=${start}&end=${end}`, { headers });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Could not load your work calendar.");
@@ -78,11 +78,11 @@ export default function StaffPortalTaskCalendar() {
         );
         const mapped = ownEvents.map((event) => ({
           id: event.id,
-          type: event.type === "task_brief" ? "remote" : "activity",
+          type: event.type === "qa_deadline" ? "qa" : event.type === "task_brief" ? "remote" : "activity",
           dueDate: event.endDate || event.startDate,
           project: event.projectName || "",
           title: event.title,
-          href: event.type === "task_brief" ? "/staff/notifications?workspace=staffhome" : "/staff/projects?workspace=staffhome",
+          href: event.type === "qa_deadline" ? event.href : event.type === "task_brief" ? "/staff/notifications?workspace=staffhome" : "/staff/projects?workspace=staffhome",
         }));
 
         setEntries(mapped);
@@ -102,9 +102,16 @@ export default function StaffPortalTaskCalendar() {
     const refreshOnVisible = () => {
       if (document.visibilityState === "visible") load();
     };
+    const refreshOnSource = () => load();
+    const refreshOnStorage = (event) => { if (event.key === "ec:project-sources-changed") load(); };
+    window.addEventListener("ec:project-sources-changed", refreshOnSource);
+    window.addEventListener("storage", refreshOnStorage);
     document.addEventListener("visibilitychange", refreshOnVisible);
-    return () =>
+    return () => {
       document.removeEventListener("visibilitychange", refreshOnVisible);
+      window.removeEventListener("ec:project-sources-changed", refreshOnSource);
+      window.removeEventListener("storage", refreshOnStorage);
+    };
   }, [load]);
 
   const byDate = useMemo(() => {

@@ -13,16 +13,16 @@ const LABELS = {
 
 // Only the existing portfolio view enables this read. The server independently
 // checks the portfolio permission; changing accounts or views clears stale data.
-export function usePortfolioWork(session, enabled) {
+export function usePortfolioWork(session, enabled, refreshKey = 0) {
   const token = session?.access_token || "";
   const scope = `${enabled === true}:${token}`;
   const [reloadKey, setReloadKey] = useState(0);
-  const [state, setState] = useState({ scope: "", loading: true, error: "", projects: [] });
-  const view = state.scope === scope ? state : { scope, loading: Boolean(enabled && token), error: "", projects: [] };
+  const [state, setState] = useState({ scope: "", loading: true, error: "", projects: [], lastLoaded: "" });
+  const view = state.scope === scope ? state : { scope, loading: Boolean(enabled && token), error: "", projects: [], lastLoaded: "" };
 
   useEffect(() => {
     const controller = new AbortController();
-    setState({ scope, loading: Boolean(enabled && token), error: "", projects: [] });
+    setState({ scope, loading: Boolean(enabled && token), error: "", projects: [], lastLoaded: "" });
     if (enabled && token) {
       (async () => {
         try {
@@ -32,14 +32,14 @@ export function usePortfolioWork(session, enabled) {
           const body = await response.json();
           if (!response.ok) throw new Error(body.error || "Could not load project activities.");
           if (!Array.isArray(body.projects)) throw new Error("Project activities could not be verified.");
-          if (!controller.signal.aborted) setState({ scope, loading: false, error: "", projects: body.projects });
+          if (!controller.signal.aborted) setState({ scope, loading: false, error: "", projects: body.projects, lastLoaded: new Date().toISOString() });
         } catch (error) {
-          if (!controller.signal.aborted) setState({ scope, loading: false, error: error.message || "Could not load project activities.", projects: [] });
+          if (!controller.signal.aborted) setState({ scope, loading: false, error: error.message || "Could not load project activities.", projects: [], lastLoaded: "" });
         }
       })();
     }
     return () => controller.abort();
-  }, [scope, token, enabled, reloadKey]);
+  }, [scope, token, enabled, reloadKey, refreshKey]);
 
   return { ...view, reload: () => setReloadKey((value) => value + 1) };
 }

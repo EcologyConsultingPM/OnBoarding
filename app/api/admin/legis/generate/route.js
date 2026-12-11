@@ -1,5 +1,6 @@
 import { requireSession, serverError } from "../../../../../lib/serverAuth";
 import { runLegisBrief } from "../../../jobs/legis-brief/route";
+import { requirePortalResource } from "../../../../../lib/portalVisibility";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +19,8 @@ export async function POST(request) {
         { status: 403 },
       );
     }
+    const denied = await requirePortalResource(access, "admin.regulatory_watch");
+    if (denied) return denied;
     return Response.json(await runLegisBrief());
   } catch (error) {
     return serverError(error);

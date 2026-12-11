@@ -1,9 +1,15 @@
 import { requireSession, serverError } from "../../../lib/serverAuth";
 import { requirePortalResource } from "../../../lib/portalVisibility";
-import { compactAuditRecord, recordAudit } from "../../../lib/auditLog";
+import { auditFeedback, compactAuditRecord, recordAudit } from "../../../lib/auditLog";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// Keep the saved WHS audit separate from its administrator audit-write outcome.
+function savedAuditFeedback(outcome, projectionWarning = null) {
+  const { audit: auditTrail, ...feedback } = auditFeedback(outcome);
+  return { ...feedback, auditTrail, warning: [projectionWarning, feedback.warning].filter(Boolean).join(" ") || null };
+}
 
 function formatDueDate(value) {
   if (!value) return "No due date was recorded.";
@@ -64,6 +70,36 @@ async function notifySubmitter(admin, { form, audit, findings, correctiveAction,
   return { sent: true };
 }
 
+// Repair only the source projection of the current saved audit. No new audit,
+// decision, closure or notification is created by this action.
+async function reconcileProjection(access, audit) {
+  if (!["pass", "pass_with_actions", "fail"].includes(audit.outcome)) return Response.json({ error: "This legacy audit has no supported recorded outcome. It cannot be reinterpreted by reconciliation." }, { status: 409 });
+  const { data: latest, error: latestError } = await access.admin.from("whs_audits").select("id")
+    .eq("form_id", audit.form_id).order("audited_at", { ascending: false }).limit(1).maybeSingle();
+  if (latestError) return Response.json({ error: "The current audit could not be verified. Retry reconciliation." }, { status: 503 });
+  if (!latest || latest.id !== audit.id) return Response.json({ error: "Only the current saved audit can be reconciled." }, { status: 409 });
+  const { data: form, error: lookupError } = await access.admin.from("whs_forms")
+    .select("id, title, created_by, status, review_note, reviewed_by, reviewed_at, updated_at").eq("id", audit.form_id).maybeSingle();
+  if (lookupError) return Response.json({ error: "The source form could not be loaded. Retry reconciliation." }, { status: 503 });
+  if (!form) return Response.json({ error: "The submission linked to this audit was not found." }, { status: 404 });
+  if (form.status === "archived") return Response.json({ error: "An archived source form cannot be changed by reconciliation." }, { status: 409 });
+  const closed = audit.corrective_status === "closed";
+  const status = !closed && ["fail", "pass_with_actions"].includes(audit.outcome) ? "actioned" : "reviewed";
+  const baseNote = reviewNote({ outcome: audit.outcome, findings: audit.findings, correctiveAction: audit.corrective_action, correctiveDue: audit.corrective_due });
+  // The legacy audit schema does not guarantee a persisted closure timestamp.
+  // Keep a recorded closure note, or state closure without inventing its date.
+  const note = closed ? form.review_note?.startsWith(baseNote) && form.review_note.includes("Corrective action closed") ? form.review_note : `${baseNote} Corrective action closed.` : baseNote;
+  if (form.status === status && form.review_note === note) return Response.json({ audit, form, reconciled: true, replayed: true, notification: { sent: false, reason: "reconciliation_only" } });
+  let query = access.admin.from("whs_forms").update({ status, review_note: note, reviewed_by: audit.auditor_id || form.reviewed_by, reviewed_at: audit.audited_at || form.reviewed_at, seen_by_staff: false })
+    .eq("id", form.id).eq("status", form.status);
+  for (const key of ["updated_at", "review_note", "reviewed_at"]) query = form[key] == null ? query.is(key, null) : query.eq(key, form[key]);
+  const { data: updatedForm, error } = await query.select("id, title, created_by, status, review_note, reviewed_at").maybeSingle();
+  if (error) return Response.json({ audit, form, reconciled: false, warning: "The saved audit is unchanged, but the form status still could not be synchronised. Retry reconciliation." });
+  if (!updatedForm) return Response.json({ error: "The source form changed during reconciliation. Refresh before retrying." }, { status: 409 });
+  const auditOutcome = await recordAudit(access.admin, { actorId: access.user.id, action: "source_projection_reconciled", entityType: "whs_audit", entityId: audit.id, resourceKey: "admin.whs_monitoring.audit", reason: "Source history reconciled from the current saved audit without another decision." });
+  return Response.json({ audit, form: updatedForm, reconciled: true, notification: { sent: false, reason: "reconciliation_only" }, ...savedAuditFeedback(auditOutcome) });
+}
+
 export async function POST(request) {
   try {
     const { access, error: accessError } = await requireWhsAdmin(request);
@@ -99,7 +135,7 @@ export async function POST(request) {
     if (formLookupError) return Response.json({ error: formLookupError.message }, { status: 400 });
     if (!form) return Response.json({ error: "Submitted WHS form not found." }, { status: 404 });
     if (auditLookupError) return Response.json({ error: auditLookupError.message }, { status: 400 });
-    if (existingAudit) return Response.json({ error: "This submission has already been audited. Close the recorded corrective action or contact an administrator to correct the audit." }, { status: 409 });
+    if (existingAudit) return Response.json({ error: "This submission has already been audited. Reconcile its saved audit if the source history is out of sync; do not record another decision.", audit_id: existingAudit.id, reconciliationAction: "reconcile" }, { status: 409 });
 
     const { data: audit, error: auditError } = await access.admin.from("whs_audits").insert({
       form_id: form.id,
@@ -129,7 +165,7 @@ export async function POST(request) {
       ? await notifySubmitter(access.admin, { form: updatedForm || form, audit, findings, correctiveAction, correctiveDue })
       : { sent: false, reason: "pass" };
 
-    await recordAudit(access.admin, {
+    const auditOutcome = await recordAudit(access.admin, {
       actorId: access.user.id,
       action: "audited",
       entityType: "whs_audit",
@@ -143,7 +179,8 @@ export async function POST(request) {
       audit,
       form: updatedForm || form,
       notification,
-      warning: formError ? "The audit was recorded but the form status could not be synchronised. Contact an administrator before re-auditing." : null,
+      ...savedAuditFeedback(auditOutcome, formError ? "The audit was recorded but the form status could not be synchronised. Reconcile the saved audit; do not re-audit the form." : null),
+      reconciliationRequired: Boolean(formError),
     }, { status: 201 });
   } catch (error) {
     return serverError(error);
@@ -156,23 +193,30 @@ export async function PATCH(request) {
     if (accessError) return accessError;
     const b = await request.json();
     if (!b.audit_id) return Response.json({ error: "audit_id required." }, { status: 400 });
-    if (b.corrective_status !== "closed") return Response.json({ error: "Only a recorded corrective action can be closed here." }, { status: 400 });
+    if (b.action !== "reconcile" && b.corrective_status !== "closed") return Response.json({ error: "Only a recorded corrective action can be closed here, or its saved source projection reconciled." }, { status: 400 });
 
     const { data: currentAudit, error: auditLookupError } = await access.admin.from("whs_audits")
       .select("*").eq("id", b.audit_id).maybeSingle();
     if (auditLookupError) return Response.json({ error: auditLookupError.message }, { status: 400 });
     if (!currentAudit) return Response.json({ error: "WHS audit not found." }, { status: 404 });
+    if (b.action === "reconcile" || currentAudit.corrective_status === "closed") return reconcileProjection(access, currentAudit);
     if (currentAudit.corrective_status !== "open") return Response.json({ error: "This corrective action is already closed or was not required." }, { status: 409 });
+    const { data: latestAudit, error: latestError } = await access.admin.from("whs_audits").select("id")
+      .eq("form_id", currentAudit.form_id).order("audited_at", { ascending: false }).limit(1).maybeSingle();
+    if (latestError) return Response.json({ error: "The current audit could not be verified. Refresh before closing." }, { status: 503 });
+    if (!latestAudit || latestAudit.id !== currentAudit.id) return Response.json({ error: "Only the current saved audit's corrective action can be closed." }, { status: 409 });
 
     const { data: form, error: formLookupError } = await access.admin.from("whs_forms")
-      .select("id, title, created_by, review_note").eq("id", currentAudit.form_id).maybeSingle();
+      .select("id, title, created_by, status, review_note").eq("id", currentAudit.form_id).maybeSingle();
     if (formLookupError) return Response.json({ error: formLookupError.message }, { status: 400 });
     if (!form) return Response.json({ error: "The submission linked to this audit was not found." }, { status: 404 });
+    if (form.status === "archived") return Response.json({ error: "The linked source form is archived and retained." }, { status: 409 });
 
     const closedAt = new Date().toISOString();
     const { data: audit, error } = await access.admin.from("whs_audits")
-      .update({ corrective_status: "closed" }).eq("id", currentAudit.id).select("*").single();
+      .update({ corrective_status: "closed" }).eq("id", currentAudit.id).eq("corrective_status", "open").select("*").maybeSingle();
     if (error) return Response.json({ error: error.message }, { status: 400 });
+    if (!audit) return Response.json({ error: "This corrective action changed during closure. Refresh before retrying." }, { status: 409 });
 
     const note = reviewNote({
       outcome: currentAudit.outcome,
@@ -199,7 +243,7 @@ export async function PATCH(request) {
       closed: true,
     });
 
-    await recordAudit(access.admin, {
+    const auditOutcome = await recordAudit(access.admin, {
       actorId: access.user.id,
       action: "corrective_action_closed",
       entityType: "whs_audit",
@@ -210,7 +254,7 @@ export async function PATCH(request) {
       reason: note,
     });
 
-    return Response.json({ audit, form: updatedForm || form, notification, warning: formError ? "The corrective action was closed but the form status could not be synchronised." : null });
+    return Response.json({ audit, form: updatedForm || form, notification, ...savedAuditFeedback(auditOutcome, formError ? "The corrective action was closed but the form status could not be synchronised. Retry closure or reconcile the saved audit; no second decision is required." : null), reconciliationRequired: Boolean(formError) });
   } catch (error) {
     return serverError(error);
   }

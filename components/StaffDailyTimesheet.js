@@ -18,6 +18,8 @@ import {
 import { useAuth } from "../lib/AuthProvider";
 import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories";
 import { staffAllocationMatchesCategory, staffBudgetEntryPeriodError, budgetSourceMatchesDate, hasBudgetPeriod, selectStaffBudgetForDate, staffMissingBudgetMessage } from "../lib/projectBudgetPeriods";
+import { trackerCustomColumns } from "../lib/projectTrackerCustomFields";
+import CustomField from "./StaffTrackerCustomField";
 
 const STATUS = {
   not_commenced: { label: "Not commenced", tone: "not-commenced" },
@@ -36,6 +38,11 @@ function formatDate(value) {
   if (!value) return "—";
   const date = new Date(`${value}T00:00:00`);
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+}
+function formatTimestamp(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 // Persists whatever's currently being typed into the add-entry form — not
 // the pending sheet rows themselves (those are already saved server-side the
@@ -115,6 +122,7 @@ export default function StaffDailyTimesheet({ embedded = false }) {
   const [saving, setSaving] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState("");
+  const [invalidFields, setInvalidFields] = useState({});
   const [message, setMessage] = useState("");
   const [processResult, setProcessResult] = useState(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -165,6 +173,7 @@ export default function StaffDailyTimesheet({ embedded = false }) {
     }
   }, [headers, session?.access_token]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { setInvalidFields({}); }, [form.projectId, form.sourceId, form.allocationId, form.workDate, form.category]);
 
   // Autosave the in-progress "new entry" form so a backgrounded tab getting
   // discarded and reloaded by the OS doesn't silently lose it. Deliberately
@@ -222,18 +231,24 @@ export default function StaffDailyTimesheet({ embedded = false }) {
   };
 
   const saveEntry = async () => {
+    const invalid = (message, fields) => {
+      setError(message);
+      setInvalidFields(fields);
+      document.getElementById(`daily-${Object.keys(fields)[0]}`)?.focus();
+    };
     if (!form.projectId || !form.sourceId || !form.allocationId) {
-      setError("Choose a project, budget source and allocation.");
+      invalid("Choose a project, budget source and allocation.", Object.fromEntries(["projectId", "sourceId", "allocationId"].filter((key) => !form[key]).map((key) => [key, true])));
       return;
     }
     if (!form.workDate) {
-      setError("Choose a work date.");
+      invalid("Choose a work date.", { workDate: true });
       return;
     }
     if (!form.id && form.category && !STANDARD_WORK_CATEGORIES.includes(form.category)) {
-      setError("Choose a standard activity category for this restored draft before adding it.");
+      invalid("Choose a standard activity category for this restored draft before adding it.", { category: true });
       return;
     }
+    setInvalidFields({});
     setSaving(true);
     setError("");
     try {
@@ -310,12 +325,12 @@ export default function StaffDailyTimesheet({ embedded = false }) {
       {!ready ? (
         <div className="st-notice"><AlertCircle size={17} /><span>Project Tracker entries will become available once an administrator has enabled your project, configured its template and locked it for staff use.</span></div>
       ) : null}
-      {restoredDraft ? <div className="st-success"><CheckCircle2 size={16} /> Restored your in-progress entry from this device.</div> : null}
-      {error ? <div className="st-error"><AlertCircle size={16} /> {error}</div> : null}
-      {message ? <div className="st-success"><CheckCircle2 size={16} /> {message}</div> : null}
+      {restoredDraft ? <div className="st-success" role="status"><CheckCircle2 size={16} /> Restored your in-progress entry from this device.</div> : null}
+      {error ? <div className="st-error" id="daily-entry-error" role="alert"><AlertCircle size={16} /> {error}</div> : null}
+      {message ? <div className="st-success" role="status"><CheckCircle2 size={16} /> {message}</div> : null}
 
       {processResult ? (
-        <div className={processResult.complete ? "st-success" : "st-notice"}>
+        <div className={processResult.complete ? "st-success" : "st-notice"} role={processResult.complete ? "status" : "alert"}>
           {processResult.complete ? <CheckCircle2 size={16} /> : <AlertCircle size={17} />}
           <span>
             {processResult.complete
@@ -342,11 +357,11 @@ export default function StaffDailyTimesheet({ embedded = false }) {
             {form.id ? <button type="button" className="st-secondary" onClick={resetForm}><X size={13} /> Cancel edit</button> : null}
           </div>
           <div className="st-form-grid">
-            <label>Work date<input type="date" value={form.workDate} onChange={(event) => setForm((current) => selectStaffBudgetForDate(selected, { ...current, workDate: event.target.value }))} /></label>
+            <label>Work date<input id="daily-workDate" aria-invalid={invalidFields.workDate || undefined} aria-describedby={invalidFields.workDate ? "daily-entry-error" : undefined} type="date" value={form.workDate} onChange={(event) => setForm((current) => selectStaffBudgetForDate(selected, { ...current, workDate: event.target.value }))} /></label>
             <label>Staff member<span className="st-readonly"><UserRound size={13} /> {staffName}</span></label>
             <label>
               Project
-              <select value={form.projectId} onChange={(event) => setProject(event.target.value)}>
+              <select id="daily-projectId" aria-invalid={invalidFields.projectId || undefined} aria-describedby={invalidFields.projectId ? "daily-entry-error" : undefined} value={form.projectId} onChange={(event) => setProject(event.target.value)}>
                 {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
               </select>
             </label>
@@ -370,21 +385,21 @@ export default function StaffDailyTimesheet({ embedded = false }) {
             </label>
             <label>
               Budget source
-              <select value={form.sourceId} onChange={(event) => setSource(event.target.value)}>
+              <select id="daily-sourceId" aria-invalid={invalidFields.sourceId || Boolean(selectionError) || undefined} aria-describedby={selectionError ? "daily-budget-selection-error" : invalidFields.sourceId ? "daily-entry-error" : undefined} value={form.sourceId} onChange={(event) => setSource(event.target.value)}>
                 <option value="">Choose the work-date budget</option>
                 {selected?.sources?.filter((source) => budgetSourceMatchesDate(source, form.workDate)).map((source) => <option key={source.id} value={source.id}>{source.source_name} · {source.source_code}</option>)}
               </select>
             </label>
             <label>
               Allocation
-              <select value={form.allocationId} onChange={(event) => setField("allocationId", event.target.value)}>
+              <select id="daily-allocationId" aria-invalid={invalidFields.allocationId || Boolean(selectionError) || undefined} aria-describedby={selectionError ? "daily-budget-selection-error" : invalidFields.allocationId ? "daily-entry-error" : undefined} value={form.allocationId} onChange={(event) => setField("allocationId", event.target.value)}>
                 <option value="">Choose matching allocation</option>
                 {selectedSource?.allocations?.filter((allocation) => (originalDraft && allocation.id === originalDraft.allocationId && form.category === originalDraft.category) || !hasBudgetPeriod(selectedSource) || staffAllocationMatchesCategory(allocation, form.category)).map((allocation) => <option key={allocation.id} value={allocation.id}>{allocation.allocation_name} · {allocation.allocation_code}</option>)}
               </select>
             </label>
             <label>
               Activity category
-              <select value={form.category} onChange={(event) => setForm((current) => {
+              <select id="daily-category" aria-invalid={invalidFields.category || undefined} aria-describedby={invalidFields.category ? "daily-entry-error" : undefined} value={form.category} onChange={(event) => setForm((current) => {
                 const category = event.target.value;
                 if (originalDraft && category === originalDraft.category && current.projectId === originalDraft.projectId && current.sourceId === originalDraft.sourceId) return { ...current, category, allocationId: originalDraft.allocationId };
                 return selectStaffBudgetForDate(selected, { ...current, category, allocationId: "" });
@@ -412,8 +427,9 @@ export default function StaffDailyTimesheet({ embedded = false }) {
               Notable issues
               <textarea rows={2} value={form.notableIssues} onChange={(event) => setField("notableIssues", event.target.value)} placeholder="Leave blank if there are no notable issues." />
             </label>
+            {trackerCustomColumns(selected?.template).map((column) => <CustomField key={column.key} idPrefix="daily-custom" column={column} value={form.customData?.[column.key] ?? ""} setValue={(value) => setForm((current) => ({ ...current, customData: { ...current.customData, [column.key]: value } }))} />)}
           </div>
-          {selectionError ? <div className="st-notice"><AlertCircle size={16} /> {selectionError}</div> : null}
+          {selectionError ? <div className="st-notice" id="daily-budget-selection-error" role="alert"><AlertCircle size={16} /> {selectionError}</div> : null}
           <div className="st-entry-actions">
             <span className={`st-status-preview ${STATUS[form.status]?.tone || ""}`}>
               {form.status === "completed" ? <CheckCircle2 size={15} /> : form.status === "active" ? <PlayCircle size={15} /> : form.status === "paused_other" ? <PauseCircle size={15} /> : <Clock3 size={15} />} {STATUS[form.status]?.label}
@@ -485,7 +501,7 @@ export default function StaffDailyTimesheet({ embedded = false }) {
                       <td>{row.category || "—"}</td>
                       <td>{row.hours ?? "—"}</td>
                       <td><span className={`st-status ${STATUS[row.status]?.tone || ""}`}>{STATUS[row.status]?.label || row.status}</span></td>
-                      <td>{formatDate(row.processedAt)}</td>
+                      <td>{formatTimestamp(row.processedAt)}</td>
                     </tr>
                   ))}
                 </tbody>

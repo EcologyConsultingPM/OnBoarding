@@ -1,0 +1,3247 @@
+provide a full break down QA list. for associated BDAR, FFA, REF, Preclearing, Clearing , Stage 1 BOSTA  memorandum of advice. and anything else that we might undertaken
+Ecology Consulting – Master Ecological Project QA Checklist
+I recommend setting this up as a master QA register with separate deliverable-specific checklists. That way, you are not forcing a BDAR, REF, pre-clearing survey and a short memorandum of advice through the same technical review process.
+
+The framework below covers:
+
+BDARs and BAM assessments.
+
+Flora and Fauna Assessments (FFA).
+
+Reviews of Environmental Factors (REF).
+
+Stage 1 BOSTA assessments and memorandums of advice.
+
+Ecological constraints and preliminary assessments.
+
+Pre-clearing surveys and clearing supervision.
+
+Post-clearing inspections and compliance reports.
+
+Ecological monitoring and management plans.
+
+Targeted flora and fauna surveys.
+
+Other advisory, specialist and project support work.
+
+It separates three levels of checking:
+
+Project QA: Was the job properly established, scoped, resourced and controlled?
+
+Technical QA: Is the ecological work, data, analysis and assessment technically sound?
+
+Deliverable QA: Does the final report or advice accurately communicate the findings, meet the scope and have the required approval?
+
+One important distinction: the BDAR checklist should be tied to the applicable current BAM and accredited assessor requirements. The NSW Government identifies BDARs as assessments prepared by accredited assessors, with specific requirements for biodiversity values, avoidance and minimisation, impacts and offset obligations. 
+
+Environment and Heritage
++2
+ The checklist below is an internal QA framework, not a replacement for those requirements.
+
+EC-QA – Master Deliverable Quality Assurance Register
+Ecology Consulting | Proposed supporting QA framework
+
+PART A – MASTER PROJECT QA CONTROLS
+These checks apply to all projects unless an authorised N/A decision is recorded.
+
+A1. Project establishment and scope
+
+Project number and project name established.
+
+
+Client details and primary contact confirmed.
+
+
+Approved quotation, proposal or authorised instruction retained.
+
+
+Project scope and agreed deliverables confirmed.
+
+
+Site address, lot/DP, property boundaries and study area identified.
+
+
+Current development, activity or clearing footprint obtained.
+
+
+Client plans, drawings and relevant supporting documents received.
+
+
+Project assumptions, exclusions and limitations identified.
+
+
+Relevant planning pathway and assessment purpose identified.
+
+
+Project Manager assigned.
+
+
+Overseeing Senior Ecologist assigned.
+
+
+Project Ecologist or lead author assigned.
+
+
+Field Lead assigned where fieldwork is required.
+
+
+GIS personnel assigned where spatial work is required.
+
+
+Specialist subcontractors identified where required.
+
+
+Accredited assessor identified where required.
+
+
+Scientific Licence Holder involvement identified where required.
+
+
+Animal ethics requirements identified where relevant.
+
+
+Technical reviewer assigned.
+
+
+Final approver assigned.
+
+
+Project schedule, milestones and dependencies established.
+
+
+Budget, estimated hours and specialist costs established.
+
+
+Project QA checklist created and assigned.
+
+
+Project records and SharePoint locations established.
+
+
+Internal DASH project record updated.
+
+
+Client communication and reporting arrangements confirmed.
+
+
+Project commencement authorised.
+
+A2. Legislative, regulatory and approval requirements
+
+Relevant NSW, ACT or other jurisdictional requirements identified.
+
+
+Relevant planning legislation and assessment pathway identified.
+
+
+Biodiversity Conservation Act and Regulation requirements considered where applicable.
+
+
+Environmental Planning and Assessment Act requirements considered where applicable.
+
+
+EPBC Act requirements considered where relevant.
+
+
+Fisheries, water management, biosecurity and other relevant legislation considered where applicable.
+
+
+Local Environmental Plan and Development Control Plan provisions reviewed where relevant.
+
+
+Relevant consent conditions, approval conditions and client requirements obtained.
+
+
+Scientific licence conditions identified and checked where applicable.
+
+
+Required licences, permits and access permissions identified.
+
+
+Animal ethics approval and conditions checked where applicable.
+
+
+Accredited assessor requirements and applicable codes of practice identified where relevant.
+
+
+Current technical guidelines, survey protocols and standards identified.
+
+
+Applicable BAM and BAM-C requirements identified.
+
+
+Applicable threatened species and ecological community information reviewed.
+
+
+SAII assessment requirements considered where relevant.
+
+
+Legislative or guidance changes during the project considered.
+
+
+Relevant requirements recorded in the project requirements register.
+
+A3. Personnel and competency
+
+Personnel have appropriate qualifications and experience.
+
+
+Species-specific survey experience confirmed where required.
+
+
+Relevant licences and authorisations verified.
+
+
+Scientific licence permissions and restrictions checked.
+
+
+Animal ethics authorisations and competency checked where applicable.
+
+
+Accredited assessor accreditation and suitability confirmed where required.
+
+
+Specialist and subcontractor competency verified.
+
+
+Supervision arrangements documented.
+
+
+Personnel have received the approved methodology and project requirements.
+
+
+Required personnel briefing and acknowledgement recorded.
+
+A4. Fieldwork planning and authorisation
+
+Fieldwork requirements and objectives established.
+
+
+Desktop research completed.
+
+
+Relevant technical methods and survey protocols identified.
+
+
+Survey timing and seasonal requirements considered.
+
+
+Survey effort and coverage established.
+
+
+Personnel and responsibilities allocated.
+
+
+Equipment and data collection templates prepared.
+
+
+Site access and permissions confirmed.
+
+
+Scientific licence requirements checked.
+
+
+Animal ethics requirements checked.
+
+
+Biosecurity arrangements considered.
+
+
+Separate WHS risk assessment and field safety requirements completed.
+
+
+Fieldwork plan technically reviewed.
+
+
+Required amendments completed.
+
+
+Final fieldwork plan approved.
+
+
+Approved plan distributed to personnel.
+
+
+Personnel acknowledgement recorded.
+
+
+Mobilisation readiness confirmed.
+
+
+Mobilisation authorised.
+
+A5. Data management and technical records
+
+Original field records retained.
+
+
+Survey dates, locations and personnel identifiable.
+
+
+Survey methods and effort recorded.
+
+
+Photographs retained and identifiable.
+
+
+GPS tracks and waypoints retained where relevant.
+
+
+Data is traceable to its source.
+
+
+Data files are stored in the designated project location.
+
+
+File naming and version control applied.
+
+
+Specialist records received.
+
+
+Missing information identified and followed up.
+
+
+Data completeness checked.
+
+
+Technical data validation completed where required.
+
+
+Corrections are traceable and original records retained.
+
+
+Applicable scientific licence and BAM-C records retained.
+
+
+Relevant animal ethics records retained.
+
+A6. Technical review and approval
+
+Appropriate technical reviewer assigned.
+
+
+Reviewer has suitable experience and competence.
+
+
+Independent review undertaken where practicable.
+
+
+Review comments recorded.
+
+
+Review comments assigned to responsible personnel.
+
+
+Amendments completed and resubmitted.
+
+
+Material changes re-reviewed.
+
+
+Technical acceptance recorded.
+
+
+Formal approval recorded where required.
+
+
+Accredited assessor review and certification recorded where applicable.
+
+
+Final version identified and controlled.
+
+
+Authorised person approved issue.
+
+
+Final deliverable issued and evidence retained.
+
+A7. Project close-out
+
+Deliverables completed and issued.
+
+
+Client submission or acceptance recorded where applicable.
+
+
+Specialist outputs received.
+
+
+Outstanding actions closed or assigned.
+
+
+Final project records retained.
+
+
+Final costs and budget reviewed.
+
+
+QA register completed.
+
+
+Lessons learned recorded where appropriate.
+
+
+Project close-out authorised.
+
+PART B – DELIVERABLE-SPECIFIC QA CHECKLISTS
+1. Biodiversity Development Assessment Report (BDAR)
+QA classification: High – formal statutory assessment.
+
+Primary technical authority: Accredited BAM Assessor.
+
+Internal review: Overseeing Senior Ecologist and appropriately experienced technical reviewer.
+
+1.1 Project scope and assessment pathway
+
+Confirm the correct project and development description.
+
+
+Confirm the relevant planning approval pathway.
+
+
+Confirm why a BDAR is required.
+
+
+Confirm the applicable BAM version and assessment requirements.
+
+
+Confirm the subject land and assessment area.
+
+
+Confirm the operational footprint.
+
+
+Confirm the construction footprint, including temporary and ancillary facilities.
+
+
+Confirm the final proposed development footprint.
+
+
+Confirm relevant design drawings and revisions.
+
+
+Confirm that the assessment scope matches the client's requirements.
+
+
+Confirm the accredited assessor responsible for the assessment.
+
+
+Confirm the assessor's relevant accreditation.
+
+
+Confirm applicable assessor code of practice requirements.
+
+
+Confirm the required supporting data and submission format.
+
+1.2 Desktop research and landscape context
+
+Review previous ecological reports and surveys.
+
+
+Review aerial imagery and historical imagery where relevant.
+
+
+Review relevant vegetation mapping and spatial datasets.
+
+
+Review BioNet and relevant threatened species records.
+
+
+Review the current TBDC.
+
+
+Review relevant threatened ecological community information.
+
+
+Review relevant threatened species habitat information.
+
+
+Review relevant landscape features.
+
+
+Confirm IBRA bioregion and subregion.
+
+
+Review hydrology, rivers, streams and wetlands.
+
+
+Review geology, soils and landform.
+
+
+Review connectivity and surrounding habitat.
+
+
+Review areas of outstanding biodiversity value where applicable.
+
+
+Review relevant bushfire, flood, infrastructure and other constraints.
+
+
+Record data sources, access dates and limitations.
+
+
+Confirm desktop research is consistent with the final assessment.
+
+1.3 Field survey and biodiversity data
+
+Confirm field surveys were undertaken in accordance with the applicable BAM.
+
+
+Confirm survey methods were appropriate for the assessment.
+
+
+Confirm survey timing and seasonal requirements.
+
+
+Confirm survey effort and coverage.
+
+
+Confirm survey personnel and qualifications.
+
+
+Confirm scientific licence requirements were met.
+
+
+Confirm animal ethics requirements were met where applicable.
+
+
+Confirm relevant species-specific survey protocols were followed.
+
+
+Check vegetation plot and transect locations.
+
+
+Check vegetation integrity data.
+
+
+Check species composition and structure information.
+
+
+Check vegetation condition and disturbance records.
+
+
+Check threatened species observations and habitat records.
+
+
+Check relevant fauna survey records.
+
+
+Check photographs and GPS records.
+
+
+Check survey limitations and deviations.
+
+
+Check specialist survey information.
+
+
+Check that field records support the assessment conclusions.
+
+1.4 Plant community types and vegetation zones
+
+Confirm Plant Community Type (PCT) identification.
+
+
+Confirm PCT classification is supported by field evidence.
+
+
+Check vegetation zone boundaries.
+
+
+Check vegetation condition and integrity classifications.
+
+
+Check the area attributed to each vegetation zone.
+
+
+Check relevant vegetation plot data.
+
+
+Check vegetation integrity calculations.
+
+
+Check mapping against field observations.
+
+
+Check consistency between vegetation descriptions, maps and BAM-C inputs.
+
+
+Record any classification uncertainty or limitations.
+
+1.5 Threatened species and ecological communities
+
+Confirm threatened species and ecological community assessments are complete.
+
+
+Confirm relevant species and communities have been considered against current information.
+
+
+Check habitat suitability assessments.
+
+
+Check survey results and evidence supporting presence or absence conclusions.
+
+
+Check species credit and ecosystem credit requirements.
+
+
+Check relevant species polygon and habitat mapping.
+
+
+Check the treatment of candidate species and species that cannot be reliably excluded.
+
+
+Check threatened ecological community identification and extent.
+
+
+Check relevant species-specific assessment requirements.
+
+
+Confirm conclusions are supported by the available evidence.
+
+1.6 Avoidance and minimisation
+
+Confirm biodiversity constraints were considered during proposal design.
+
+
+Review available alternative locations, layouts or designs.
+
+
+Check whether clearing has been reduced where reasonably practicable.
+
+
+Check temporary and ancillary construction areas.
+
+
+Check impacts to threatened species habitat and threatened ecological communities.
+
+
+Check direct and indirect impacts.
+
+
+Check proposed mitigation and management measures.
+
+
+Confirm avoidance and minimisation measures are documented and justified.
+
+
+Check consistency between the proposal footprint, impact mapping and report narrative.
+
+1.7 SAII assessment
+
+Confirm whether any relevant species or TEC is identified as at risk of SAII.
+
+
+Check current TBDC information.
+
+
+Check applicable SAII principles and criteria.
+
+
+Check population status and geographic distribution for relevant species.
+
+
+Check ecological condition, distribution and function for relevant TECs.
+
+
+Check direct and indirect impact estimates.
+
+
+Check habitat loss and fragmentation.
+
+
+Check connectivity and remaining habitat.
+
+
+Check relevant ecological processes and threatening factors.
+
+
+Check avoidance and mitigation measures.
+
+
+Check treatment of unknown or data-deficient information.
+
+
+Check conclusions against supporting evidence.
+
+
+Confirm required SAII information is included in the BDAR.
+
+
+Record technical reviewer comments and outcome.
+
+1.8 BAM Calculator and biodiversity credits
+
+Confirm the correct BAM-C project and assessment.
+
+
+Confirm relevant project and assessor details.
+
+
+Check vegetation zone inputs.
+
+
+Check plot and vegetation integrity inputs.
+
+
+Check species and habitat inputs.
+
+
+Check relevant species credit requirements.
+
+
+Check ecosystem credit calculations.
+
+
+Check spatial information against calculator inputs.
+
+
+Check all required data fields are populated.
+
+
+Check assumptions and corrections.
+
+
+Check biodiversity credit report outputs.
+
+
+Check consistency between BAM-C outputs and BDAR.
+
+
+Confirm required BAM-C data has been retained in accordance with applicable scientific licence and record requirements.
+
+
+Record reviewer, date and calculator version.
+
+1.9 BDAR report review
+
+Introduction and proposal description correct.
+
+
+Subject land and footprint correctly described.
+
+
+Assessment methodology adequately explained.
+
+
+Landscape context complete.
+
+
+Field survey methods and effort accurately described.
+
+
+PCT and vegetation zone information consistent.
+
+
+Threatened species and TEC assessments supported.
+
+
+Avoidance and minimisation measures documented.
+
+
+Direct, indirect and prescribed impacts addressed where applicable.
+
+
+SAII assessment addressed where triggered.
+
+
+BAM-C inputs and outputs consistent.
+
+
+Biodiversity credit obligations correctly reported.
+
+
+Figures, maps and tables consistent with report.
+
+
+References current and correctly cited.
+
+
+Appendices and supporting data included.
+
+
+Limitations and assumptions disclosed.
+
+
+BAM minimum information requirements checked.
+
+
+Accredited assessor review completed.
+
+
+Certification decision recorded where required.
+
+
+Final version approved for issue.
+
+Mandatory QA evidence: Approved fieldwork plan, field records, BAM-C data, vegetation integrity calculations, GIS review, SAII review where applicable, accredited assessor review and final BDAR approval.
+
+2. Flora and Fauna Assessment (FFA)
+QA classification: High – technical ecological assessment.
+
+2.1 Project and site information
+
+Site boundaries and study area confirmed.
+
+
+Development footprint confirmed.
+
+
+Proposed works and disturbance areas understood.
+
+
+Client plans and supporting documentation reviewed.
+
+
+Relevant planning pathway identified.
+
+
+Assessment objectives and scope confirmed.
+
+
+Survey requirements established.
+
+2.2 Desktop assessment
+
+Review aerial imagery.
+
+
+Review previous ecological reports.
+
+
+Review BioNet records.
+
+
+Review current TBDC.
+
+
+Review relevant threatened species records.
+
+
+Review relevant vegetation mapping.
+
+
+Review threatened ecological communities.
+
+
+Review relevant habitat mapping.
+
+
+Review hydrology and landscape features.
+
+
+Identify potential habitat constraints.
+
+
+Identify relevant legislation and guidelines.
+
+
+Record desktop research sources and limitations.
+
+2.3 Field assessment
+
+Field survey completed by appropriately experienced personnel.
+
+
+Survey timing and conditions recorded.
+
+
+Vegetation communities identified.
+
+
+Flora species recorded.
+
+
+Fauna habitat assessed.
+
+
+Habitat features recorded, including hollows, logs, rocks, waterways and other relevant features.
+
+
+Threatened species habitat assessed.
+
+
+Weed and disturbance information recorded where relevant.
+
+
+Photographs retained.
+
+
+GPS information retained where relevant.
+
+
+Survey limitations recorded.
+
+
+Field data checked against the approved plan.
+
+2.4 Impact assessment
+
+Proposed impacts accurately identified.
+
+
+Vegetation clearing areas calculated.
+
+
+Threatened species habitat impacts assessed.
+
+
+Potential indirect impacts considered.
+
+
+Habitat fragmentation and connectivity considered.
+
+
+Relevant aquatic and riparian impacts considered.
+
+
+Potential impacts to threatened ecological communities assessed.
+
+
+Avoidance and mitigation measures identified.
+
+
+Residual impacts explained.
+
+
+Relevant cumulative impacts considered where required.
+
+2.5 Test of Significance
+Where a Test of Significance is required:
+
+
+Correct threatened entity identified.
+
+
+Relevant species or community information checked.
+
+
+Habitat suitability and survey evidence reviewed.
+
+
+Relevant impact pathways identified.
+
+
+Five-part Test questions addressed.
+
+
+Direct and indirect impacts considered.
+
+
+Relevant mitigation measures considered.
+
+
+Conclusions supported by evidence.
+
+
+Significance conclusion justified.
+
+
+Further assessment or referral requirements identified where relevant.
+
+
+Reviewer confirms that the assessment is appropriate for the proposed activity.
+
+2.6 FFA report review
+
+Site description accurate.
+
+
+Proposal description matches current plans.
+
+
+Desktop findings complete.
+
+
+Survey methods and effort accurately described.
+
+
+Vegetation descriptions supported by evidence.
+
+
+Flora and fauna findings consistent with field records.
+
+
+Habitat descriptions supported by observations.
+
+
+Threatened species assessments justified.
+
+
+Impact assessment consistent with the footprint.
+
+
+Avoidance and mitigation measures appropriate.
+
+
+Test of Significance complete where applicable.
+
+
+Maps and figures correct.
+
+
+References and appendices complete.
+
+
+Limitations identified.
+
+
+Technical review completed.
+
+
+Final report approved.
+
+Mandatory QA evidence: Desktop research register, field records, photographs, GIS outputs, impact calculations, Test of Significance review where applicable and final report approval.
+
+3. Review of Environmental Factors (REF)
+QA classification: High – environmental assessment supporting a Part 5 activity, where applicable.
+
+3.1 Project and REF scope
+
+Proponent and determining authority identified.
+
+
+Activity description confirmed.
+
+
+Project objectives and need established.
+
+
+Site and activity footprint confirmed.
+
+
+Construction and operational activities identified.
+
+
+Temporary and ancillary works identified.
+
+
+Construction methodology reviewed.
+
+
+Project plans and design revisions confirmed.
+
+
+Relevant environmental assessment requirements identified.
+
+
+REF scope and required appendices confirmed.
+
+3.2 Environmental and ecological baseline
+
+Desktop research completed.
+
+
+Site inspection undertaken where required.
+
+
+Flora and fauna information reviewed.
+
+
+Threatened species and ecological communities considered.
+
+
+Habitat values identified.
+
+
+Vegetation mapping reviewed.
+
+
+Waterways, wetlands and riparian values considered.
+
+
+Relevant aquatic ecology considered.
+
+
+Existing disturbance and site condition recorded.
+
+
+Relevant biodiversity constraints mapped.
+
+
+Survey limitations recorded.
+
+3.3 Legislative and planning review
+
+Part 5 assessment pathway confirmed.
+
+
+Relevant environmental legislation identified.
+
+
+Biodiversity Conservation Act requirements considered.
+
+
+EPBC Act matters considered where relevant.
+
+
+Fisheries and water-related requirements considered where relevant.
+
+
+Relevant approval and permit requirements identified.
+
+
+Threatened species significance assessment completed where required.
+
+
+BOS requirements and potential opt-in pathway considered where relevant.
+
+
+Relevant agency guidelines and client standards considered.
+
+
+Consultation requirements identified.
+
+3.4 Ecological impact assessment
+
+Direct biodiversity impacts identified.
+
+
+Indirect biodiversity impacts identified.
+
+
+Vegetation clearing quantities calculated.
+
+
+Threatened species habitat impacts assessed.
+
+
+Aquatic and riparian impacts assessed where relevant.
+
+
+Impacts to threatened ecological communities assessed.
+
+
+Noise, light, dust and other disturbance impacts considered where relevant.
+
+
+Erosion, sedimentation and water quality impacts considered.
+
+
+Habitat fragmentation and connectivity considered.
+
+
+Construction-related impacts assessed.
+
+
+Operational impacts assessed where relevant.
+
+
+Cumulative impacts considered where required.
+
+
+Avoidance and minimisation measures identified.
+
+
+Residual impacts explained.
+
+3.5 Safeguards and mitigation
+
+Appropriate ecological safeguards identified.
+
+
+Vegetation clearing limits defined.
+
+
+Exclusion zones and protection areas identified.
+
+
+Pre-clearing surveys identified where required.
+
+
+Fauna handling and unexpected fauna procedures considered.
+
+
+Weed and pathogen controls identified.
+
+
+Erosion and sediment controls considered.
+
+
+Waterway protection measures considered.
+
+
+Rehabilitation requirements identified.
+
+
+Monitoring and reporting requirements identified.
+
+
+Responsibilities assigned.
+
+
+Measures are practical, measurable and capable of implementation.
+
+3.6 REF report review
+
+Description of proposed activity matches design documentation.
+
+
+Environmental context and existing conditions accurately described.
+
+
+Ecological assessment appropriately incorporated.
+
+
+Impact pathways accurately identified.
+
+
+Significance assessments correctly addressed.
+
+
+Mitigation measures correspond to identified impacts.
+
+
+Relevant safeguards are included in the REF.
+
+
+Maps and figures are accurate.
+
+
+Consultation and approvals are addressed.
+
+
+Residual impacts and limitations disclosed.
+
+
+Conclusion is supported by the assessment.
+
+
+Technical review completed.
+
+
+Final REF approved for issue.
+
+Mandatory QA evidence: Current activity plans, ecological assessment, impact calculations, relevant Test of Significance, mitigation register and final REF review.
+
+4. Stage 1 BOSTA Assessment and Memorandum of Advice
+QA classification: Medium to high – assessment pathway advice with potential statutory and commercial consequences.
+
+Terminology: Retain the project-specific term BOSTA in the internal checklist. Confirm the intended expansion of the acronym and the exact scope of the Stage 1 service before approving the template.
+
+4.1 Project and proposal information
+
+Client instruction and purpose of advice confirmed.
+
+
+Site address, lot/DP and property boundaries confirmed.
+
+
+Proposed activity or development described.
+
+
+Proposed clearing or disturbance footprint obtained.
+
+
+Current plans and revisions checked.
+
+
+Existing land use and vegetation condition considered.
+
+
+Relevant site constraints identified.
+
+
+Assessment limitations and assumptions recorded.
+
+4.2 BOS threshold assessment
+
+Relevant planning and clearing pathway identified.
+
+
+Applicable BOS entry requirements considered.
+
+
+Biodiversity Values Map checked.
+
+
+Current Biodiversity Values Map and Threshold Tool information obtained where applicable.
+
+
+Area clearing threshold considered.
+
+
+Relevant lot size and minimum lot size information checked.
+
+
+Clearing area calculated and checked.
+
+
+Multiple lots or relevant clearing areas considered where applicable.
+
+
+Relevant exclusions or alternative approval pathways investigated where applicable.
+
+
+Supporting mapping and calculations retained.
+
+
+Threshold conclusion independently checked.
+
+4.3 Additional biodiversity considerations
+
+Known threatened species records considered.
+
+
+Threatened ecological community information considered.
+
+
+Potential habitat values considered.
+
+
+Relevant ecological constraints identified.
+
+
+Potential significant impacts considered at the appropriate level.
+
+
+Potential need for FFA, BDAR or other assessment identified.
+
+
+Potential additional approval or referral requirements identified.
+
+
+Limitations of available information clearly stated.
+
+
+Need for further site investigation identified.
+
+4.4 Memorandum of advice review
+
+Correct client and project details.
+
+
+Purpose and scope of advice stated.
+
+
+Relevant legislation and guidance identified.
+
+
+Assessment method explained.
+
+
+Mapping and supporting information referenced.
+
+
+Threshold calculation and conclusion checked.
+
+
+Relevant assumptions and exclusions stated.
+
+
+Recommendations are clear and practical.
+
+
+Further assessment requirements identified.
+
+
+Advice does not overstate certainty or approval status.
+
+
+Technical review completed.
+
+
+Final memorandum approved and issued.
+
+Mandatory QA evidence: Site plan, footprint calculation, relevant threshold mapping/report, supporting legislative references, assessment record and final memorandum approval.
+
+5. Ecological Constraints Assessment / Preliminary Ecological Assessment
+QA classification: Medium – early-stage planning and due diligence.
+
+5.1 Site and proposal review
+
+Property boundaries and site location confirmed.
+
+
+Development concept and proposed footprint reviewed.
+
+
+Proposed land use and activities understood.
+
+
+Relevant planning pathway identified.
+
+
+Available plans and previous reports reviewed.
+
+5.2 Desktop constraints
+
+Aerial imagery reviewed.
+
+
+Relevant vegetation mapping reviewed.
+
+
+BioNet and threatened species information reviewed.
+
+
+Current TBDC checked where relevant.
+
+
+Threatened ecological communities considered.
+
+
+Biodiversity Values Map reviewed.
+
+
+Relevant waterways and wetlands identified.
+
+
+Habitat connectivity and surrounding vegetation considered.
+
+
+Relevant planning constraints identified.
+
+
+Potential BOS entry considered.
+
+
+Other statutory or approval constraints identified.
+
+5.3 Site inspection and findings
+
+Site inspection completed where included in scope.
+
+
+General vegetation condition recorded.
+
+
+Habitat features identified.
+
+
+Existing disturbances and land use recorded.
+
+
+Potential ecological constraints photographed.
+
+
+Areas requiring further survey identified.
+
+
+Limitations of the preliminary assessment recorded.
+
+5.4 Recommendations and report
+
+Constraints mapped.
+
+
+Areas of potential development opportunity identified.
+
+
+Further survey requirements identified.
+
+
+Potential assessment pathway explained.
+
+
+Potential approval requirements identified.
+
+
+Recommendations proportionate to available information.
+
+
+Preliminary findings clearly distinguished from a detailed assessment.
+
+
+Report reviewed and approved.
+
+6. Pre-clearing Survey and Report
+QA classification: High – implementation and approval compliance.
+
+6.1 Pre-clearing authorisation
+
+Relevant development consent, REF determination or other approval obtained.
+
+
+Relevant clearing plans and approved limits obtained.
+
+
+Approved clearing footprint confirmed.
+
+
+Applicable consent conditions reviewed.
+
+
+Ecological management plans reviewed.
+
+
+Clearing methodology and timing confirmed.
+
+
+Relevant vegetation and habitat exclusion zones identified.
+
+
+Clearing contractor and supervisor identified.
+
+
+Required ecological supervision arrangements confirmed.
+
+
+Required notifications and permissions confirmed.
+
+
+Pre-clearing survey timing appropriate to the planned works.
+
+
+Required fieldwork and fauna handling personnel allocated.
+
+6.2 Pre-clearing field survey
+
+Survey completed within the approved work area.
+
+
+Survey extent and coverage recorded.
+
+
+Survey date, time and personnel recorded.
+
+
+Vegetation and habitat features inspected.
+
+
+Habitat trees and hollows identified where relevant.
+
+
+Logs, rocks, nests, burrows and other fauna habitat inspected where relevant.
+
+
+Threatened species habitat and records checked.
+
+
+Active nests, dens or other fauna occupation recorded where relevant.
+
+
+Fauna presence and evidence of occupation recorded.
+
+
+Photographs taken and referenced.
+
+
+GPS locations retained.
+
+
+Exclusion zones identified and mapped.
+
+
+Unexpected ecological issues recorded.
+
+6.3 Fauna and habitat management
+
+Fauna handling requirements confirmed.
+
+
+Appropriately authorised fauna handlers allocated where required.
+
+
+Applicable scientific licence and animal ethics conditions checked.
+
+
+Fauna capture and relocation procedures confirmed where applicable.
+
+
+Injured fauna response arrangements established.
+
+
+Unexpected fauna procedure communicated.
+
+
+Habitat features requiring staged removal identified.
+
+
+Tree-felling or habitat removal recommendations documented.
+
+
+Relevant fauna records completed.
+
+6.4 Clearing release and recommendations
+
+Survey findings communicated to the clearing supervisor.
+
+
+Exclusion zones marked and communicated.
+
+
+Clearing limits confirmed against approved plans.
+
+
+Required ecological safeguards communicated.
+
+
+Outstanding ecological issues resolved or escalated.
+
+
+Ecologist records any restrictions on clearing.
+
+
+Release recommendation or hold point documented.
+
+
+Appropriate authorised person records clearing commencement decision.
+
+6.5 Pre-clearing report review
+
+Correct project and site details.
+
+
+Survey date, scope and personnel identified.
+
+
+Survey coverage and methods described.
+
+
+Findings supported by field records.
+
+
+Photographs and GPS information included.
+
+
+Exclusion zones and restrictions mapped.
+
+
+Recommendations clearly documented.
+
+
+Outstanding actions identified.
+
+
+Report reviewed and approved.
+
+
+Final version provided to relevant personnel.
+
+Mandatory QA evidence: Approved clearing plans, approval conditions, field survey records, photographs, exclusion-zone mapping, fauna records and clearing release decision.
+
+7. Clearing Supervision and Ecological Monitoring During Clearing
+QA classification: High – active environmental compliance control.
+
+7.1 Pre-start checks
+
+Current approved clearing plan available.
+
+
+Clearing boundaries identified on site.
+
+
+Exclusion zones marked.
+
+
+Clearing personnel briefed.
+
+
+Ecologist and supervisor responsibilities confirmed.
+
+
+Required fauna handlers available.
+
+
+Fauna management arrangements ready.
+
+
+Unexpected fauna process understood.
+
+
+Relevant approval conditions communicated.
+
+
+Stop-work and escalation arrangements confirmed.
+
+7.2 Active clearing checks
+
+Clearing remains within approved limits.
+
+
+Exclusion zones remain intact.
+
+
+Clearing sequence follows approved methodology.
+
+
+Ecological supervision provided as required.
+
+
+Habitat features checked before removal where required.
+
+
+Fauna presence monitored.
+
+
+Fauna handling undertaken only by authorised personnel.
+
+
+Fauna relocation or release recorded where applicable.
+
+
+Unexpected fauna incidents recorded.
+
+
+Injured or trapped fauna managed under applicable procedures.
+
+
+Vegetation stockpiles and retained habitat areas managed appropriately.
+
+
+Weed and pathogen risks controlled where relevant.
+
+
+Sediment, waterway and riparian safeguards maintained where relevant.
+
+
+Photographs and field notes retained.
+
+
+Clearing quantities and areas monitored.
+
+
+Deviations reported immediately.
+
+7.3 Clearing non-conformance
+
+Unauthorised clearing or encroachment identified.
+
+
+Work stopped where necessary.
+
+
+Issue communicated to the appropriate supervisor and Project Manager.
+
+
+Location and extent recorded.
+
+
+Photographs and GPS evidence retained.
+
+
+Potential approval or consent breach assessed.
+
+
+Corrective action assigned.
+
+
+Relevant authority or client notification considered.
+
+
+Closure and verification recorded.
+
+7.4 Clearing completion
+
+Clearing extent checked against approved footprint.
+
+
+Retained vegetation and exclusion areas inspected.
+
+
+Required fauna and ecological controls completed.
+
+
+Outstanding issues recorded.
+
+
+Site photographs retained.
+
+
+Clearing records and quantities completed.
+
+
+Final supervision record approved.
+
+8. Post-clearing Inspection and Compliance Report
+QA classification: High – verification of completed works.
+
+8.1 Inspection preparation
+
+Approved clearing footprint obtained.
+
+
+Pre-clearing report and records reviewed.
+
+
+Clearing contractor records obtained where available.
+
+
+Relevant consent conditions and clearing requirements reviewed.
+
+
+Required inspection extent established.
+
+8.2 Site inspection
+
+Actual clearing extent inspected.
+
+
+Actual clearing compared with approved footprint.
+
+
+Retained vegetation and exclusion zones inspected.
+
+
+Evidence of encroachment identified.
+
+
+Unexpected disturbance identified.
+
+
+Relevant fauna and habitat controls checked.
+
+
+Rehabilitation or restoration areas inspected where relevant.
+
+
+Photographs taken.
+
+
+GPS locations and relevant spatial information retained.
+
+
+Outstanding issues recorded.
+
+8.3 Report and compliance review
+
+Actual works described accurately.
+
+
+Approved and actual clearing areas compared.
+
+
+Any departures identified and documented.
+
+
+Compliance with relevant conditions considered.
+
+
+Corrective actions identified.
+
+
+Supporting photographs and maps included.
+
+
+Conclusions supported by inspection records.
+
+
+Report technically reviewed.
+
+
+Final report approved and issued.
+
+9. Stage 1 Flora and Fauna / Targeted Survey Reports
+QA classification: Medium to high – depends on survey purpose and statutory use.
+
+9.1 Survey planning
+
+Target species or ecological values identified.
+
+
+Survey objectives defined.
+
+
+Applicable survey guidelines and protocols identified.
+
+
+Appropriate seasonal window identified.
+
+
+Survey effort and coverage established.
+
+
+Personnel competence confirmed.
+
+
+Required equipment and data sheets prepared.
+
+
+Relevant scientific licence and animal ethics requirements checked.
+
+9.2 Survey implementation
+
+Survey undertaken using the approved method.
+
+
+Survey date and conditions recorded.
+
+
+Personnel and effort recorded.
+
+
+Survey locations and coverage recorded.
+
+
+Species observations recorded.
+
+
+Habitat observations recorded.
+
+
+Photographs and GPS records retained.
+
+
+Survey limitations and deviations recorded.
+
+
+Original records retained.
+
+9.3 Technical review and reporting
+
+Survey findings checked against original records.
+
+
+Species identification checked where necessary.
+
+
+Habitat interpretation reviewed.
+
+
+Survey effort and limitations accurately reported.
+
+
+Results supported by evidence.
+
+
+Conclusions do not exceed the survey evidence.
+
+
+Maps and figures checked.
+
+
+Technical review completed.
+
+
+Final report approved.
+
+10. Biodiversity Management Plan / Vegetation Management Plan
+QA classification: Medium to high – depends on approval and implementation requirements.
+
+10.1 Requirements and baseline
+
+Relevant approval conditions obtained.
+
+
+Plan objectives and scope confirmed.
+
+
+Site boundaries and management areas confirmed.
+
+
+Existing ecological condition assessed.
+
+
+Relevant vegetation and habitat values identified.
+
+
+Existing weeds, threats and disturbances recorded.
+
+
+Relevant ecological constraints mapped.
+
+
+Management responsibilities identified.
+
+10.2 Management measures
+
+Vegetation protection measures documented.
+
+
+Weed control measures documented.
+
+
+Pest animal management considered where relevant.
+
+
+Rehabilitation and revegetation requirements documented.
+
+
+Species selection and provenance requirements identified where relevant.
+
+
+Soil and erosion controls considered.
+
+
+Waterway and riparian protection considered.
+
+
+Fauna habitat retention measures documented.
+
+
+Biosecurity controls documented.
+
+
+Maintenance and monitoring requirements established.
+
+
+Performance criteria established.
+
+
+Corrective actions and contingency arrangements documented.
+
+10.3 Implementation and monitoring
+
+Management responsibilities assigned.
+
+
+Management schedule established.
+
+
+Monitoring frequency identified.
+
+
+Monitoring methods and indicators defined.
+
+
+Reporting requirements established.
+
+
+Records and evidence requirements established.
+
+
+Plan reviewed against consent conditions.
+
+
+Technical review completed.
+
+
+Final plan approved.
+
+11. Bird and Bat Adaptive Management Program (BBAMP)
+QA classification: High – ongoing monitoring and adaptive management.
+
+11.1 Program design
+
+Relevant approval conditions and commitments obtained.
+
+
+Program objectives established.
+
+
+Relevant bird and bat species identified.
+
+
+Project infrastructure and risk areas mapped.
+
+
+Survey and monitoring methods identified.
+
+
+Monitoring locations established.
+
+
+Seasonal and temporal monitoring requirements considered.
+
+
+Personnel and specialist responsibilities assigned.
+
+
+Equipment and data requirements established.
+
+
+Relevant scientific licence and animal ethics requirements checked.
+
+11.2 Monitoring and data
+
+Monitoring completed in accordance with the approved program.
+
+
+Survey dates and effort recorded.
+
+
+Weather and environmental conditions recorded.
+
+
+Bird and bat observations recorded.
+
+
+Mortality and injury records retained.
+
+
+Relevant carcass search and detection information recorded.
+
+
+Searcher efficiency and carcass persistence considered where required by the program.
+
+
+Data quality and completeness checked.
+
+
+Specialist analysis reviewed.
+
+
+Monitoring limitations documented.
+
+11.3 Adaptive management and reporting
+
+Risk triggers and thresholds identified.
+
+
+Trigger events recorded.
+
+
+Required response actions implemented.
+
+
+Mitigation effectiveness evaluated.
+
+
+Changes to monitoring or mitigation justified.
+
+
+Regulatory and client reporting completed.
+
+
+Recommendations supported by monitoring results.
+
+
+Annual or periodic reports technically reviewed.
+
+
+Outstanding actions tracked and closed.
+
+12. Memorandum of Advice / Technical Advisory Letter
+QA classification: Low to high – determined by the consequences and complexity of the advice.
+
+12.1 Scope and evidence
+
+Client question or instruction clearly understood.
+
+
+Purpose and scope of advice defined.
+
+
+Relevant project information reviewed.
+
+
+Plans, photographs and supporting records reviewed.
+
+
+Relevant legislation and technical guidance identified.
+
+
+Site inspection completed where included in scope.
+
+
+Assumptions and information gaps recorded.
+
+
+Need for further investigation identified.
+
+12.2 Technical analysis
+
+Advice addresses the actual client question.
+
+
+Relevant ecological risks and constraints considered.
+
+
+Applicable approval requirements considered.
+
+
+Technical conclusions supported by evidence.
+
+
+Recommendations are practical and proportionate.
+
+
+Uncertainties and limitations explained.
+
+
+Any need for further assessment or specialist input identified.
+
+
+No unsupported assurance or guarantee provided.
+
+12.3 Final memorandum review
+
+Correct client and project details.
+
+
+Scope and limitations stated.
+
+
+Relevant evidence and references included.
+
+
+Advice and recommendations clearly expressed.
+
+
+Technical reviewer assigned where appropriate.
+
+
+Final version approved.
+
+
+Issue and delivery evidence retained.
+
+PART C – OTHER ECOLOGICAL SERVICES TO INCLUDE
+The following additional service types should be available as selectable QA templates in the project setup process.
+
+13. Ecological Due Diligence / Property Assessment
+
+Site and property boundaries confirmed.
+
+
+Proposed transaction or development purpose understood.
+
+
+Desktop ecological constraints reviewed.
+
+
+Threatened species and TEC information reviewed.
+
+
+Relevant vegetation and habitat mapping reviewed.
+
+
+Potential BOS entry requirements considered.
+
+
+Relevant planning and statutory constraints identified.
+
+
+Site inspection completed where included in scope.
+
+
+Ecological risks and liabilities identified.
+
+
+Limitations and data gaps recorded.
+
+
+Findings and recommendations technically reviewed.
+
+14. Vegetation and Habitat Mapping
+
+Mapping objectives and extent established.
+
+
+Base imagery and spatial datasets identified.
+
+
+Classification methodology documented.
+
+
+Field verification undertaken where required.
+
+
+Vegetation boundaries checked against field evidence.
+
+
+Habitat features mapped.
+
+
+Coordinate system and projection confirmed.
+
+
+Spatial data topology and geometry checked.
+
+
+Mapping attributes checked.
+
+
+Area calculations verified.
+
+
+GIS reviewer approval recorded.
+
+
+Final GIS files and maps retained.
+
+15. Targeted Threatened Flora Surveys
+
+Target species and survey objectives identified.
+
+
+Current species information reviewed.
+
+
+Suitable survey timing confirmed.
+
+
+Relevant survey protocol identified.
+
+
+Survey effort and coverage established.
+
+
+Personnel competence confirmed.
+
+
+Relevant licence and authorisation requirements checked.
+
+
+Survey results and locations recorded.
+
+
+Species identification and supporting photographs checked.
+
+
+Absence conclusions appropriately qualified.
+
+
+Survey limitations documented.
+
+
+Final report reviewed.
+
+16. Targeted Threatened Fauna Surveys
+
+Target species and habitat requirements identified.
+
+
+Relevant survey protocol identified.
+
+
+Survey timing and conditions confirmed.
+
+
+Equipment and methods suitable.
+
+
+Personnel competency and authorisations checked.
+
+
+Animal ethics requirements checked.
+
+
+Scientific licence requirements checked.
+
+
+Survey effort and coverage recorded.
+
+
+Species detections and non-detections recorded.
+
+
+Relevant habitat features assessed.
+
+
+Data and specialist analysis reviewed.
+
+
+Survey limitations documented.
+
+
+Final report reviewed.
+
+17. Aquatic Ecology / Riparian Assessment
+
+Waterways and waterbodies identified.
+
+
+Relevant stream order and catchment information reviewed.
+
+
+Riparian vegetation assessed.
+
+
+Aquatic habitat features recorded.
+
+
+Relevant aquatic species and threatened entities considered.
+
+
+Water quality and sediment risks considered where in scope.
+
+
+Fisheries and water management requirements identified.
+
+
+Survey methods and seasonal requirements checked.
+
+
+Impacts to aquatic habitat assessed.
+
+
+Mitigation measures documented.
+
+
+GIS and field records checked.
+
+
+Report technically reviewed.
+
+18. Ecological Monitoring Programs and Reports
+
+Monitoring objectives established.
+
+
+Baseline conditions documented.
+
+
+Monitoring indicators and success criteria defined.
+
+
+Monitoring locations mapped.
+
+
+Survey methods and frequency documented.
+
+
+Data collection templates established.
+
+
+Personnel and responsibilities assigned.
+
+
+Monitoring undertaken in accordance with the approved program.
+
+
+Data checked and validated.
+
+
+Trends and changes analysed.
+
+
+Trigger events and corrective actions identified.
+
+
+Monitoring conclusions supported by evidence.
+
+
+Final report reviewed and approved.
+
+19. Fauna Handling, Relocation and Unexpected Fauna Services
+
+Scope and purpose confirmed.
+
+
+Required scientific licence permissions checked.
+
+
+Animal ethics approval and conditions checked.
+
+
+Personnel competency and authorisations confirmed.
+
+
+Approved handling and welfare methods available.
+
+
+Capture, handling and relocation records prepared.
+
+
+Release location suitability assessed where applicable.
+
+
+Injury and mortality response arrangements established.
+
+
+Relevant reporting and notification obligations identified.
+
+
+Animal records completed and checked.
+
+
+Outcomes and limitations documented.
+
+
+Final records reviewed and retained.
+
+20. Habitat Restoration / Revegetation Advice
+
+Restoration objectives established.
+
+
+Existing vegetation and site conditions assessed.
+
+
+Soil, hydrology and landscape conditions considered.
+
+
+Appropriate local vegetation communities identified.
+
+
+Species selection supported by reference information.
+
+
+Provenance and plant sourcing requirements considered.
+
+
+Weed and pest management requirements identified.
+
+
+Planting densities and layout checked where relevant.
+
+
+Maintenance and monitoring requirements defined.
+
+
+Performance criteria established.
+
+
+Recommendations technically reviewed.
+
+21. Bushfire, Vegetation Clearing and Asset Protection Advice
+
+Purpose of proposed clearing confirmed.
+
+
+Applicable bushfire and planning requirements identified.
+
+
+Proposed clearing footprint obtained.
+
+
+Vegetation and habitat values assessed.
+
+
+Relevant threatened species and TEC values considered.
+
+
+Potential ecological impacts assessed.
+
+
+Applicable clearing entitlements or approval pathways checked.
+
+
+Clearing methodology and timing considered.
+
+
+Machinery, access and operational constraints considered where relevant.
+
+
+Mitigation and exclusion measures identified.
+
+
+Recommendations reviewed and approved.
+
+22. Specialist Technical Reviews and Peer Reviews
+
+Review scope and deliverable identified.
+
+
+Source documents and versions received.
+
+
+Relevant assessment criteria identified.
+
+
+Reviewer has suitable technical expertise.
+
+
+Methodology checked.
+
+
+Supporting data and evidence checked.
+
+
+Calculations and spatial outputs checked where relevant.
+
+
+Assumptions and limitations reviewed.
+
+
+Technical comments documented.
+
+
+Responses and amendments reviewed.
+
+
+Review conclusion recorded.
+
+
+Final review memorandum or record approved.
+
+PART D – ADDITIONAL PROJECT CONTROL CHECKLISTS
+These controls should be available independently of the report type.
+
+D1. GIS and spatial deliverables
+
+Correct source files received.
+
+
+Source data and versions recorded.
+
+
+Coordinate reference system checked.
+
+
+Project boundaries checked.
+
+
+Development footprint checked.
+
+
+Survey locations and GPS tracks checked.
+
+
+Vegetation boundaries checked.
+
+
+Habitat and exclusion-zone mapping checked.
+
+
+Impact calculations checked.
+
+
+Map legends, labels, scale and north arrow checked.
+
+
+Figure references and report references match.
+
+
+Final spatial files saved and version controlled.
+
+
+Independent GIS review completed where required.
+
+D2. Technical data and calculations
+
+Original source data retained.
+
+
+Data completeness checked.
+
+
+Data entry checked.
+
+
+Formulae and calculations checked.
+
+
+Units and measurement conventions checked.
+
+
+Assumptions documented.
+
+
+Data changes traceable.
+
+
+Outputs consistent with source records.
+
+
+Reviewer and review date recorded.
+
+D3. Specialist and subcontractor deliverables
+
+Scope of services issued.
+
+
+Technical methodology agreed.
+
+
+Competence and authorisations checked.
+
+
+Project requirements provided.
+
+
+Required data and reporting format agreed.
+
+
+Deliverable received.
+
+
+Completeness checked.
+
+
+Technical content reviewed.
+
+
+Queries resolved.
+
+
+Final specialist output approved for project use.
+
+D4. Client amendments and revised deliverables
+
+Client amendment request recorded.
+
+
+Requested changes identified.
+
+
+Technical implications assessed.
+
+
+Commercial and scope implications assessed.
+
+
+Revised work assigned.
+
+
+Changes completed.
+
+
+Technical re-review completed where required.
+
+
+New version number assigned.
+
+
+Superseded version retained.
+
+
+Final revised deliverable approved and issued.
+
+PART E – QA REGISTER STATUS AND DROPDOWN OPTIONS
+E1. Applicability
+Dropdown	Meaning
+Applicable	The task is required for this project.
+N/A – Not required	The task is not relevant to the scope or assessment pathway.
+N/A – Not triggered	A conditional requirement has been assessed and is not triggered.
+N/A – Alternative method	An approved alternative process satisfies the relevant requirement.
+Pending determination	Applicability has not yet been determined.
+N/A decisions must include a reason, decision-maker and date. Mandatory legal, licensing, accreditation and approval requirements cannot be waived by selecting N/A.
+
+E2. Activity status
+Dropdown	Meaning
+Not started	Activity has not commenced.
+Assigned	Responsible person allocated.
+In progress	Work is underway.
+Awaiting information	Required information or input outstanding.
+Submitted for review	Work completed and submitted.
+Review in progress	Technical review underway.
+Amendments required	Reviewer has identified required changes.
+Resubmitted	Revised work returned for review.
+Technically accepted	Reviewer accepts the technical work.
+Awaiting approval	Formal approval outstanding.
+Approved	Required approval recorded.
+Closed	Activity and records complete.
+On hold	Work paused pending resolution or decision.
+N/A authorised	Non-applicability approved and recorded.
+E3. Review outcome
+Dropdown	Meaning
+Accepted	Meets the required acceptance criteria.
+Accepted with comments	Accepted, with comments recorded for consideration or future action.
+Amendments required	Changes required before acceptance.
+Rejected	Does not meet the required standard.
+Further investigation required	Additional evidence or assessment needed.
+Escalated	Referred to technical authority or management.
+E4. Approval outcome
+Dropdown	Meaning
+Approved	Formal approval granted.
+Approved subject to conditions	Approval subject to recorded conditions.
+Not approved	Approval withheld.
+Deferred	Decision postponed pending further information.
+Withdrawn	Approval request withdrawn.
+E5. Priority
+Priority	Suggested meaning
+Critical	Legal, licensing, safety or material technical issue; work or gate must not proceed.
+High	Material technical issue requiring resolution before approval or issue.
+Medium	Important correction or review action requiring tracking.
+Low	Minor improvement or administrative correction.
+PART F – RECOMMENDED QA REGISTER STRUCTURE
+Each activity should have its own record rather than only a single completion tick.
+
+Field	Purpose
+QA ID	Unique task reference
+Project number	Links task to project
+Deliverable type	BDAR, FFA, REF, pre-clearing, etc.
+Stage	Relevant project stage
+Activity	Specific QA requirement
+Applicability	Applicable / N/A
+N/A reason	Justification for exclusion
+Responsible delegate	Person undertaking task
+Reviewer	Person checking the work
+Approver	Person formally authorising it
+Assigned date	When task allocated
+Due date	Required completion date
+Completion date	When work completed
+Submission date	When sent for review
+Review date	When review completed
+Amendment date	When changes completed
+Resubmission date	When revised work returned
+Approval date	When formal approval recorded
+Status	Current workflow status
+Priority	Risk or importance
+Evidence link	Link to supporting records
+Version	Document or dataset version
+Reviewer comments	Findings and required changes
+Approval comments	Formal approval decision
+Audit history	Record of changes and decisions
+PART G – PROPOSED SUPPORTING QA FORMS
+Form	Name
+EC-QA-F01	Project establishment checklist
+EC-QA-F02	Project requirements and desktop research register
+EC-QA-F03	Fieldwork plan technical review checklist
+EC-QA-F04	Personnel briefing and acknowledgement register
+EC-QA-F05	Fieldwork data handover checklist
+EC-QA-F06	Specialist/subcontractor review checklist
+EC-QA-F07	Technical data validation checklist
+EC-QA-F08	GIS and BAM-C verification checklist
+EC-QA-F09	BDAR technical review checklist
+EC-QA-F10	Final verification and project close-out checklist
+EC-QA-F11	QA issues, deviations and corrective actions register
+EC-QA-F12	SAII assessment technical review checklist
+EC-QA-F13	Scientific licence and animal ethics compliance checklist
+EC-QA-F14	FFA and Test of Significance review checklist
+EC-QA-F15	REF ecological assessment review checklist
+EC-QA-F16	Stage 1 BOSTA and memorandum of advice checklist
+EC-QA-F17	Pre-clearing survey and release checklist
+EC-QA-F18	Clearing supervision checklist
+EC-QA-F19	Post-clearing inspection and compliance checklist
+EC-QA-F20	Ecological constraints assessment checklist
+EC-QA-F21	Vegetation and habitat mapping checklist
+EC-QA-F22	Monitoring program and report checklist
+EC-QA-F23	Biodiversity/Vegetation Management Plan checklist
+EC-QA-F24	Targeted flora and fauna survey checklist
+EC-QA-F25	Technical memorandum and advisory review checklist
+EC-QA-F26	Client amendments and revised deliverables checklist
+End of proposed master QA checklist.
+
+How I would implement this in the Ecology Consulting portal
+I would avoid creating 26 separate forms that users have to navigate manually. Instead, use a project setup process that selects the deliverables and automatically loads the relevant QA activities.
+
+Proposed project QA workflow
+
+1. Project establishment
+
+Project number, client, scope, personnel, budget and project requirements
+
+2. Select deliverable types
+
+BDAR, FFA, REF, BOSTA, pre-clearing, clearing, monitoring, advice, etc.
+
+3. Generate QA activities
+
+Applicable checklist tasks, review points, evidence and hold points
+
+4. Allocate delegates
+
+Responsible person, reviewer, approver, due dates and dependencies
+
+5. Complete and review
+
+Submission, technical review, amendments, approval and evidence
+
+6. QA gate and project close-out
+
+Outstanding tasks, approved deliverables, audit history and final records
+
+Suggested project deliverable selection
+These are the main templates I would make selectable at project setup:
+
+Category
+
+Selectable QA template
+
+Assessment
+
+BDAR
+
+Assessment
+
+FFA
+
+Assessment
+
+REF
+
+Assessment
+
+Stage 1 BOSTA
+
+Assessment
+
+Ecological Constraints Assessment
+
+Assessment
+
+Test of Significance
+
+Survey
+
+Targeted flora survey
+
+Survey
+
+Targeted fauna survey
+
+Survey
+
+General ecological survey
+
+Survey
+
+Aquatic ecology survey
+
+Clearing
+
+Pre-clearing survey
+
+Clearing
+
+Clearing supervision
+
+Clearing
+
+Post-clearing inspection
+
+Management
+
+Biodiversity Management Plan
+
+Management
+
+Vegetation Management Plan
+
+Management
+
+BBAMP
+
+Management
+
+Ecological monitoring program
+
+Advice
+
+Memorandum of Advice
+
+Advice
+
+Ecological due diligence
+
+Technical
+
+GIS and vegetation mapping
+
+Technical
+
+Specialist technical review
+
+Technical
+
+BAM-C verification
+
+A project can have multiple deliverables. For example, a single development project could have an FFA, BDAR, targeted flora survey, pre-clearing survey and clearing supervision. Each would generate its own checklist, while sharing the same project establishment and personnel records.
+
+My recommendations before converting this into your live register
+There are three important design considerations:
+
+1. Do not make every checklist task mandatory for every project. The project setup should load the relevant checklist and allow authorised N/A decisions with reasons.
+
+2. Separate the technical reviewer from the formal approver. For example, a report may be technically accepted by the Overseeing Senior Ecologist but still require approval by the Managing Director, Project Manager or accredited assessor, depending on the deliverable and authority arrangements.
+
+3. Make the evidence link and review history mandatory for important tasks. A tick indicating that a BDAR was reviewed is not enough. You need to be able to establish which version was reviewed, what was checked, who reviewed it, what comments were raised and how those comments were closed.
+
+The current NSW BDAR framework has specific minimum information requirements, including the information, maps, tables and data that must accompany the assessment. I would use the official BAM requirements as the basis for the final BDAR checklist rather than relying solely on a generic report review. 
+
+NSW Legislation
++2
+
+The next logical step is to convert this into a detailed master QA activity register, with a unique task ID for every activity, its applicable deliverable types, acceptance criteria, responsible delegate, reviewer, approver, evidence requirement and mandatory hold-point status. That would give you something directly usable to configure the Ecology Consulting portal.
+
+
+Convert to PDF
+This might also interest you.
+
+
+
+The idea would it we set up the delierables of the project and then the QA components will filter to match
+Yes. I think that is the right approach. Rather than having someone manually work through a large QA checklist, the project deliverables selected at setup should determine which QA activities, technical checks and approval requirements are automatically generated.
+
+Essentially, the system works backwards from the deliverables to build the project QA plan.
+
+1. How the system should work
+Step 1 – Set up project
+
+Required
+Project number, client, site, scope, Project Manager and Overseeing Senior Ecologist.
+
+Step 2 – Select project deliverables
+
+Select all deliverables that Ecology Consulting has been engaged to undertake.
+
+BDAR
+FFA
+REF
+Stage 1 BOSTA
+Pre-clearing
+Clearing supervision
+Memorandum
+Monitoring
+Step 3 – QA components generated
+
+Automatic
+The system filters the master QA library and generates the relevant activities, technical checks, evidence requirements and approval gates.
+
+Step 4 – Allocate delegates
+
+Assign responsible personnel, technical reviewers, approvers, due dates and dependencies.
+
+Step 5 – Manage QA and approvals
+
+Monitor task completion, evidence, review comments, amendments, approvals and outstanding hold points.
+
+2. The important part: build a master QA component library
+I would structure the system around three levels.
+
+Level
+
+What it contains
+
+Example
+
+1. Core QA
+
+Applies to all projects
+
+Establishment, scope, responsibilities, document control, close-out
+
+2. Deliverable QA
+
+Automatically generated from selected deliverables
+
+BDAR technical review, FFA assessment, REF review
+
+3. Conditional QA
+
+Generated when specific technical requirements are triggered
+
+SAII, BAM-C, animal ethics, scientific licence, fauna handling
+
+This means a BDAR automatically generates its relevant assessment checks, but only generates the SAII assessment tasks if that requirement is triggered.
+
+3. Example – selecting multiple deliverables
+Imagine Ecology Consulting is engaged for a development project involving a BDAR, pre-clearing survey and clearing supervision.
+
+Project deliverable selection
+
+Select the deliverables to see how the QA activities would be generated.
+
+
+BDAR
+
+Biodiversity Development Assessment Report
+
+
+Pre-clearing survey
+
+Pre-clearing inspection and report
+
+
+Clearing supervision
+
+Ecological supervision during clearing
+
+Generated QA activities
+
+23 activities
+BDAR
+
+BAM assessment and requirements
+
+Desktop research and landscape context
+
+Field survey and vegetation integrity
+
+PCT and vegetation zone verification
+
+Threatened species and TEC assessment
+
+BAM-C data and calculations
+
+SAII assessment screening and review
+
+Avoidance and minimisation assessment
+
+BDAR technical review and certification
+
+Pre-clearing survey
+
+Approval and clearing footprint verification
+
+Pre-clearing survey planning
+
+Habitat and fauna inspection
+
+Exclusion zone identification
+
+Fauna handling and welfare arrangements
+
+Pre-clearing report review
+
+Clearing release recommendation
+
+Clearing supervision
+
+Contractor and site pre-start
+
+Clearing boundary verification
+
+Ecological supervision and monitoring
+
+Fauna management
+
+Unexpected fauna response
+
+Non-conformance and incident records
+
+Clearing completion verification
+
+Illustrative selection only. The live system would also include shared core QA and applicable conditional controls.
+
+The benefit is that the Project Manager does not have to manually find and add all these tasks.
+
+4. Avoid duplicating common QA activities
+This is particularly important when multiple deliverables are selected.
+
+For example, if a project includes a BDAR, FFA and pre-clearing survey, the system should not generate three separate project establishment checklists.
+
+Instead:
+
+QA component
+
+Generated how
+
+Project establishment
+
+Once per project
+
+Desktop research
+
+Shared where the same research supports multiple deliverables
+
+Fieldwork planning
+
+Shared or separated according to survey scope
+
+Field data validation
+
+Shared where the same dataset supports multiple outputs
+
+BDAR technical review
+
+Specific to BDAR
+
+FFA technical review
+
+Specific to FFA
+
+Pre-clearing technical review
+
+Specific to pre-clearing
+
+Final issue approval
+
+Separate approval for each deliverable
+
+Project close-out
+
+Once per project
+
+I would make each QA activity capable of linking to more than one deliverable. This avoids duplication while preserving the evidence that each deliverable has been checked.
+
+5. Add conditional triggers
+The deliverable selection should generate the initial checklist. The Project Manager or Overseeing Senior Ecologist should then confirm additional requirements.
+
+Trigger
+
+QA components generated
+
+BAM applies
+
+BAM methodology, vegetation integrity, BAM-C and assessment verification
+
+SAII identified
+
+SAII-specific assessment and technical review
+
+Scientific licence applies
+
+Licence conditions, personnel authorisation and records
+
+Animal handling involved
+
+Animal ethics, handling competency and welfare records
+
+Accredited assessor required
+
+Accreditation, code of practice and certification checks
+
+GIS deliverable required
+
+Spatial data, mapping and independent GIS review
+
+Subcontractor engaged
+
+Competency, scope, deliverable and specialist review
+
+Clearing involved
+
+Clearing boundaries, pre-clearance, supervision and completion checks
+
+Waterway or aquatic work
+
+Aquatic survey, fisheries and water-related assessment checks
+
+Targeted threatened species survey
+
+Species-specific methodology, timing, effort and results verification
+
+These triggers should be configurable, rather than hard-coded as universal requirements.
+
+6. How I would structure the underlying QA library
+I would establish a central master register with the following fields:
+
+Field
+
+Purpose
+
+QA component ID
+
+Unique activity identifier
+
+QA component name
+
+Specific task or check
+
+Category
+
+Project, fieldwork, GIS, assessment, reporting, etc.
+
+Applicable deliverable
+
+BDAR, FFA, REF, etc.
+
+Trigger condition
+
+BAM, SAII, animal ethics, licence, etc.
+
+Required / conditional
+
+Whether automatically required or subject to confirmation
+
+Acceptance criteria
+
+What must be satisfied
+
+Evidence required
+
+Records, reports, maps, calculations
+
+Responsible role
+
+Suggested delegate
+
+Reviewer role
+
+Suggested reviewer
+
+Approval authority
+
+Required approver
+
+Hold point
+
+Whether completion blocks progression
+
+Dependencies
+
+Activities that must be completed first
+
+Version
+
+QA component revision
+
+The system then uses these fields to filter the master library when deliverables are selected.
+
+7. My recommended overall architecture
+I would build Ecology Consulting's QA system around this principle:
+
+One project → Multiple deliverables → Filtered QA components → Allocated responsibilities → Recorded reviews and approvals.
+
+This is much more scalable than creating a separate, disconnected QA checklist for every type of ecological report.
+
+It also means that when Ecology Consulting develops a new service in the future, you can add a new deliverable type and map its QA requirements into the existing library without rebuilding the entire system.
+
+The key design decision I would make: the deliverable determines the baseline QA tasks; the actual project scope and regulatory or technical triggers determine which additional tasks are activated. The Overseeing Senior Ecologist should be able to review and authorise the generated QA plan before it becomes the live project checklist.

@@ -47,6 +47,7 @@ function mockDatabase(input, { assignmentMissing = false, flagsMissing = false }
   const directory = [{ id: staffId, name: "Staff" }, { id: colleagueId, name: "Colleague" }];
   const admin = {
     auth: { admin: { listUsers: async () => ({ data: { users: directory.map((p) => ({ ...p, email: `${p.id}@example.test` })) } }) } },
+    rpc: async () => ({ data: { success: true, notified: 0, reconciled: 0 }, error: null }),
     from(table) {
       const call = { table, kind: "select", filters: [], columns: "", values: null, options: null };
       const matches = (row) => call.filters.every(([op, key, value]) => op === "eq" ? row[key] === value : op === "neq" ? row[key] !== value : op === "in" ? value.includes(row[key]) : op === "is" ? (row[key] ?? null) === value : op === "not" ? row[key] != null : true);
@@ -108,6 +109,7 @@ function loadRoutes(db, isAdmin = true) {
   const common = {
     ...chargeRates, ...trackerActuals, ...allTimesheet, ...helpers, ...scheduling, STANDARD_WORK_CATEGORIES, Response, Request, URL, Date, console,
     requireSession: async () => access, serverError: (error) => Response.json({ error: error.message }, { status: 500 }),
+    guardQAGate: async () => null, loadQADeadlineEvents: async () => ({events: [], ready: true}),
     requirePortalResource: async () => null, listDirectoryUsers: async () => db.directory,
     compactAuditRecord: (v) => v, recordAudit: async () => {},
   };
@@ -129,7 +131,7 @@ const request = (body, method = "PATCH") => new Request(`https://example.test/ap
 const params = { params: { projectId, activityId } };
 async function edit(db, body, collection = false) {
   const routes = loadRoutes(db);
-  const result = collection ? await routes.collection.PUT(request({ activities: [{ id: activityId, title: "BAR mapping", ...body }] }, "PUT"), params) : await routes.single.PATCH(request(body), params);
+  const result = collection ? await routes.collection.PUT(request({ activities: [{ id: activityId, title: "BAR mapping", loadedUpdatedAt: db.tables.project_activities[0].updated_at, ...body }] }, "PUT"), params) : await routes.single.PATCH(request(body), params);
   return { status: result.status, body: await result.json() };
 }
 function assertProtected(db, before) {

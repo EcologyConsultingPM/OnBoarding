@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { Megaphone, Plus, Check, X, Clock, Eye, AlertCircle, Send, MessageCircle } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
 import WorkspaceNav from "./WorkspaceNav";
+import NoticeReaders from "./NoticeReaders";
 
 const STATUS_META = {
   draft: { label: "Draft", color: "#5c6b52" },
@@ -25,6 +26,7 @@ export default function Noticeboard({ compact = false }) {
   const [repliesByNotice, setRepliesByNotice] = useState({});
   const [replyDrafts, setReplyDrafts] = useState({});
   const [replyBusy, setReplyBusy] = useState("");
+  const [seenBusy, setSeenBusy] = useState("");
 
   const auth = useCallback((method, url, body) => fetch(url, {
     method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
@@ -42,13 +44,19 @@ export default function Noticeboard({ compact = false }) {
 
   useEffect(() => { if (session?.access_token) load(); }, [session, load]);
 
-  // Mark published notices read once seen.
-  useEffect(() => {
-    if (!session?.access_token) return;
-    notices.filter((n) => n.status === "published" && n.created_by !== userId).forEach((n) => {
-      auth("POST", `/api/notices/${n.id}`).catch(() => {});
-    });
-  }, [notices, session, userId, auth]);
+  const markSeen = async (noticeId) => {
+    setSeenBusy(noticeId);
+    try {
+      const res = await auth("POST", `/api/notices/${noticeId}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not mark this notice as seen.");
+      setNotices((current) => current.map((notice) => notice.id === noticeId ? {
+        ...notice, has_receipt: true,
+        read_count: notice.read_count === undefined ? undefined : notice.read_count + (notice.has_receipt ? 0 : 1),
+      } : notice));
+    } catch (e) { setError(e.message); }
+    finally { setSeenBusy(""); }
+  };
 
   const act = async (id, action, extra = {}) => {
     try {
@@ -212,7 +220,11 @@ export default function Noticeboard({ compact = false }) {
                   <button type="button" className="nb-reply-toggle" onClick={() => toggleReplies(n.id)} aria-expanded={openReplyId === n.id}>
                     <MessageCircle size={13} /> {openReplyId === n.id ? "Hide replies" : "Replies"}
                   </button>
-                  {isAdmin && n.read_count !== undefined ? <span className="nb-reads"><Eye size={12} /> {n.read_count} read</span> : null}
+                  {n.created_by !== userId ? <button type="button" className="nb-reply-toggle" disabled={n.has_receipt || Boolean(seenBusy)} onClick={() => markSeen(n.id)}>
+                    <Eye size={13} /> {n.has_receipt ? "Seen" : seenBusy === n.id ? "Saving…" : "Mark as seen"}
+                  </button> : null}
+                  {/* Includes historical automatic receipts; reader lookup never marks a notice as seen. */}
+                  {isAdmin && n.read_count !== undefined && session?.user?.id ? <NoticeReaders key={`${n.id}:${session.user.id}:${session.access_token}`} noticeId={n.id} count={n.read_count} noticeTitle={n.title} actorId={session.user.id} token={session.access_token} /> : null}
                 </div>
                 {openReplyId === n.id ? (
                   <div className="nb-replies">

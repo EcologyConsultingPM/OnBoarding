@@ -4,7 +4,7 @@ import { requirePortalResource } from "../../../lib/portalVisibility";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const COLUMNS = "id, week_of, status, summary, developments, actions_this_week, watchlist, no_material_change_categories, status_matrix, department_summaries, created_at, updated_at";
+const COLUMNS = "id, week_of, status, summary, developments, actions_this_week, watchlist, no_material_change_categories, status_matrix, department_summaries, error_message, created_at, updated_at";
 
 // Manual imports and older scheduler versions may have stored a watchlist as
 // plain strings. The client renders structured watch records, so normalise at

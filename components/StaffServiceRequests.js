@@ -14,6 +14,7 @@ import {
 import { useAuth } from "../lib/AuthProvider";
 import { getRequestStaffName } from "../lib/serviceRequestOverview.mjs";
 import { SERVICE_REQUEST_TYPES as TYPES } from "../lib/serviceRequestTypes";
+import { validateServiceRequestDetails } from "../lib/serviceRequestValidation.mjs";
 import BlankWhsFormPrint from "./BlankWhsFormPrint";
 import PsychosocialSupportCard from "./PsychosocialSupportCard";
 import ServiceRequestOverview from "./ServiceRequestOverview";
@@ -67,7 +68,7 @@ export default function StaffServiceRequests({ embedded = false }) {
     if (!session?.access_token) return;
     setLoading(true);
     try {
-      const response = await fetch("/api/service-requests", {
+      const response = await fetch("/api/service-requests?scope=mine", {
         headers: headers(),
       });
       const body = await response.json();
@@ -143,7 +144,7 @@ export default function StaffServiceRequests({ embedded = false }) {
 
   const submit = async () => {
     const missing = requiredFields.find(
-      (field) => !String(details[field.id] || "").trim(),
+      (field) => !String(details[field.id] ?? "").trim(),
     );
     if (title.trim().length < 2 || missing) {
       setError(
@@ -153,12 +154,14 @@ export default function StaffServiceRequests({ embedded = false }) {
       );
       return;
     }
+    const validationError = validateServiceRequestDetails(type, details);
+    if (validationError) { setError(validationError); return; }
     setSaving(true);
     setError("");
     const requestKey = submissionKey || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
     setSubmissionKey(requestKey);
     try {
-      const response = await fetch("/api/service-requests", {
+      const response = await fetch("/api/service-requests?scope=mine", {
         method: "POST",
         headers: headers(),
         body: JSON.stringify({
@@ -166,7 +169,7 @@ export default function StaffServiceRequests({ embedded = false }) {
           title: `${typeMeta.label}: ${title.trim()}`,
           details: Object.fromEntries(
             Object.entries(details).filter(([, value]) =>
-              String(value || "").trim(),
+              String(value ?? "").trim(),
             ),
           ),
           submissionKey: requestKey,
@@ -179,8 +182,8 @@ export default function StaffServiceRequests({ embedded = false }) {
       setDetails({});
       setSubmissionKey("");
       if (draftKey) window.localStorage.removeItem(draftKey);
-      setMessage("Request submitted for administrator review.");
-      window.setTimeout(() => setMessage(""), 3200);
+      setMessage(["Request submitted for administrator review.", body.warning, body.notificationWarning].filter(Boolean).join(" "));
+      if (!body.warning && !body.notificationWarning) window.setTimeout(() => setMessage(""), 3200);
       await load();
     } catch (submitError) {
       setError(submitError.message || "Could not submit the request.");
@@ -189,22 +192,23 @@ export default function StaffServiceRequests({ embedded = false }) {
     }
   };
 
-  const withdraw = async (requestId) => {
+  const withdraw = async (requestRecord) => {
     if (!window.confirm("Withdraw this request? It cannot be restored."))
       return;
+    const requestId = requestRecord.id;
     setWithdrawingId(requestId);
     setError("");
     try {
-      const response = await fetch(`/api/service-requests/${requestId}`, {
+      const response = await fetch(`/api/service-requests/${requestId}?scope=mine`, {
         method: "PATCH",
         headers: headers(),
-        body: JSON.stringify({ action: "cancel" }),
+        body: JSON.stringify({ action: "cancel", loadedUpdatedAt: requestRecord.updated_at ?? null }),
       });
       const body = await response.json();
       if (!response.ok)
         throw new Error(body.error || "Could not withdraw the request.");
-      setMessage("Request withdrawn.");
-      window.setTimeout(() => setMessage(""), 3200);
+      setMessage(["Request withdrawn.", body.warning, body.notificationWarning].filter(Boolean).join(" "));
+      if (!body.warning && !body.notificationWarning) window.setTimeout(() => setMessage(""), 3200);
       await load();
     } catch (withdrawError) {
       setError(withdrawError.message || "Could not withdraw the request.");
@@ -414,12 +418,12 @@ export default function StaffServiceRequests({ embedded = false }) {
                     >
                       {(request.status || "submitted").replaceAll("_", " ")}
                     </span>
-                    {request.status === "submitted" ? (
+                    {request.status === "submitted" && !request.locked && !request.details?.whs_form_id ? (
                       <button
                         type="button"
                         className="ssr-withdraw"
                         disabled={withdrawingId === request.id}
-                        onClick={() => withdraw(request.id)}
+                        onClick={() => withdraw(request)}
                       >
                         {withdrawingId === request.id ? (
                           <Loader2 size={13} className="spin" />

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ShieldCheck, Clock, FileWarning, Users, AlertCircle } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
 import WhsComplianceDashboard from "./WhsComplianceDashboard";
 import CompletedWhsPrintButton from "./CompletedWhsPrintButton";
+import styles from "./WhsAuditFixes.module.css";
 
 export default function AdminWhsMonitor() {
   const { session } = useAuth();
@@ -12,20 +13,27 @@ export default function AdminWhsMonitor() {
   const [error, setError] = useState("");
   const [kindFilter, setKindFilter] = useState("all");
   const [personSort, setPersonSort] = useState("total"); // total | name | approved
+  const [loading, setLoading] = useState(false);
+  const loadingRef = useRef(false);
 
-  useEffect(() => {
-    if (!session?.access_token) return;
-    (async () => {
-      try {
-        const res = await fetch("/api/whs-monitor", { headers: { Authorization: `Bearer ${session.access_token}` } });
-        const payload = await res.json();
-        if (!res.ok) throw new Error(payload.error || "Could not load the WHS dashboard.");
-        setData(payload);
-      } catch (e) { setError(e.message); }
-    })();
+  const load = useCallback(async () => {
+    if (!session?.access_token || loadingRef.current) return;
+    loadingRef.current = true;
+    setLoading(true);
+    setError("");
+    setData(null);
+    try {
+      const res = await fetch("/api/whs-monitor", { headers: { Authorization: `Bearer ${session.access_token}` } });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error || "Could not load the WHS dashboard.");
+      setData(payload);
+    } catch (e) { setError(e.message || "Could not load the WHS dashboard."); }
+    finally { loadingRef.current = false; setLoading(false); }
   }, [session?.access_token]);
 
-  if (error) return <div className="wm"><p className="wm-error"><AlertCircle size={15} /> {error}</p></div>;
+  useEffect(() => { load(); }, [load]);
+
+  if (error) return <div className={`wm ${styles.root}`}><p className="wm-error" role="alert"><AlertCircle size={15} /> {error}</p><button type="button" className={styles.retry} disabled={loading} onClick={load}>Retry WHS dashboard</button></div>;
   if (!data) return <div className="wm"><p style={{ color: "#6b755f", fontWeight: 600 }}>Loading WHS dashboard…</p></div>;
 
   const { summary, byStatus, awaiting, people } = data;
@@ -40,7 +48,7 @@ export default function AdminWhsMonitor() {
   });
 
   return (
-    <div className="wm">
+    <div className={`wm ${styles.root}`}>
       <style>{`@media (min-width: 861px) { .wm .wm-print-queue-row { grid-template-columns: 130px minmax(120px,1fr) minmax(100px,160px) 90px auto; } }`}</style>
       <header className="wm-hero">
         <span><ShieldCheck size={17} /> Safety & governance · Admin</span>
@@ -48,6 +56,8 @@ export default function AdminWhsMonitor() {
         <p>Oversight of WHS records across the team — controlled drafts, toolbox talks and incident reports. See what's awaiting review and what each person has submitted.</p>
       </header>
 
+      {data.partial ? <p className={styles.notice} role="status">Partial dataset: {data.partialSources.join(", ")}. Counts and review queues cover loaded records only; older records may be omitted.</p> : null}
+      <button type="button" className={styles.retry} disabled={loading} onClick={load}>Refresh WHS dashboard</button>
       <div className="wm-summary">
         <div className="wm-sum"><div className="wm-sum-v">{summary.totalDrafts}</div><div className="wm-sum-l">Controlled drafts</div></div>
         <div className="wm-sum"><div className="wm-sum-v">{summary.totalTalks}</div><div className="wm-sum-l">Toolbox talks</div></div>
@@ -78,7 +88,7 @@ export default function AdminWhsMonitor() {
               </div>
             ))}
           </div>
-        ) : <p className="wm-empty">Nothing awaiting review. All submitted WHS records have been actioned.</p>}
+        ) : <p className="wm-empty">{kindFilter !== "all" ? "No loaded records match the selected type." : data.partial ? "Nothing awaiting review in the loaded records. The dataset is partial." : "No records are currently awaiting review in this dashboard."}</p>}
       </section>
 
       <section className="wm-card">
@@ -142,7 +152,7 @@ export default function AdminWhsMonitor() {
       <WhsComplianceDashboard />
 
       <p className="wm-note">
-        This dashboard monitors WHS records and field-form submissions in the system. Every staff submission is captured here for compliance auditing.
+        This dashboard monitors loaded WHS records and field-form submissions. Totals describe those records, not a sign-off that all WHS duties have been completed.
       </p>
     </div>
   );

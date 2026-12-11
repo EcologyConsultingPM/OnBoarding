@@ -7,7 +7,7 @@ const workbook = await read("components/OnboardingWorkbook.js");
 const report = await read("components/ProjectHealthReport.js");
 const api = await read("app/api/admin/project-tracker/route.js");
 
-assert.match(workbook, /\["setup", "tracker", "portfolio", "health", "closeout"\]\.includes\(view\)/, "Portfolio deep links and the other views must survive a reload.");
+assert.match(workbook, /\["setup", "tracker", "portfolio", "health", "closeout", "qa"\]\.includes\(view\)/, "Portfolio deep links and the other views must survive a reload.");
 assert.match(workbook, /mode === "adminprojects" \? \([\s\S]*?role="tablist"[\s\S]*?aria-label="Projects and Operations areas"/, "The project tabs must stay in the admin-only workspace.");
 assert.match(workbook, /aria-selected=\{projectsSubview === "portfolio"\}[\s\S]*?onClick=\{\(\) => setProjectsSubview\("portfolio"\)\}[\s\S]*?Portfolio tracker overview/, "Portfolio must be an independently selectable project tab.");
 assert.match(workbook, /aria-selected=\{projectsSubview === "health"\}[\s\S]*?onClick=\{\(\) => setProjectsSubview\("health"\)\}[\s\S]*?Health report/, "The health report must remain a separate project tab.");

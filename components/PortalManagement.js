@@ -80,23 +80,23 @@ const accessLabel = {
 const STAFF_DOMAIN_OPTIONS = [
   { key: "staff.notifications", label: "Notifications", description: "Assignments, task briefs and updates" },
   { key: "staff.projects", label: "My Projects", description: "Activities, tracker and requests" },
-  { key: "staff.timesheets", label: "Timesheets", description: "Tracker history and official time entry" },
+  { key: "staff.timesheets", label: "Project Tracker Entries", description: "Tracker history and official time entry" },
   { key: "staff.forms", label: "WHS & EC Forms", description: "Forms and internal governance" },
   { key: "staff.learning", label: "Learning & Development", description: "Approved training and Core Training" },
-  { key: "staff.domain_videos", label: "SaaS Domain Videos", description: "Video walkthroughs for navigating Staff Portal domains" },
+  { key: "staff.domain_videos", label: "Portal guides", description: "Video walkthroughs for navigating Staff Portal domains" },
   { key: "staff.species", label: "Species Profiles", description: "Flora, fauna and survey reference" },
-  { key: "staff.remote_operations", label: "Remote Operations", description: "Remote-work support and handover" },
+  { key: "staff.remote_operations", label: "Task Briefs & Remote Coordination", description: "Remote-work support and handover" },
 ];
 const DEFAULT_STAFF_DOMAINS = STAFF_DOMAIN_OPTIONS.map((option) => option.key);
 
 const ADMIN_DOMAIN_OPTIONS = [
   { key: "admin.projects", label: "Projects & Operations", description: "Project setup, tracker and health reporting" },
   { key: "admin.quote_pipeline", label: "Quote Pipeline", description: "Quote status and operational pipeline" },
-  { key: "admin.remote_operations", label: "Remote Operations Oversight", description: "Remote-work oversight and handovers" },
+  { key: "admin.remote_operations", label: "Task Briefs & Remote Coordination", description: "Remote-work oversight and handovers" },
   { key: "admin.whs", label: "WHS & Compliance", description: "WHS monitoring and internal governance" },
   { key: "admin.service_requests", label: "Service Requests", description: "Staff leave, training and equipment requests" },
   { key: "admin.learning", label: "Learning & Development Library", description: "Controlled learning resources and modules" },
-  { key: "admin.domain_videos", label: "SaaS Domain Videos", description: "Video walkthroughs for navigating Admin Portal domains" },
+  { key: "admin.domain_videos", label: "Portal guides", description: "Video walkthroughs for navigating Admin Portal domains" },
   { key: "admin.species", label: "Species Profiles & Survey Requirements", description: "Controlled flora, fauna and survey guidance" },
   { key: "admin.regulatory_watch", label: "Regulatory Watch", description: "Regulatory change monitoring and actions" },
   { key: "admin.portal_management", label: "Portal Management", description: "Staff list, roles and system controls" },

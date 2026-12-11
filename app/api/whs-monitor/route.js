@@ -16,14 +16,28 @@ export async function GET(request) {
     const denied = await requirePortalResource(access, "admin.whs_monitoring");
     if (denied) return denied;
 
-    const [{ data: drafts }, { data: talks }, { data: incidents }, firstAidResult, { data: usersData }] = await Promise.all([
-      access.admin.from("whs_drafts").select("id, title, document_type, status, created_by, review_date, updated_at"),
-      access.admin.from("toolbox_talk_records").select("id, status, created_by, updated_at"),
-      access.admin.from("incident_reports").select("id, status, created_by, incident_types, updated_at"),
-      access.admin.from("first_aid_kit_checks").select("id, checked_by, checked_by_name, check_date, selected_kits, restock_register, created_at, updated_at").order("created_at", { ascending: false }).limit(200),
-      access.admin.auth.admin.listUsers(),
+    const recordLimit = 1000;
+    const [draftResult, talkResult, incidentResult, firstAidResult, usersResult] = await Promise.all([
+      access.admin.from("whs_drafts").select("id, title, document_type, status, created_by, review_date, updated_at", { count: "exact" }).order("updated_at", { ascending: false }).limit(recordLimit),
+      access.admin.from("toolbox_talk_records").select("id, status, created_by, updated_at", { count: "exact" }).order("updated_at", { ascending: false }).limit(recordLimit),
+      access.admin.from("incident_reports").select("id, status, created_by, incident_types, updated_at", { count: "exact" }).order("updated_at", { ascending: false }).limit(recordLimit),
+      access.admin.from("first_aid_kit_checks").select("id, checked_by, checked_by_name, check_date, selected_kits, restock_register, created_at, updated_at", { count: "exact" }).order("created_at", { ascending: false }).limit(200),
+      access.admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
     ]);
-    const firstAidChecks = firstAidResult.error ? [] : (firstAidResult.data || []);
+    const sources = [["Controlled drafts", draftResult, recordLimit], ["Toolbox talks", talkResult, recordLimit], ["Incident reports", incidentResult, recordLimit], ["First aid checks", firstAidResult, 200]];
+    const unavailableSources = sources.filter(([, result]) => result.error).map(([name]) => name);
+    if (usersResult.error) unavailableSources.push("Team directory");
+    if (unavailableSources.length) {
+      return Response.json({ error: "Could not load all WHS monitoring records. Please retry.", unavailableSources }, { status: 503 });
+    }
+    const drafts = draftResult.data || [];
+    const talks = talkResult.data || [];
+    const incidents = incidentResult.data || [];
+    const firstAidChecks = firstAidResult.data || [];
+    const usersData = usersResult.data;
+    // Count metadata detects both our explicit caps and a lower server row cap.
+    const partialSources = sources.filter(([, result, limit]) => result.count != null ? result.count > (result.data || []).length : (result.data || []).length >= limit).map(([name]) => name);
+    if (usersData?.total != null ? usersData.total > (usersData.users || []).length : (usersData?.users || []).length >= 1000) partialSources.push("Team directory");
 
     const emailById = new Map((usersData?.users || []).map((u) => [u.id, u.email]));
     const nameFrom = (id) => emailById.get(id) || "Unknown";
@@ -73,6 +87,9 @@ export async function GET(request) {
       people: Array.from(people.values()).sort((a, b) => (b.drafts + b.talks + b.incidents + b.firstAid) - (a.drafts + a.talks + a.incidents + a.firstAid)),
       firstAid: firstAidChecks.map((check) => ({ id: check.id, check_date: check.check_date, checked_by_name: check.checked_by_name || nameFrom(check.checked_by) })),
       firstAidUnavailable: Boolean(firstAidResult.error),
+      partial: partialSources.length > 0,
+      partialSources,
+      recordLimit,
     });
   } catch (error) {
     return serverError(error);
