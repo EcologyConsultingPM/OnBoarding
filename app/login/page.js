@@ -17,13 +17,15 @@ const PORTALS = {
     label: "Admin",
     Icon: Shield,
     title: "Admin portal",
-    blurb: "Draft the onboarding: edit rows, build modules, manage sign-offs, add links, and grant access.",
+    blurb: "",
+    cardBackground: "#cde5da", cardColor: "#410101", titleColor: "#625a04", iconBackground: "#3b4e46",
   },
   staff: {
     label: "Staff",
     Icon: Users,
     title: "Staff portal",
-    blurb: "Work through your onboarding: open links, add notes and dates, and tick items off as you go.",
+    blurb: "",
+    cardBackground: "#efe4f7", cardColor: "#e8ccff", titleColor: "#000329", iconBackground: "#210533",
   },
 };
 
@@ -148,7 +150,7 @@ export default function LoginPage() {
           <div style={{ maxWidth: 520, textShadow: "0 2px 12px rgba(6,18,12,0.55)" }}>
             <div style={{ fontFamily: FONT, fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: "#e7c979", marginBottom: 18 }}>Phascolarctos cinereus — Blue Mountains, NSW</div>
             <h1 style={{ fontFamily: FONT, fontWeight: 400, fontSize: 50, lineHeight: 1.06, letterSpacing: "-0.015em", margin: "0 0 16px" }}>The field starts here.</h1>
-            <p style={{ fontSize: 15.5, lineHeight: 1.6, color: "rgba(242,246,239,0.82)", margin: 0, maxWidth: "44ch" }}>Your induction, competencies, WHS forms and project allocations — one place, from day one to accreditation.</p>
+            <p style={{ fontSize: 15.5, lineHeight: 1.6, color: "rgba(242,246,239,0.82)", margin: 0, maxWidth: "44ch" }}>All your operational tracking and project management in one place</p>
           </div>
           <div style={{ display: "flex", gap: 26, fontFamily: FONT, fontSize: 10.5, letterSpacing: "0.12em", textTransform: "uppercase", color: "rgba(242,246,239,0.55)", flexWrap: "wrap" }}>
             <span>Internal use only</span><span>ISO 45001 aligned</span>
@@ -190,18 +192,18 @@ export default function LoginPage() {
                 key={key} type="button" onClick={() => choosePortal(key)}
                 style={{
                   display: "flex", alignItems: "center", gap: 14, textAlign: "left", width: "100%",
-                  border: `1.5px solid ${C.line}`, borderRadius: 12, padding: "16px 16px", background: "#fff",
+                  border: `1.5px solid ${C.line}`, borderRadius: 12, padding: "16px 16px", background: p.cardBackground, color: p.cardColor,
                   cursor: "pointer", fontFamily: FONT,
                 }}
               >
                 <span style={{
                   flexShrink: 0, width: 44, height: 44, borderRadius: 10, display: "flex", alignItems: "center",
-                  justifyContent: "center", background: C.green900,
+                  justifyContent: "center", background: p.iconBackground,
                 }}>
                   <Icon size={22} color="#fff" strokeWidth={2.2} />
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  <span style={{ fontSize: 15.5, fontWeight: 900, color: C.ink }}>{p.title}</span>
+                  <span style={{ fontSize: 15.5, fontWeight: 900, color: p.titleColor }}>{p.title}</span>
                   <span style={{ fontSize: 12.5, fontWeight: 600, color: C.inkSoft, lineHeight: 1.45 }}>{p.blurb}</span>
                 </span>
               </button>
