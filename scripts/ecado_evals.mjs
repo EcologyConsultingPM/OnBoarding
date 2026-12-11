@@ -91,16 +91,16 @@ const byRule = (findings, ruleId) => findings.filter((f) => f.ruleId === ruleId)
 // -------------------------------------------------------- survey windows
 {
   const t = T.survey_window;
-  const missed = run({ activities: [{ id: "a1", projectId: "p1", name: "Fauna survey", status: "not_commenced", surveyWindowEnd: day(-2) }] });
+  const missed = run({ projects: [{ id: "p1", status: "active" }], activities: [{ id: "a1", projectId: "p1", name: "Fauna survey", status: "not_commenced", surveyWindowEnd: day(-2) }] });
   check("missed survey window is critical", byRule(missed, "survey.window_missed")[0]?.rating === "critical");
 
-  const closing = run({ activities: [{ id: "a2", projectId: "p1", name: "Fauna survey", status: "not_commenced", surveyWindowEnd: day(Math.max(1, t.highClosingWithinDays - 1)) }] });
+  const closing = run({ projects: [{ id: "p1", status: "active" }], activities: [{ id: "a2", projectId: "p1", name: "Fauna survey", status: "not_commenced", surveyWindowEnd: day(Math.max(1, t.highClosingWithinDays - 1)) }] });
   check("closing survey window is high", byRule(closing, "survey.window_closing")[0]?.rating === "high");
 
-  const completed = run({ activities: [{ id: "a3", projectId: "p1", name: "Fauna survey", status: "completed", actualDate: day(-5), surveyWindowEnd: day(-2) }] });
+  const completed = run({ projects: [{ id: "p1", status: "active" }], activities: [{ id: "a3", projectId: "p1", name: "Fauna survey", status: "completed", actualDate: day(-5), surveyWindowEnd: day(-2) }] });
   check("completed activity does not raise a missed window", byRule(completed, "survey.window_missed").length === 0);
 
-  const far = run({ activities: [{ id: "a4", projectId: "p1", name: "Fauna survey", status: "not_commenced", surveyWindowEnd: day(90) }] });
+  const far = run({ projects: [{ id: "p1", status: "active" }], activities: [{ id: "a4", projectId: "p1", name: "Fauna survey", status: "not_commenced", surveyWindowEnd: day(90) }] });
   check("survey window far out is not raised", byRule(far, "survey.window_closing").length === 0);
 }
 
@@ -174,6 +174,7 @@ const byRule = (findings, ruleId) => findings.filter((f) => f.ruleId === ruleId)
 {
   const findings = run({
     incidents: [{ id: "i1", ref: "WHS-1", status: "open", notifiable: true, occurredAt: day(-3) }],
+    projects: [{ id: "p1", status: "active" }],
     activities: [{ id: "a1", projectId: "p1", name: "Survey", status: "not_commenced", surveyWindowEnd: day(-1) }],
     regulatoryChanges: [{ id: "r1", title: "Change", status: "new", detectedAt: day(-40) }],
   });

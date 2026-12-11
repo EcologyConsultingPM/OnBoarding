@@ -242,6 +242,9 @@ try {
   check("viewer wildcard cannot match allowlist email", () => { assert.equal(response.status, 404); assert.equal(calls.filter((call) => call.role === "reader").length, 0); });
   reset(); database.ecado_viewers[0].revoked_at = NOW.toISOString(); response = await POST(request({ kind: "daily" }));
   check("revoked viewer denied before collection", () => assert.equal(response.status, 404));
+  check("concealed viewer denial is private and never cached", () => { assert.equal(response.headers.get("Cache-Control"), "private, no-store"); assert.equal(response.headers.get("Vary"), "Authorization"); });
+  reset(); globalThis.__ecadoAccess = { error: "Unauthenticated" }; response = await POST(request({ kind: "program" }));
+  check("unauthenticated caller receives private404 before any reader or writer activity", () => { assert.equal(response.status, 404); assert.equal(response.headers.get("Cache-Control"), "private, no-store"); assert.equal(response.headers.get("Vary"), "Authorization"); assert.equal(calls.length, 0); });
   reset(); let output = await run("{");
   check("malformed request fails before operational reads", () => { assert.equal(output.response.status, 400); assert.equal(calls.filter((call) => call.role === "reader").length, 0); });
   reset(); output = await run({ kind: "scheduled" });
