@@ -17,13 +17,15 @@ const PORTALS = {
     label: "Admin",
     Icon: Shield,
     title: "Admin portal",
-    blurb: "Draft the onboarding: edit rows, build modules, manage sign-offs, add links, and grant access.",
+    blurb: "",
+    cardBackground: "#cde5da", cardColor: "#410101", titleColor: "#625a04", iconBackground: "#3b4e46",
   },
   staff: {
     label: "Staff",
     Icon: Users,
     title: "Staff portal",
-    blurb: "Work through your onboarding: open links, add notes and dates, and tick items off as you go.",
+    blurb: "",
+    cardBackground: "#efe4f7", cardColor: "#e8ccff", titleColor: "#000329", iconBackground: "#210533",
   },
 };
 
@@ -190,18 +192,18 @@ export default function LoginPage() {
                 key={key} type="button" onClick={() => choosePortal(key)}
                 style={{
                   display: "flex", alignItems: "center", gap: 14, textAlign: "left", width: "100%",
-                  border: `1.5px solid ${C.line}`, borderRadius: 12, padding: "16px 16px", background: "#fff",
+                  border: `1.5px solid ${C.line}`, borderRadius: 12, padding: "16px 16px", background: p.cardBackground, color: p.cardColor,
                   cursor: "pointer", fontFamily: FONT,
                 }}
               >
                 <span style={{
                   flexShrink: 0, width: 44, height: 44, borderRadius: 10, display: "flex", alignItems: "center",
-                  justifyContent: "center", background: C.green900,
+                  justifyContent: "center", background: p.iconBackground,
                 }}>
                   <Icon size={22} color="#fff" strokeWidth={2.2} />
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  <span style={{ fontSize: 15.5, fontWeight: 900, color: C.ink }}>{p.title}</span>
+                  <span style={{ fontSize: 15.5, fontWeight: 900, color: p.titleColor }}>{p.title}</span>
                   <span style={{ fontSize: 12.5, fontWeight: 600, color: C.inkSoft, lineHeight: 1.45 }}>{p.blurb}</span>
                 </span>
               </button>
