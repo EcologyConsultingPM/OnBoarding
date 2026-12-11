@@ -27,7 +27,7 @@ function load(file, mocks = {}) {
   m._compile(code, filename); return m.exports;
 }
 const engineUrl = pathToFileURL(path.join(root, 'lib/qa/engine.mjs')).href;
-const helperSource = (await readFile(path.join(root, 'lib/qa/server.js'), 'utf8')).replace("'./engine.mjs'", JSON.stringify(engineUrl));
+const helperSource = (await readFile(path.join(root, 'lib/qa/server.js'), 'utf8')).replace("'./engine.mjs'", JSON.stringify(engineUrl)).replace("'./configuration.mjs'", JSON.stringify(pathToFileURL(path.join(root, 'lib/qa/configuration.mjs')).href));
 const helpers = await import(`data:text/javascript;base64,${Buffer.from(helperSource).toString('base64')}`);
 const pdfLib = load('lib/qa/pdf.js', { './engine.mjs': engine });
 const { buildProjectQAPdf, MAX_QA_PDF_PAGES } = pdfLib;

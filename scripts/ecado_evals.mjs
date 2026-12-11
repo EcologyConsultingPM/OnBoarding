@@ -228,8 +228,8 @@ const byRule = (findings, ruleId) => findings.filter((f) => f.ruleId === ruleId)
   const live = Object.entries(SOURCES).filter(([, spec]) => spec.enabled).map(([name]) => name);
   const dormant = Object.entries(SOURCES).filter(([, spec]) => !spec.enabled).map(([name]) => name);
 
-  const EXPECTED_LIVE = ["projects", "activities", "incidents", "serviceRequests", "regulatoryChanges", "deliverables", "allocations", "capacity", "certifications", "quotes"];
-  const EXPECTED_DORMANT = ["leave", "correctiveActions"];
+  const EXPECTED_LIVE = ["projects", "activities", "incidents", "serviceRequests", "regulatoryChanges", "deliverables", "allocations", "capacity", "leave", "finances", "certifications", "quotes"];
+  const EXPECTED_DORMANT = ["correctiveActions"];
 
   check("live feeds match the recorded expectation", JSON.stringify(live.sort()) === JSON.stringify([...EXPECTED_LIVE].sort()),
     `live=[${live.sort()}]`);

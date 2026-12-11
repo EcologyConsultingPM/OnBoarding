@@ -22,15 +22,17 @@
   --blue: #4197d0;
   --earth: #a87c4f;
   --ink: #263f39;
-  --muted: #63766d;
+  --muted: #4d6056;
   --line: #dce5dc;
   font-family: ECQuicksand, Quicksand, sans-serif;
   color: var(--ink);
   max-width: 1550px;
   margin: 0 auto;
-  padding: 28px 24px 48px;
+  padding: 20px 24px 36px;
+  font-size: 14px;
+  line-height: 1.6;
   min-height: 100vh;
-  background: linear-gradient(150deg, #f4f7f1 0%, #f8faf7 52%, #eff5f5 100%);
+  background: #f4f6f2;
   box-sizing: border-box;
 }
 .root * {
@@ -65,15 +67,15 @@
   justify-content: space-between;
   align-items: center;
   gap: 24px;
-  padding: 20px 6px 27px;
+  padding: 4px 0 20px;
 }
 .brandline {
   display: flex;
   align-items: center;
   gap: 20px;
-  font-size: 11px;
-  letter-spacing: 1.3px;
-  text-transform: uppercase;
+  font-size: 14px;
+  letter-spacing: normal;
+  text-transform: none;
   color: var(--muted);
   font-weight: 700;
 }
@@ -95,10 +97,10 @@
   border-radius: 50%;
 }
 .hero h1 {
-  font-size: clamp(27px, 3.2vw, 43px);
+  font-size: clamp(26px, 2.6vw, 32px);
   font-weight: 600;
-  letter-spacing: -1.4px;
-  margin: 21px 0 7px;
+  letter-spacing: -0.5px;
+  margin: 12px 0 6px;
   color: var(--teal);
   line-height: 1.15;
 }
@@ -124,15 +126,15 @@
   color: var(--teal);
   background: white;
   padding: 11px 14px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 .previewLabel {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: 1px;
   color: var(--green);
-  text-transform: uppercase;
+  text-transform: none;
 }
 .previewBanner {
   display: flex;
@@ -142,7 +144,7 @@
   border-radius: 8px;
   background: #eaf4fb;
   color: #28556f;
-  font-size: 12px;
+  font-size: 14px;
   padding: 11px 14px;
   line-height: 1.6;
 }
@@ -168,13 +170,13 @@
   flex-shrink: 0;
 }
 .accessNote p {
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.7;
   margin: 0;
 }
 .workspace {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
@@ -193,9 +195,9 @@
 }
 .eyebrow {
   display: block;
-  font-size: 10px;
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
+  font-size: 14px;
+  letter-spacing: normal;
+  text-transform: none;
   font-weight: 700;
   color: var(--muted);
 }
@@ -210,7 +212,7 @@
 .directoryHead h2 > span {
   background: #eaf0e7;
   color: var(--green);
-  font-size: 11px;
+  font-size: 14px;
   padding: 3px 7px;
   border-radius: 5px;
 }
@@ -239,7 +241,7 @@
   width: 100%;
   border: none;
   background: transparent;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ink);
 }
 .search input:focus {
@@ -250,7 +252,7 @@
   outline-offset: 2px;
 }
 .directoryHint {
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.6;
   color: var(--muted);
   padding: 0 3px;
@@ -296,14 +298,14 @@
 }
 .client {
   display: block;
-  font-size: 11px;
+  font-size: 14px;
   color: var(--muted);
   margin: 4px 0 12px;
   line-height: 1.5;
 }
 .member,
 .readLabel {
-  font-size: 10px;
+  font-size: 14px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -320,7 +322,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 7px 12px;
-  font-size: 11px;
+  font-size: 14px;
   border-top: 1px solid #dce6d6;
   padding-top: 10px;
   color: var(--teal);
@@ -333,7 +335,7 @@
 }
 .cardQA {
   display: block;
-  font-size: 10px;
+  font-size: 14px;
   color: var(--muted);
   margin-top: 9px;
 }
@@ -341,7 +343,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 10px;
+  font-size: 14px;
   color: var(--muted);
   gap: 5px;
   margin-top: 17px;
@@ -355,7 +357,7 @@
   border: 0;
   background: transparent;
   color: var(--teal);
-  font-size: 10px;
+  font-size: 14px;
   padding: 5px 0;
 }
 .detail {
@@ -367,8 +369,8 @@
   overflow: hidden;
 }
 .detailHeader {
-  padding: 27px 28px 21px;
-  background: linear-gradient(110deg, #fff, #f2f7ee);
+  padding: 20px 24px;
+  background: #f8faf6;
   border-bottom: 1px solid #e6ebe3;
 }
 .detailHeader h2 {
@@ -388,7 +390,7 @@
 .badge {
   display: inline-flex;
   align-items: center;
-  font-size: 10px;
+  font-size: 14px;
   font-weight: 700;
   padding: 5px 8px;
   border-radius: 5px;
@@ -412,7 +414,7 @@
   gap: 5px;
   align-items: center;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 14px;
 }
 .tabs {
   display: flex;
@@ -433,7 +435,7 @@
   background: transparent;
   padding: 16px 12px 13px;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
 }
 .tabs > button.activeTab {
@@ -441,13 +443,13 @@
   color: var(--green);
 }
 .tabs button > span {
-  font-size: 10px;
+  font-size: 14px;
   background: #edf2e9;
   border-radius: 4px;
   padding: 2px 5px;
 }
 .panel {
-  padding: 25px 27px;
+  padding: 22px 24px;
 }
 .section + .section {
   margin-top: 27px;
@@ -476,7 +478,7 @@
   margin-bottom: 12px;
 }
 .description {
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.85;
   color: #536960;
   margin: 0 0 19px;
@@ -495,12 +497,12 @@
   min-width: 0;
 }
 .facts dt {
-  font-size: 10px;
+  font-size: 14px;
   color: var(--muted);
   margin-bottom: 6px;
 }
 .facts dd {
-  font-size: 12px;
+  font-size: 14px;
   margin: 0;
   font-weight: 600;
   line-height: 1.7;
@@ -526,7 +528,7 @@
 }
 .metrics span {
   display: block;
-  font-size: 10px;
+  font-size: 14px;
   color: var(--muted);
   margin-bottom: 9px;
 }
@@ -541,13 +543,13 @@
   color: #a34535;
 }
 .note {
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.85;
   color: var(--muted);
   margin: 13px 0;
 }
 .warning {
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.75;
   padding: 10px 12px;
   background: #f8f0e6;
@@ -559,7 +561,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 14px;
-  font-size: 11px;
+  font-size: 14px;
   color: var(--muted);
   margin: 11px 0 9px;
 }
@@ -577,7 +579,7 @@
   display: block;
   height: 100%;
   border-radius: 5px;
-  background: linear-gradient(90deg, #3b7438, #76a976);
+  background: #3b7438;
 }
 .smallStats {
   display: flex;
@@ -585,7 +587,7 @@
   gap: 13px 24px;
   margin: 16px 0 21px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
 }
 .smallStats strong {
   color: var(--ink);
@@ -607,10 +609,10 @@
 }
 .gates > div > strong {
   color: var(--green);
-  font-size: 12px;
+  font-size: 14px;
 }
 .gates > div > span:not(.badge) {
-  font-size: 10px;
+  font-size: 14px;
   line-height: 1.5;
   min-height: 30px;
 }
@@ -639,7 +641,7 @@
   place-items: center;
   background: #e9f0e4;
   color: var(--green);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   flex-shrink: 0;
 }
@@ -648,19 +650,19 @@
 }
 .team strong {
   display: block;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .team div > span {
   display: block;
-  font-size: 10px;
+  font-size: 14px;
   color: var(--muted);
   line-height: 1.7;
   margin-top: 4px;
 }
 .you {
-  font-size: 9px;
+  font-size: 14px;
   font-weight: 700;
   display: inline-block;
   color: var(--green);
@@ -680,14 +682,14 @@
   border-collapse: collapse;
   min-width: 590px;
   text-align: left;
-  font-size: 11px;
+  font-size: 14px;
 }
 .tableWrap th {
   padding: 11px 13px;
   background: #f3f6ef;
   font-weight: 700;
   color: #5d7062;
-  font-size: 10px;
+  font-size: 14px;
   white-space: nowrap;
 }
 .tableWrap td {
@@ -700,7 +702,7 @@
   min-width: 155px;
 }
 .tableWrap td > strong {
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.7;
   display: block;
   overflow-wrap: anywhere;
@@ -708,21 +710,21 @@
 .tableWrap small {
   display: block;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 14px;
   line-height: 1.7;
   margin-top: 4px;
 }
 .assignee {
   display: block;
   margin-bottom: 7px;
-  font-size: 11px;
+  font-size: 14px;
 }
 .assignee small {
-  font-size: 9px;
+  font-size: 14px;
   margin: 0;
 }
 .textLink {
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.7;
   font-weight: 700;
   color: var(--green);
@@ -779,11 +781,11 @@
   margin-bottom: 8px;
 }
 .scheduleTitle strong {
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.7;
 }
 .schedule li > div > span {
-  font-size: 11px;
+  font-size: 14px;
   color: var(--muted);
 }
 .scheduleMeta {
@@ -791,7 +793,7 @@
   align-items: center;
   gap: 12px;
   margin-top: 10px;
-  font-size: 10px;
+  font-size: 14px;
   color: var(--muted);
 }
 .stageList {
@@ -807,13 +809,13 @@
   border-bottom: 1px solid #edf0e8;
 }
 .stageList strong {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.7;
 }
 .stageList small {
   display: block;
-  font-size: 10px;
+  font-size: 14px;
   line-height: 1.7;
   color: var(--muted);
   margin-top: 3px;
@@ -824,13 +826,13 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 10px;
+  font-size: 14px;
   line-height: 1.7;
   color: var(--muted);
   background: #fafbf8;
 }
 .empty {
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.8;
   color: var(--muted);
   padding: 20px;
@@ -853,7 +855,7 @@
   border: 1px solid #e8cdc0;
   border-radius: 7px;
   color: #8b4030;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.7;
   margin: 12px;
 }
@@ -867,7 +869,7 @@
   gap: 8px;
   color: var(--muted);
   padding: 10px 14px;
-  font-size: 11px;
+  font-size: 14px;
 }
 .spin {
   animation: spin 1.2s linear infinite;
@@ -920,7 +922,7 @@
   }
   .tabs > button {
     padding: 14px 9px;
-    font-size: 11px;
+    font-size: 14px;
   }
   .stageList > div {
     grid-template-columns: 1fr 115px;
@@ -930,7 +932,7 @@
     gap: 14px;
   }
   .brandline > span {
-    font-size: 9px;
+    font-size: 14px;
     letter-spacing: 0.7px;
   }
 }
@@ -954,7 +956,7 @@
     margin-top: 20px;
   }
   .hero p {
-    font-size: 12px;
+    font-size: 14px;
   }
   .brandline img {
     width: 112px;
@@ -968,7 +970,7 @@
     margin-top: 3px;
   }
   .accessNote p {
-    font-size: 11px;
+    font-size: 14px;
   }
   .workspace {
     grid-template-columns: minmax(0, 1fr);
@@ -1026,7 +1028,7 @@
   .previewBanner {
     align-items: flex-start;
     flex-wrap: wrap;
-    font-size: 10px;
+    font-size: 14px;
     padding: 10px;
   }
   .previewBanner a {
@@ -1040,10 +1042,10 @@
   }
   .tabs > button {
     padding: 15px 10px;
-    font-size: 11px;
+    font-size: 14px;
   }
   .heroActions .secondaryButton {
-    font-size: 11px;
+    font-size: 14px;
     padding: 10px 12px;
   }
 }
@@ -1055,3 +1057,11 @@
     transition: none;
   }
 }
+
+/* Own the navigation cascade within this light staff workspace. */
+.heroActions :global(.workspace-nav) { margin: 0; padding: 0; font-family: inherit; gap: 10px; }
+.heroActions :global(.workspace-nav__home),
+.heroActions :global(.workspace-nav__button) { color: #1a4e43; background: #fff; border: 1px solid #bbcdbd; font-family: inherit; font-size: 14px; min-height: 44px; padding: 10px 14px; }
+.root .lockedNote { color: #704a22; font-size: 14px; line-height: 1.6; }
+.root .iconButton { min-width: 44px; min-height: 44px; }
+.root .pagination button { min-height: 44px; padding: 6px; }

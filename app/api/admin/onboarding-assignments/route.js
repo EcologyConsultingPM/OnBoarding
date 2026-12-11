@@ -79,10 +79,19 @@ export async function DELETE(request) {
       source_table: "assigned_modules",
       source_id: module.id,
     }));
-    const eventResult = await access.admin.from("portal_events").insert(eventRows);
-    if (eventResult.error) throw new Error(eventResult.error.message);
+    // Deletion is already committed. A notification outage must not turn it
+    // into a retryable removal failure or reveal provider diagnostics to staff.
+    let notificationSent = false;
+    let notificationWarning = null;
+    try {
+      const eventResult = await access.admin.from("portal_events").insert(eventRows);
+      if (eventResult.error) throw eventResult.error;
+      notificationSent = true;
+    } catch {
+      notificationWarning = "The onboarding assignment was removed, but its portal notification could not be recorded.";
+    }
 
-    return Response.json({ ok: true, removed_count: removed.length });
+    return Response.json({ ok: true, removed_count: removed.length, notificationSent, notificationWarning });
   } catch (error) {
     return serverError(error);
   }

@@ -13,6 +13,7 @@ const projectRoute = await read("app/api/projects/[projectId]/route.js");
 const activitiesRoute = await read("app/api/projects/[projectId]/activities/route.js");
 const staffCapacity = await read("components/StaffCapacityPlanner.js");
 const styles = await read("app/globals.css");
+const scheduleSql = await read("sql/2026-12-11-project-schedule-atomic.sql");
 
 assert.match(staffTracker, /id: "activities", label: "Work activities"/, "Staff Project Tracker must expose a Work activities tab.");
 assert.match(staffTracker, /You can update only work allocated to you/, "Staff must be told their update permission is limited to their own assignments.");
@@ -53,14 +54,14 @@ assert.match(setup, /updateScheduleStatus/, "Schedule status changes must use th
 assert.match(setup, /updateScheduleProgress/, "Schedule completion changes must use the dedicated Schedule update handler.");
 assert.match(setup, /status === "completed" \? 100/, "Completing a Schedule line must set completion to 100%.");
 
-assert.match(projectRoute, /let linkedActivityUpdates = 0/, "Schedule saves must track linked Work Activity updates.");
-assert.match(projectRoute, /\.eq\("schedule_item_id", savedItem\.id\)/, "Schedule saves must locate linked Work Activities by schedule item.");
-assert.match(projectRoute, /start_date: activityStartDate,\s*due_date: activityDueDate/, "Schedule saves must copy revised Schedule dates to linked Work Activities.");
-assert.match(projectRoute, /const datesChanged = activity\.start_date !== activityStartDate/, "Schedule saves must detect linked Work Activity date changes.");
-assert.match(projectRoute, /Dates synchronised to/, "Schedule-driven date changes must be auditable in Work Activity history.");
-assert.match(projectRoute, /locked: savedItem\.locked === true/, "The Schedule lock must apply to linked staff work activities.");
-assert.match(projectRoute, /project_activity_history/, "Schedule-driven Work Activity changes must remain auditable.");
-assert.match(projectRoute, /linkedActivityUpdates/, "Schedule saves must return the number of linked Work Activities updated.");
+assert.match(projectRoute, /rpc\("ec_save_project_schedule"/, "Non-QA schedule saves must call the atomic schedule transaction.");
+assert.match(scheduleSql, /schedule_item_id=saved_row.id/, "Schedule saves must locate linked Work Activities by schedule item.");
+assert.match(scheduleSql, /start_date=start_day::date,due_date=end_day::date/, "Schedule saves must copy revised Schedule dates to linked Work Activities atomically.");
+assert.match(scheduleSql, /date_changed:=activity.start_date IS DISTINCT FROM/, "Schedule saves must detect linked date changes.");
+assert.match(scheduleSql, /dates synchronised atomically/, "Schedule-driven dates must be auditable.");
+assert.match(scheduleSql, /locked=saved_row.locked/, "The Schedule lock must apply to linked staff activities.");
+assert.match(scheduleSql, /INSERT INTO public.project_activity_history/, "Schedule-driven changes must remain auditable in the same transaction.");
+assert.match(scheduleSql, /'linkedActivityUpdates',updates/, "Schedule saves must return the linked activity update count.");
 
 assert.match(activitiesRoute, /function planIdentity\(row\)/, "Activity saves must define a stable plan identity for stale local drafts.");
 assert.match(activitiesRoute, /existingByPlanIdentity/, "Activity saves must index existing planned activities for safe retry recovery.");

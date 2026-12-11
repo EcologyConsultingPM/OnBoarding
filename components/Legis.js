@@ -210,6 +210,7 @@ export default function Legis({ compact = false }) {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not generate this week's Legis briefing.");
       await loadBrief();
+      if (data.ok === false) setError(`${data.warning || "Legis delivery is pending; saved briefing remains available."}${data.code ? ` (${data.code})` : ""}`);
     } catch (generationError) {
       setError(generationError.message || "Could not generate this week's Legis briefing.");
     } finally {
@@ -232,7 +233,7 @@ export default function Legis({ compact = false }) {
   };
 
   if (loading) return <div className="lg-loading"><Loader2 size={16} className="spin" /> Loading Legis…</div>;
-  if (error) return <p className="lg-error"><AlertCircle size={14} /> {error}</p>;
+  if (error && !brief) return <p className="lg-error"><AlertCircle size={14} /> {error}</p>;
 
   if (!brief || brief.status !== "ready") {
     return (
@@ -258,6 +259,7 @@ export default function Legis({ compact = false }) {
 
   return (
     <div className={`lg${compact ? " lg-compact" : ""}`}>
+      {error || brief.error_message ? <p className="lg-error" role="alert"><AlertCircle size={14} /> {error || brief.error_message} · Saved briefing retained; retry generation to reconcile pending delivery.</p> : null}
       <style>{`
         .lg { background: #F1F2F4; color: #0F172A; padding: 16px; border-radius: 10px; }
         .lg h3 { color: #001F54; font-weight: 700; }

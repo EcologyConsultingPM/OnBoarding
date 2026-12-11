@@ -44,7 +44,7 @@ assert.match(staffProjectTracker, /const projectTimesheetHistory = board\?\.entr
 assert.match(staffProjectTracker, /Read-only project record/, "The project history tab must visibly identify itself as read-only.");
 assert.match(staffProjectTracker, /entries cannot be edited here/, "The project history tab must state that editing remains unavailable to staff.");
 assert.match(staffMyProjects, /<StaffProjectOverview \/>/, "My Projects now opens the requested broad read-only brief; the protected assigned tracker remains separate.");
-assert.match(await read("components/StaffProjectOverview.js"), /href="\/staff\/project-tracker"/, "The brief must retain a link to the controlled assigned tracker and its existing history tabs.");
+assert.match(await read("components/StaffProjectOverview.js"), /staffProjectWorkHref\("\/staff\/project-tracker", project\.id/, "The brief must retain a contextual link to the controlled assigned tracker and its existing history tabs.");
 assert.match(trackerRoute, /refreshProjectTrackerAllocation\(access, projectId, allocationId\)/, "Administrator corrections must use the shared allocation recalculator.");
 assert.match(allocationTotals, /loadTrackerChargeRates\(access\.admin, \[projectId\]\)/, "Allocation recalculation must load only that project's confirmed charge card.");
 assert.match(allocationTotals, /trackerEntryChargeTotal\(entry, ratesByProject, legacyRate\)/, "Corrections must preserve trusted snapshots without repricing unstamped historical entries at a new card.");

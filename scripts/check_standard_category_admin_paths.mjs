@@ -129,21 +129,23 @@ await check("single activity PATCH preserves exact legacy/null and rejects inval
 await check("bulk activity validation is whole-batch, retains original legacy/null and requires standard new values", async () => {
   for (const category of [undefined, "", "Another legacy", "Reporting ", null]) {
     const db = mockDatabase(fixture());
-    const activities = [{ id: activityId, title: "BAR mapping" }, { title: "Brand new unique activity", taskCategory: category }];
+    const activities = [{ id: activityId, title: "BAR mapping", loadedUpdatedAt: db.tables.project_activities[0].updated_at }, { title: "Brand new unique activity", taskCategory: category }];
     const r = await loadRoutes(db).collection.PUT(request({ activities }, "PUT"), params);
     assert.equal(r.status, 400, JSON.stringify(await r.clone().json())); assert.equal(writes(db).length, 0, "Later invalid rows cannot cause partial saves");
   }
   for (const original of ["Mapping", "  legacy  ", null, ""]) {
     const before = fixture(); before.project_activities[0].task_category = original; const db = mockDatabase(before);
-    const r = await loadRoutes(db).collection.PUT(request({ activities: [{ id: activityId, title: "BAR mapping", taskCategory: original ?? "" }] }, "PUT"), params);
+    const r = await loadRoutes(db).collection.PUT(request({ activities: [{ id: activityId, title: "BAR mapping", loadedUpdatedAt: before.project_activities[0].updated_at, taskCategory: original ?? "" }] }, "PUT"), params);
     assert.equal(r.status, 200, JSON.stringify(await r.clone().json())); assert.equal(db.tables.project_activities[0].task_category, original); protectedTables(db, before);
   }
   for (const category of expected) {
     const before = fixture(), db = mockDatabase(before);
-    const r = await loadRoutes(db).collection.PUT(request({ activities: [{ title: "Brand new unique activity", taskCategory: category }] }, "PUT"), params);
+    // Category coverage is independent of generated-row atomicity, covered in
+    // check_integration_projects_sql.mjs. Link this new row to a saved schedule.
+    const r = await loadRoutes(db).collection.PUT(request({ activities: [{ title: "Brand new unique activity", taskCategory: category, scheduleItemId: scheduleId }] }, "PUT"), params);
     assert.equal(r.status, 200, JSON.stringify(await r.clone().json())); assert.equal(db.tables.project_activities.find((row) => row.title === "Brand new unique activity").task_category, category); protectedTables(db, before);
   }
-  const db = mockDatabase(fixture()); const r = await loadRoutes(db).collection.PUT(request({ activities: [{ id: activityId, title: "BAR mapping", taskCategory: "Unapproved" }] }, "PUT"), params);
+  const db = mockDatabase(fixture()); const r = await loadRoutes(db).collection.PUT(request({ activities: [{ id: activityId, title: "BAR mapping", loadedUpdatedAt: db.tables.project_activities[0].updated_at, taskCategory: "Unapproved" }] }, "PUT"), params);
   assert.equal(r.status, 400); assert.equal(writes(db).length, 0);
 });
 await check("capacity materialisation demands a standard category and keeps hours/membership guards", async () => {

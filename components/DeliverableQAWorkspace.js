@@ -105,7 +105,7 @@ export function buildGenerationPayload(deliverables, library, values) {
 }
 
 function Status({ value }) {
-  const tone = ["approved", "closed", "authorised", "accepted"].includes(value) ? styles.good : value === "amendments_required" ? styles.warning : ["submitted", "resubmitted", "awaiting_approval"].includes(value) ? styles.active : "";
+  const tone = ["approved", "closed", "authorised", "accepted"].includes(value) ? styles.good : value === "amendments_required" ? styles.warning : ["awaiting_approval", "pending"].includes(value) ? styles.pending : ["submitted", "resubmitted"].includes(value) ? styles.active : "";
   return <span className={`${styles.status} ${tone}`}>{display(value)}</span>;
 }
 function Field({ label, multiline = false, options, ...props }) {
@@ -279,7 +279,7 @@ function QAItem({ record, kind, workspace, staff, capabilities, userId, readOnly
   </article>;
 }
 
-export default function DeliverableQAWorkspace({ workspace, deliverables = [], library, staff = [], capabilities = {}, userId, readOnly = false, canManage = false, onAction, busy = false, focusTarget = null }) {
+export default function DeliverableQAWorkspace({ workspace, deliverables = [], library, staff = [], capabilities = {}, userId, readOnly = false, canManage = false, onAction, busy = false, focusTarget = null, onDirtyChange = null, active = true }) {
   const qa = workspace?.deliverableQA;
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -287,7 +287,7 @@ export default function DeliverableQAWorkspace({ workspace, deliverables = [], l
   const rootRef = useRef(null);
   const openedReminder = useRef("");
   useEffect(() => {
-    if (typeof window === "undefined" || !rootRef.current) return;
+    if (!active || typeof window === "undefined" || !rootRef.current) return;
     const target = qaReminderTarget(focusTarget ? new URLSearchParams({ [`${focusTarget.kind}Id`]: focusTarget.id }).toString() : window.location.search, workspace);
     if (!target) return;
     const key = `${workspace?.projectId}:${target.kind}:${target.id}:${focusTarget?.requestKey || "reminder"}`;
@@ -300,7 +300,7 @@ export default function DeliverableQAWorkspace({ workspace, deliverables = [], l
     if (detail) detail.open = true;
     element.focus({ preventScroll: true });
     element.scrollIntoView({ block: "nearest", behavior: "auto" });
-  }, [workspace, focusTarget]);
+  }, [workspace, focusTarget, active]);
   const locked = busy || saving;
   const actor = !readOnly && Boolean(userId) && capabilities.actorId === userId && workspace?.release?.status !== "archived";
   const can = type => actor && typeof onAction === "function" && supported(capabilities, type);
@@ -327,7 +327,7 @@ export default function DeliverableQAWorkspace({ workspace, deliverables = [], l
   const senior = can("authorise_deliverable_qa") && userId === workspace?.governance?.seniorEcologistId && userId !== workspace?.governance?.projectManagerId;
   const canAuthorise = qa && senior && qa.status === "submitted" && versionMatches(qa.submission, qa.version) && hasAcceptedQADelegation(workspace, userId, "qa-plan");
   const mappingKey = `${workspace?.projectId || "project"}:${qa?.version || 0}:${library?.version || "no-library"}:${JSON.stringify(deliverables.map(item => [item.id, item.title || item.name, item.deliverable_type || item.type]))}`;
-  return <section ref={rootRef} className={styles.root} aria-label="Deliverable-driven QA workspace" aria-busy={locked}>
+  return <section ref={rootRef} className={styles.root} aria-label="Deliverable-driven QA workspace" aria-busy={locked} onInputCapture={() => onDirtyChange?.(true)} onChangeCapture={() => onDirtyChange?.(true)}>
     <header className={styles.header}><div className={styles.heading}><div><p className={styles.eyebrow}>Deliverable-driven quality assurance</p><h2>Deliverable QA workspace</h2><p className={styles.note}>Map saved outputs, confirm scope triggers and retain independent acceptance for every deliverable.</p></div>{qa ? <Status value={qa.status} /> : <span className={styles.status}>Not generated</span>}</div><p className={styles.notice}>Senior Ecologist authorisation confirms the generated QA plan. It is not a gate sign-off, fieldwork release or final issue approval.</p>{readOnly && <p className={styles.note}>Read-only workspace. No project records can be changed here.</p>}</header>
     <div className={styles.body}>
       {message && <p className={styles.notice} role="status" aria-live="polite">{message}</p>}
@@ -340,10 +340,10 @@ export default function DeliverableQAWorkspace({ workspace, deliverables = [], l
       {canGenerate && <QAGenerationForm key={mappingKey} workspace={workspace} deliverables={deliverables} library={library} busy={locked} onSubmit={invoke} />}
       {qa && list(qa.deliverables).some(saved => !deliverables.some(item => item.id === saved.id)) && <p className={styles.notice}>The retained plan includes deliverables no longer in the saved list. Regenerate and review the mapping before relying on this plan.</p>}
       </section>
-      <section className={styles.panel}><div className={styles.heading}><h3>Retained scope trigger decisions</h3><span className={styles.status}>{unresolved.length} unresolved</span></div><p className={styles.note}>Pending triggers prevent plan submission. Not-triggered findings require reasons; service selection never silently waives regulatory requirements.</p>{triggerIds.length ? <div className={styles.triggerGrid}>{triggerIds.map(id => {
+      <details className={styles.panel}><summary>Retained scope trigger decisions</summary><div className={styles.heading}><h3>Retained scope trigger decisions</h3><span className={styles.status}>{unresolved.length} unresolved</span></div><p className={styles.note}>Pending triggers prevent plan submission. Not-triggered findings require reasons; service selection never silently waives regulatory requirements.</p>{triggerIds.length ? <div className={styles.triggerGrid}>{triggerIds.map(id => {
         const decision = qa?.triggerDecisions?.[id];
         return <article className={styles.trigger} key={id}><div className={styles.heading}><h4>{list(library?.triggers).find(item => item.id === id)?.title || id}</h4><Status value={decision?.decision || "pending"} /></div><p>{decision?.reason || (decision?.decision === "not_triggered" ? "Required reason not recorded" : "No reason recorded")}</p><p className={styles.note}>{decision?.actorId ? personName(staff, decision.actorId) : "Decision-maker not recorded"} · {date(decision?.at)}</p></article>;
-      })}</div> : <p className={styles.empty}>No retained trigger decisions. {library ? "Generate a draft to retain scope findings." : "Library metadata is unavailable; saved QA records remain readable."}</p>}</section>
+      })}</div> : <p className={styles.empty}>No retained trigger decisions. {library ? "Generate a draft to retain scope findings." : "Library metadata is unavailable; saved QA records remain readable."}</p>}</details>
       {qa ? <><section className={styles.panel}><h3>Generated plan submission and authorisation</h3><p className={styles.note}>Named Project Manager / plan owner: {personName(staff, workspace?.governance?.projectManagerId)}. Named Overseeing Senior Ecologist: {personName(staff, workspace?.governance?.seniorEcologistId)}.</p>{canSubmit && (unresolved.length ? <p className={styles.notice}>Plan submission is blocked by {unresolved.length} pending or incomplete trigger finding{unresolved.length === 1 ? "" : "s"}. Revise the mapping and retain complete decisions first.</p> : <QAPlanActionForm key={`submit:${qa.version}`} action="submit_deliverable_qa" qa={qa} busy={locked} onSubmit={invoke} />)}{canAuthorise && <QAPlanActionForm key={`authorise:${qa.version}`} action="authorise_deliverable_qa" qa={qa} busy={locked} onSubmit={invoke} />}{senior && <p className={styles.note}>Only the named Senior Ecologist can authorise a submitted current plan, with a personally accepted current delegation for <code>qa-plan</code>. No delegation is granted here.</p>}<RetainedRecord title="QA plan submission" record={qa.submission} staff={staff} /><RetainedRecord title="QA plan authorisation" record={qa.authorisation} staff={staff} /><History record={qa} staff={staff} /></section>
       <section className={styles.section}><div className={styles.heading}><h3>Shared and technical QA components</h3><span className={styles.status}>{components.length} components</span></div><p className={styles.note}>Linked components keep a single versioned completion record. Each linked output retains its separate acceptance.</p><div className={styles.stack}>{components.length ? components.map((record, index) => <QAItem key={`${workspace?.projectId}:component:${record.id || index}`} record={record} kind="component" workspace={workspace} staff={staff} capabilities={typeof onAction === "function" ? capabilities : {}} userId={userId} readOnly={readOnly} canManage={canManage} busy={locked} onSubmit={invoke} />) : <p className={styles.empty}>No generated components retained.</p>}</div></section>
       <section className={styles.section}><div className={styles.heading}><h3>Independent deliverable output acceptance</h3><span className={styles.status}>{outputs.length} outputs</span></div><div className={styles.stack}>{outputs.length ? outputs.map(record => <QAItem key={`${workspace?.projectId}:output:${record.id}`} record={record} kind="output" workspace={workspace} staff={staff} capabilities={typeof onAction === "function" ? capabilities : {}} userId={userId} readOnly={readOnly} canManage={canManage} busy={locked} onSubmit={invoke} />) : <p className={styles.empty}>No output QA records retained.</p>}</div></section></> : <p className={styles.empty}>A deliverable QA plan has not been generated. Saved deliverables and explicit scope findings are required before submission.</p>}

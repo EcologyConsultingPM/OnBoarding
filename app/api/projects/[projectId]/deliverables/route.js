@@ -119,9 +119,23 @@ export async function POST(request, { params }) {
       }
 
       const title = String(body.title || template.name).trim();
-      const { data: deliverable, error: deliverableError } = await access.admin
+      const requestId = body.resumeDeliverableId || body.requestId;
+      if (requestId && !validId(requestId)) return jsonError("A valid Quick Add request/output id is required.");
+      let deliverable = null;
+      if (requestId) {
+        const existing = await access.admin.from("project_deliverables")
+          .select("id, project_id, deliverable_type, title, due_date, status, is_active")
+          .eq("id", requestId).eq("project_id", params.projectId).maybeSingle();
+        if (existing.error) return jsonError(existing.error.message);
+        deliverable = existing.data;
+        if (deliverable && (deliverable.is_active === false || deliverable.deliverable_type !== template.code || deliverable.title !== title)) return jsonError("This Quick Add identity belongs to a different or retired output. Reload before continuing.", 409);
+        if (!deliverable && body.resumeDeliverableId) return jsonError("The saved output to resume was not found in this project.", 404);
+      }
+      if (!deliverable) {
+        const { data, error: deliverableError } = await access.admin
         .from("project_deliverables")
         .insert({
+          ...(requestId ? { id: requestId } : {}),
           project_id: params.projectId,
           deliverable_type: template.code,
           title,
@@ -132,7 +146,20 @@ export async function POST(request, { params }) {
         })
         .select("id, project_id, deliverable_type, title, due_date, status")
         .single();
-      if (deliverableError) return jsonError(deliverableError.message);
+        if (deliverableError) return jsonError(deliverableError.code === "23505" ? "This Quick Add request is already being saved. Retry the same request id to resume it." : deliverableError.message, deliverableError.code === "23505" ? 409 : 400);
+        deliverable = data;
+      } else {
+        // A bulk activity insert is atomic. Never replay a complete checklist or
+        // guess how a manually edited/partial checklist should be regenerated.
+        const existing = await access.admin.from("project_activities")
+          .select("id, title, task_category, deliverable_id").eq("project_id", params.projectId).eq("deliverable_id", deliverable.id);
+        if (existing.error) return Response.json({ error: existing.error.message, saved: true, partial: true, deliverable, resumeDeliverableId: deliverable.id }, { status: 500 });
+        if (existing.data?.length) {
+          const complete = existing.data.length === standardActivities.length && standardActivities.every((activity) => existing.data.some((row) => row.title === (activity.title || activity.category || "Activity") && row.task_category === activity.category));
+          if (!complete) return Response.json({ error: "This saved output already has an edited or partial checklist. Review its activities rather than replaying Quick Add.", saved: true, deliverable, resumeDeliverableId: deliverable.id }, { status: 409 });
+          return Response.json({ deliverable, activities: existing.data, templateUsed: template.name, resumed: true }, { status: 200 });
+        }
+      }
 
       // The database template remains the fallback for custom or future service
       // types.  The controlled ecological WBS adds activity detail and default
@@ -160,7 +187,7 @@ export async function POST(request, { params }) {
           .from("project_activities")
           .insert(activityRows)
           .select("id, title, task_category, deliverable_id");
-        if (activitiesError) return jsonError(`Deliverable created, but activities could not be generated: ${activitiesError.message}`, 500);
+        if (activitiesError) return Response.json({ error: `Output saved, but its activities could not be generated. Retry generation for this saved output: ${activitiesError.message}`, saved: true, partial: true, deliverable, resumeDeliverableId: deliverable.id }, { status: 500 });
         createdActivities = inserted || [];
       }
 

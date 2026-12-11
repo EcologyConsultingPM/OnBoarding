@@ -14,7 +14,8 @@ const charge = await import(chargeUrl);
 const all = await import(url((await read("lib/projectTrackerAllTimesheetTotals.js")).replace('"./projectTrackerChargeRates"', JSON.stringify(chargeUrl))));
 const tracker = await import(url((await read("lib/projectTrackerUnassignedActuals.js")).replace('"./projectTrackerChargeRates"', JSON.stringify(chargeUrl))));
 const engine = await import(new URL("../lib/qa/engine.mjs", import.meta.url));
-const directoryContext = vm.createContext({ ...engine, Response, Date, structuredClone });
+const configuration = await import(new URL("../lib/qa/configuration.mjs", import.meta.url));
+const directoryContext = vm.createContext({ ...engine, ...configuration, Response, Date, structuredClone });
 vm.runInContext(strip(await read("lib/qa/server.js")), directoryContext);
 const helperSource = await read("lib/staffProjectOverviewServer.js");
 const routeSource = await read("app/api/staff/project-overview/route.js");
@@ -113,7 +114,11 @@ function approvedQAData(fieldPlan = false) {
   const data = fixture(), w = engine.createQAWorkspace(P); w.version = 2;
   w.governance.projectManagerId = LEAD; w.governance.seniorEcologistId = SENIOR;
   for (const task of Object.values(w.tasks)) task.status = "closed";
-  for (const gate of Object.values(w.gates)) Object.assign(gate, { status: "approved", ownerId: LEAD, reviewerId: SENIOR, approverId: MEMBER, approval: { version: gate.version, actorId: MEMBER, declaration: "PRIVATE_DECLARATION" } });
+  for (const gate of Object.values(w.gates)) {
+    const delegationId = `gate-${gate.id}`;
+    w.delegations[delegationId] = { id: delegationId, projectId: P, delegateId: MEMBER, acceptedAt: NOW, revokedAt: null, effectiveFrom: "2026-01-01T00:00:00Z", expiresAt: "2999-12-31T00:00:00Z", scopes: [`gate:${gate.id}`] };
+    Object.assign(gate, { status: "approved", ownerId: LEAD, reviewerId: SENIOR, approverId: MEMBER, approval: { version: gate.version, actorId: MEMBER, delegation: { id: delegationId }, declaration: "PRIVATE_DECLARATION" } });
+  }
   if (fieldPlan) {
     const planId = "PRIVATE_PLAN", activityId = id(50);
     w.plans[planId] = { id: planId, status: "approved", version: 1, approval: { version: 1 }, requirementsVersion: 1, requirements: [{ userId: PENDING, activityId, readiness: { planVersion: 1, competenceExpiresAt: "2999-12-31T00:00:00Z", whs: true, access: true, equipment: true, emergency: true } }] };
@@ -259,9 +264,10 @@ await check("approved current-version G0 requires every owner/reviewer/approver 
   for (const role of ["ownerId", "reviewerId", "approverId"]) for (const state of ["removed", "inactive"]) {
     const data = approvedQAData(), workspace = data.project_qa_workspaces[0].workspace, staleId = state === "removed" ? REMOVED : INACTIVE;
     workspace.gates.G0[role] = staleId;
+    if (role === "approverId") { workspace.gates.G0.approval.actorId = staleId; workspace.delegations["gate-G0"].delegateId = staleId; }
     data.project_allocations.push({ id: id(41), project_id: P, staff_user_id: staleId, active: state !== "removed" });
     assert.equal(engine.summariseQA(workspace, NOW).gates[0].ready, true, "Exact regression: context-free summary incorrectly reports ready");
-    assert.deepEqual(engine.gateBlockers(workspace, "G0", NOW, null, qaActor([LEAD, SENIOR, MEMBER])), ["All gate signatories must remain active project team members."]);
+    assert.deepEqual(engine.gateBlockers(workspace, "G0", NOW, null, qaActor([LEAD, SENIOR, MEMBER])), ["G0 current recorded approval authority and active independent signatories are required.", "All gate signatories must remain active project team members."]);
     for (const query of ["", `?projectId=${P}`]) {
       const db = database(data), result = await get(db, query), p = result.body.project || result.body.projects.find(item => item.id === P);
       assert.equal(result.response.status, 200); assertGateProjection(p.qa, "G0", false);
@@ -329,7 +335,7 @@ await check("returned object allowlists and sensitive fields are never selected 
   const keys = (value, allowed) => assert.deepEqual(Object.keys(value).sort(), allowed.split(",").sort());
   keys(result.body, "project,visibility,canEdit,updatedAt"); keys(p, "id,name,clientName,description,startDate,endDate,status,updatedAt,isTeamMember,teamCount,financials,qa,team,activities,schedule,availability");
   keys(p.financials, "budget,actualSpend,remainingBudget,budgetHours,usedHours,remainingHours,budgetBasis"); keys(p.qa, "state,completionPercent,acceptedTasks,applicableTasks,naApprovedTasks,overdueTasks,openIssues,gates,stages");
-  p.team.forEach(person => keys(person, "id,name,roles,isMe")); p.activities.forEach(row => { keys(row, "id,title,category,startDate,dueDate,status,progressPercent,assignees,isMine,canUpdate"); row.assignees.forEach(person => keys(person, "id,name,acceptanceStatus")); }); p.schedule.forEach(row => keys(row, "id,title,startDate,endDate,status,progressPercent,milestone"));
+  p.team.forEach(person => keys(person, "id,name,roles,isMe")); p.activities.forEach(row => { keys(row, "id,title,category,startDate,dueDate,status,progressPercent,assignees,isMine,locked,canViewOwnWork,canUpdate"); row.assignees.forEach(person => keys(person, "id,name,acceptanceStatus")); }); p.schedule.forEach(row => keys(row, "id,title,startDate,endDate,status,progressPercent,milestone"));
   const json = JSON.stringify(result.body); for (const word of ["PRIVATE", "custom_data", "charge_rate", "internalCost", "profit", "margin", "email", "user_metadata", "workspace", "delegation", "readiness", "987654"]) assert.ok(!json.includes(word), word);
   for (const call of db.calls.filter(call => call.table)) assert.doesNotMatch(call.columns, /client_contact|sharepoint|scope_of_works|internal_cost|profit|margin|default_hourly_rate|response_note/);
   const namesMissing = users.map(user => ({ ...user, user_metadata: { ...user.user_metadata, full_name: null } }));

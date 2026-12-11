@@ -209,6 +209,7 @@ export default function LearningModuleDetail({ node, audience = "admin", onBack,
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({
+          loadedUpdatedAt: module.updated_at ?? null,
           title: draft.title.trim(),
           description: draft.description.trim(),
           module_content: normaliseModuleContent(draft.module_content),

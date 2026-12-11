@@ -6,7 +6,7 @@ import { createQAWorkspace } from '../lib/qa/engine.mjs';
 const root = new URL('../', import.meta.url), read = file => readFile(new URL(file, root), 'utf8');
 const url = source => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
 const engineUrl = pathToFileURL(new URL('../lib/qa/engine.mjs', import.meta.url).pathname).href;
-const helperSource = (await read('lib/qa/server.js')).replace("'./engine.mjs'", JSON.stringify(engineUrl));
+const helperSource = (await read('lib/qa/server.js')).replace("'./engine.mjs'", JSON.stringify(engineUrl)).replace("'./configuration.mjs'", JSON.stringify(new URL('../lib/qa/configuration.mjs', import.meta.url).href));
 const helperUrl = url(helperSource);
 const helpers = await import(helperUrl);
 const id = n => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;

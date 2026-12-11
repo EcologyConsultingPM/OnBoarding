@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import Module from "node:module";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import * as monitoring from "../lib/monitoring.mjs";
 
 // Offline only: route imports are replaced with synthetic clients. Any fetch
 // fails immediately; no production environment, provider, job or SQL is used.
@@ -22,7 +23,7 @@ let externalCalls = 0;
 const noFetch = () => { externalCalls++; throw new Error("Network prohibited in admin-jobs audit checks."); };
 const strip = (source) => source.replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
 function load(source, exports, globals = {}) {
-  const context = vm.createContext({ Response, Request, URL, Date, Intl, console, fetch: noFetch, process: { env: {} }, ...globals });
+  const context = vm.createContext({ Response, Request, URL, Date, Intl, console, fetch: noFetch, process: { env: {} }, ...monitoring, ...globals });
   vm.runInContext(`${strip(source)}\nthis.testExports = { ${exports.join(", ")} };`, context);
   return context.testExports;
 }
@@ -138,10 +139,10 @@ function accessFixture({ primary = false, isAdmin = true, resource, hidden = fal
       }
       assert.ok(["backup_runs", "system_health_runs"].includes(table));
       state.healthReads++;
-      return { select(columns) { assert.ok(!columns.includes("*")); return this; }, order() { return this; }, async limit(n) {
-        assert.equal(n, table === "backup_runs" ? 12 : 30);
-        return { data: [], error: queryError ? { code: "synthetic" } : null };
-      } };
+      return { select(columns) { assert.ok(!columns.includes("*")); return this; }, eq() { return this; }, order() { return this; }, limit(n) {
+        assert.equal(n, table === "backup_runs" ? 12 : 1); return this;
+      }, async maybeSingle() { return { data: null, error: queryError ? { code: "synthetic" } : null }; },
+      then(ok, bad) { return Promise.resolve({ data: [], error: queryError ? { code: "synthetic" } : null }).then(ok, bad); } };
     } },
   };
   return { access, state };
@@ -151,7 +152,7 @@ for (const primary of [false, true]) {
   const api = load(sources.healthAdmin, ["GET"], { requireSession: async () => f.access, ...visibility });
   const response = await api.GET(request("api/admin/system-health"));
   assert.equal(response.status, primary ? 200 : 403);
-  assert.equal(f.state.healthReads, primary ? 2 : 0);
+  assert.equal(f.state.healthReads, primary ? 1 + monitoring.EXPECTED_SERVICES.length * 2 : 0);
   assert.equal(f.state.visibilityReads, primary ? 0 : 1);
   if (primary) {
     assert.match(response.headers.get("cache-control"), /no-store/);
@@ -190,10 +191,11 @@ function legisFixture(instant) {
   const job = load(sources.legisJob, ["GET", "runLegisBrief", "mondayOf"], { Date: FixedDate, process: { env }, createClient() {
     state.clients++;
     return { from(table) {
+      if (table === "system_health_runs") return { async insert() { return { error: null }; } };
       assert.equal(table, "monday_briefs");
-      return { select(columns) { assert.equal(columns, "id, status"); return this; }, eq(column, value) {
-        assert.equal(column, "week_of"); state.weeks.push(value); return this;
-      }, async maybeSingle() { return { data: { id: "offline-ready-brief", status: "ready" }, error: null }; } };
+      return { select(columns) { assert.equal(columns, "id, status, developments, error_message"); return this; }, eq(column, value) {
+        if (column === "week_of") state.weeks.push(value); else assert.equal(column, "id"); return this;
+      }, update() { return this; }, then(ok, bad) { return Promise.resolve({ error: null }).then(ok, bad); }, async maybeSingle() { return { data: { id: "offline-ready-brief", status: "ready", developments: [] }, error: null }; } };
     } };
   } });
   return { ...job, state, env };
@@ -244,6 +246,7 @@ assert.equal(vercel.crons.find((job) => job.path === "/api/jobs/legis-brief").sc
 pass("AJ-LEGIS-WEEK / AJ-RESOURCE-GUARDS: Sydney summer, winter, midnight, year and DST boundaries agree through cron/manual paths; real hidden-admin guards block reads and generation, primary access and cron denial remain intact.");
 
 // AJ-EVENT-SEVERITY: exercise both emitters for every regulatory source value.
+const auditHelpers = load(await read("lib/auditLog.js"), ["auditFeedback"]);
 const expectedSeverity = { critical: "critical", action: "action_required", review: "review", information: "information" };
 function regulatoryFixture(severity) {
   const state = { events: [], writes: [], recipients: 0 };
@@ -268,7 +271,7 @@ function regulatoryFixture(severity) {
     },
   } };
   const api = load(sources.regulatory, ["POST", "PATCH", "portalEventSeverity"], { requireSession: async () => access, serverError,
-    ...visibility, recordAudit: async () => {}, compactAuditRecord: (row) => row });
+    ...visibility, ...auditHelpers, recordAudit: async () => {}, compactAuditRecord: (row) => row });
   return { ...api, state };
 }
 for (const [sourceSeverity, portalSeverity] of Object.entries(expectedSeverity)) {
@@ -305,7 +308,7 @@ const { coverageStatus } = load(sources.healthAdmin, ["coverageStatus"]);
 const now = Date.parse("2026-12-10T06:00:00Z");
 const hour = 3600000;
 const coverage = { database_roles: true, database_schema: true, database_data: true, storage_objects: true };
-const archive = (age, retention_days = 1) => ({ status: "succeeded", started_at: new Date(now - age * hour).toISOString(), finished_at: new Date(now - age * hour).toISOString(), retention_days, coverage });
+const archive = (age, retention_days = 1) => ({ status: "succeeded", started_at: new Date(now - age * hour).toISOString(), finished_at: new Date(now - age * hour).toISOString(), retention_days, coverage, archive_bytes: 1000, archive_sha256: "a".repeat(64) });
 for (const [age, retention, expected] of [[23, 1, true], [24, 1, false], [25, 1, false], [29, 2, true], [31, 2, false]]) {
   const status = coverageStatus(archive(age, retention), now);
   assert.equal(status.database, expected);
@@ -324,7 +327,7 @@ assert.equal(coverageStatus({ ...archive(1), finished_at: null }, now).database,
 assert.equal(coverageStatus({ ...archive(1), finished_at: "invalid" }, now).database, false);
 assert.equal(coverageStatus({ ...archive(1), finished_at: new Date(now + hour).toISOString() }, now).database, false);
 assert.equal(coverageStatus(null, now).database, false);
-assert.equal(coverageStatus({ ...archive(1), retention_days: undefined }, now).database, true, "Legacy metadata uses a conservative one-day fallback.");
+assert.equal(coverageStatus({ ...archive(1), retention_days: undefined }, now).database, false, "Incomplete legacy metadata is unverified.");
 assert.equal(coverageStatus({ ...archive(25), retention_days: undefined }, now).database, false);
 for (const status of ["running", "failed"]) assert.equal(coverageStatus({ ...archive(1), status }, now).database, false);
 assert.equal(coverageStatus({ ...archive(80), status: "running", finished_at: null }, now).stale, true);

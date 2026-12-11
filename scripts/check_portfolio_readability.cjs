@@ -14,18 +14,19 @@ const postcss = require("postcss");
 const { transformSync } = require("next/dist/build/swc");
 const root = path.resolve(__dirname, "..");
 const css = fs.readFileSync(path.join(root, "app/globals.css"), "utf8");
-const sheet = postcss.parse(css);
+const scopedCss = fs.readFileSync(path.join(root, "components/ProjectHealthReport.module.css"), "utf8").replace(/:global\(([^)]+)\)/g, "$1").replace(/\.root/g, ".staff-portfolio");
+const sheet = postcss.parse(`${css}\n${scopedCss}`);
 let assertions = 0;
 function check(condition, message) { assertions++; assert(condition, message); }
 
 function load(file, states, imports = {}) {
   const filename = path.join(root, "components", file);
   let cursor = 0;
-  const hooks = { ...React, useState(initial) { const i = cursor++; return [i in states ? states[i] : initial, () => {}]; }, useEffect() {}, useMemo(fn) { return fn(); }, useCallback(fn) { return fn; } };
+  const hooks = { ...React, useState(initial) { const i = cursor++; return [i in states ? states[i] : initial, () => {}]; }, useEffect() {}, useMemo(fn) { return fn(); }, useCallback(fn) { return fn; }, useRef: value => ({ current: value }) };
   const mod = new Module(filename);
   mod.filename = filename; mod.paths = Module._nodeModulePaths(path.dirname(filename));
   const original = mod.require.bind(mod);
-  mod.require = (name) => name === "react" ? hooks : name in imports ? imports[name] : original(name);
+  mod.require = (name) => name === "react" ? hooks : name in imports ? imports[name] : name === "../lib/projectSourceSignals" ? { PROJECT_SOURCES_CHANGED: "ec:project-sources-changed" } : name.endsWith("ProjectHealthReport.module.css") ? { __esModule: true, default: { root: "staff-portfolio" } } : original(name);
   const code = transformSync(fs.readFileSync(filename, "utf8"), { filename, jsc: { parser: { syntax: "ecmascript", jsx: true }, transform: { react: { runtime: "automatic" } } }, module: { type: "commonjs" } }).code;
   mod._compile(code, filename);
   const Component = mod.exports.default;
@@ -123,6 +124,7 @@ function styles(viewport, container) {
       }
     }
     if (!result.color || result.color === "inherit") result.color = get(node.parent).color;
+    if (!result["font-family"] || result["font-family"] === "inherit") result["font-family"] = get(node.parent)["font-family"];
     cache.set(node, result); return result;
   };
 }
@@ -149,6 +151,7 @@ for (const [viewport, container] of widths) {
   check(get(first("phr")).color === "#233b2d", `${viewport}/${container}: explicit root text wins full cascade`);
   check(get(first("phr")).background === "#f4f4ee", `${viewport}/${container}: explicit root surface wins`);
   check(get(first("phr-table-wrap"))["overflow-x"] === "auto", `${viewport}/${container}: scrolling remains local`);
+  for (const node of nodes.filter(n => hasClass(n, "phr") || hasClass(n, "phr-sum-value") || ["h1", "h2", "h3", "button", "select"].includes(n.tag) || n.tag === "span" && n.parent && hasClass(n.parent.parent || {}, "apt-format-options"))) check(/Quicksand/.test(get(node)["font-family"] || ""), `${viewport}/${container}: corporate report/export font resolves for ${node.tag}.${node.props.className || ""}: ${get(node)["font-family"]}`);
   for (const node of probes) {
     const foreground = colors(get(node).color)[0];
     check(Boolean(foreground), `CSS resolves foreground for ${node.props.className || node.tag}`);

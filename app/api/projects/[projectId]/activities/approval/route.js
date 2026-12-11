@@ -1,3 +1,4 @@
+import { reconcileAssignmentDelivery } from "../route";
 import { guardQAGate } from "../../../../../../lib/qa/server";
 import { requireSession, serverError } from "../../../../../../lib/serverAuth";
 import { generateTrackerFromActivities } from "../../tracker/auto-generate/route";
@@ -6,12 +7,6 @@ import { STANDARD_WORK_CATEGORIES } from "../../../../../../lib/projectWorkCateg
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function formatDueDate(value) {
-  if (!value) return "";
-  const date = new Date(`${value}T00:00:00`);
-  return Number.isNaN(date.getTime()) ? "" : ` · Due ${date.toLocaleDateString("en-AU", { day: "numeric", month: "short" })}`;
-}
-
 function isAssignmentSchemaError(error) {
   const code = String(error?.code || "");
   const message = String(error?.message || "").toLowerCase();
@@ -19,19 +14,6 @@ function isAssignmentSchemaError(error) {
     || message.includes("project_activity_assignees")
     || message.includes("schema cache")
     || message.includes("does not exist");
-}
-
-function assignmentEvent(project, activity, recipientId) {
-  return {
-    recipient_id: recipientId,
-    event_type: "project_activity_assigned",
-    severity: "action_required",
-    title: `Work assignment: ${activity.title}`,
-    body: `${project.name}${activity.task_category ? ` · ${activity.task_category}` : ""}${activity.budget_hours != null ? ` · ${activity.budget_hours} budgeted hours` : ""}${formatDueDate(activity.due_date)}`,
-    href: "/staff/notifications",
-    source_table: "project_activities",
-    source_id: activity.id,
-  };
 }
 
 // Hold point: a project's Work Activities save as a draft with no staff
@@ -47,7 +29,7 @@ export async function POST(request, { params }) {
     const { projectId } = params;
     const body = await request.json().catch(() => ({}));
     const action = body?.action;
-    if (!["request_review", "approve", "administrator_override", "reset"].includes(action)) return Response.json({ error: "action must be request_review, approve, administrator_override or reset." }, { status: 400 });
+    if (!["request_review", "approve", "administrator_override", "reset", "retry_notifications"].includes(action)) return Response.json({ error: "action must be request_review, approve, administrator_override, reset or retry_notifications." }, { status: 400 });
 
     const { data: project, error: projectError } = await access.admin.from("projects").select("id, name, activities_approval_status").eq("id", projectId).maybeSingle();
     if (projectError) return Response.json({ error: projectError.message }, { status: 400 });
@@ -75,6 +57,12 @@ export async function POST(request, { params }) {
       const { error: auditError } = await access.admin.from("project_approval_history").insert({ project_id: projectId, action: "returned_to_draft", performed_by: access.user.id });
       if (auditError) return Response.json({ error: `Draft state was saved but its audit record could not be written: ${auditError.message}` }, { status: 400 });
       return Response.json({ success: true, project: data });
+    }
+
+    if (action === "retry_notifications") {
+      if (project.activities_approval_status !== "approved") return Response.json({ error: "Only an approved active project can retry assignment delivery." }, { status: 409 });
+      const delivery = await reconcileAssignmentDelivery(access, projectId);
+      return Response.json({ success: true, project, ...delivery });
     }
 
     if (project.activities_approval_status === "approved") return Response.json({ error: "Activities for this project are already approved." }, { status: 409 });
@@ -106,34 +94,12 @@ export async function POST(request, { params }) {
       pendingAssignments = assigneeResult.data || [];
     }
 
-    // The legacy scalar branch is deliberately retained only where the join
-    // table is unavailable. In the joined mode one event is inserted for each
-    // unnotified recipient row, including colleagues on the same activity.
-    const pendingActivities = !assignmentSchemaAvailable
-      ? (allActivities || []).filter((activity) => activity.staff_user_id && !activity.notified_at)
-      : [];
-    const events = assignmentSchemaAvailable
-      ? pendingAssignments.map((assignment) => assignmentEvent(project, activityById.get(assignment.activity_id), assignment.staff_user_id))
-      : pendingActivities.map((activity) => assignmentEvent(project, activity, activity.staff_user_id));
-
-    let eventWarning = null;
-    if (events.length) {
-      const { error: eventError } = await access.admin.from("portal_events").insert(events);
-      if (eventError) eventWarning = eventError.message;
-      else if (assignmentSchemaAvailable) {
-        const { error: markError } = await access.admin.from("project_activity_assignees").update({ notified_at: now, updated_at: now }).in("id", pendingAssignments.map((assignment) => assignment.id));
-        if (markError) eventWarning = markError.message;
-      } else {
-        const { error: markError } = await access.admin.from("project_activities").update({ notified_at: now }).in("id", pendingActivities.map((activity) => activity.id));
-        if (markError) eventWarning = markError.message;
-      }
-    }
-
     const { data: updatedProject, error: approveError } = await access.admin.from("projects").update({ activities_approval_status: "approved", activities_approved_at: now, activities_approved_by: access.user.id, status: "active", updated_at: now }).eq("id", projectId).select("activities_approval_status, activities_approved_at").single();
     if (approveError) return Response.json({ error: approveError.message }, { status: 400 });
     const { error: approvalAuditError } = await access.admin.from("project_approval_history").insert({ project_id: projectId, action: action === "administrator_override" ? "administrator_override_activated" : "senior_ecologist_approved", reason: action === "administrator_override" ? overrideReason : null, performed_by: access.user.id });
     if (approvalAuditError) return Response.json({ error: `Project activated but the required approval audit record could not be written: ${approvalAuditError.message}` }, { status: 400 });
 
+    const delivery = await reconcileAssignmentDelivery(access, projectId);
     let trackerWarning = null;
     try {
       const generated = await generateTrackerFromActivities(access, projectId);
@@ -161,13 +127,14 @@ export async function POST(request, { params }) {
       } else team = teamResult.data || [];
       const recipients = [...new Set(team.map((row) => row.staff_user_id).filter(Boolean))];
       if (recipients.length && !currentSettings?.tracker_visible) {
-        await access.admin.from("portal_events").insert(recipients.map((recipientId) => ({ recipient_id: recipientId, event_type: "project_tracker_enabled", severity: "information", title: "Project Tracker access available", body: `You can now log project activity and timesheet reference entries for ${project.name}.`, href: "/staff/projects", source_table: "project_tracker_settings", source_id: projectId })));
+        const trackerDelivery = await access.admin.from("portal_events").insert(recipients.map((recipientId) => ({ recipient_id: recipientId, event_type: "project_tracker_enabled", severity: "information", title: "Project Tracker access available", body: `You can now log project activity and timesheet reference entries for ${project.name}.`, href: "/staff/projects", source_table: "project_tracker_settings", source_id: projectId })));
+        if (trackerDelivery.error) trackerWarning = trackerWarning || `Tracker access notices were not delivered: ${trackerDelivery.error.message}`;
       }
     } catch (trackerError) {
       trackerWarning = trackerWarning || trackerError.message;
     }
 
-    return Response.json({ success: true, approval_mode: action, project: updatedProject, notified: events.length, event_warning: eventWarning, tracker_warning: trackerWarning, multiAssigneeReady: assignmentSchemaAvailable });
+    return Response.json({ success: true, approval_mode: action, project: updatedProject, notified: delivery.notified, event_warning: delivery.event_warning, tracker_warning: trackerWarning, multiAssigneeReady: assignmentSchemaAvailable });
   } catch (error) {
     return serverError(error);
   }

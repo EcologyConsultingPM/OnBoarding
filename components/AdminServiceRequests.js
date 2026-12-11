@@ -71,10 +71,10 @@ export default function AdminServiceRequests() {
       setBusy(true);
       setError("");
       setWarning("");
-      const response = await auth("PATCH", `/api/service-requests/${request.id}`, { action, note });
+      const response = await auth("PATCH", `/api/service-requests/${request.id}`, { action, note, loadedUpdatedAt: request.updated_at ?? null });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not save the request action.");
-      setWarning(data.notificationWarning || "");
+      setWarning([data.warning, data.notificationWarning].filter(Boolean).join(" "));
       setActionFor(null);
       setNote("");
       await load();
@@ -125,7 +125,8 @@ export default function AdminServiceRequests() {
         {visible.length ? visible.map((item) => {
           const style = STATUS_STYLE[item.status] || STATUS_STYLE.submitted;
           const isOpen = actionFor === item.id;
-          const canAction = !item.locked && !["closed", "archived", "cancelled"].includes(item.status);
+          const linkedWhs = Boolean(item.details?.whs_form_id);
+          const canAction = !linkedWhs && !item.locked && !["closed", "archived", "cancelled"].includes(item.status);
           const staffName = item.authorName || staff.find((person) => person.id === item.created_by)?.name || item.author || "";
           const wasDenied = (item.decision_status || item.status) === "declined";
 
@@ -136,12 +137,12 @@ export default function AdminServiceRequests() {
                   <div className="sr-title">{item.title}</div>
                   <div className="sr-meta">{item.author || "Unknown"} · {new Date(item.created_at).toLocaleDateString("en-AU")} · <span className="sr-type">{item.request_type}</span>{item.priority ? ` · ${item.priority}` : ""}</div>
                 </div>
-                <span className="sr-status" style={{ background: style.bg, color: style.fg }}>{style.label}</span>
+                <span className="sr-status" style={{ background: style.bg, color: style.fg }}>{linkedWhs ? "Linked WHS review" : style.label}</span>
               </div>
 
-              <ServiceRequestOverview request={item} staffName={staffName} />
+              {linkedWhs ? <div className="sr-note"><strong>WHS source status:</strong> {item.whsReview?.available ? String(item.whsReview.status).replaceAll("_", " ") : "Unavailable — open the authorised WHS workspace or retry the register."}<p>This queue copy is read-only. Historical service-request status: {item.status}. Ordinary approval or denial does not review or complete the WHS source.</p><a href={item.whsReview?.href || "/?mode=whsmonitor"}>Open WHS review workspace</a></div> : <ServiceRequestOverview request={item} staffName={staffName} />}
               {item.admin_note ? <div className="sr-note"><strong>Comment:</strong> {item.admin_note}</div> : null}
-              {wasDenied ? <div className="sr-decision sr-decision--declined"><UserRoundCheck size={14} /><span><strong>Denied by:</strong> {item.decisionBy && item.decisionBy !== "Administrator" ? item.decisionBy : "Name unavailable"}{item.reviewed_at ? ` · ${dateTime(item.reviewed_at)}` : ""}</span></div> : null}
+              {!linkedWhs && wasDenied ? <div className="sr-decision sr-decision--declined"><UserRoundCheck size={14} /><span><strong>Denied by:</strong> {item.decisionBy && item.decisionBy !== "Administrator" ? item.decisionBy : "Name unavailable"}{item.reviewed_at ? ` · ${dateTime(item.reviewed_at)}` : ""}</span></div> : null}
               {item.locked ? <p className="sr-locked"><Lock size={13} /> Locked record</p> : null}
 
               {canAction ? (

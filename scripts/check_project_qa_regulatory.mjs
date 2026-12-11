@@ -189,7 +189,7 @@ console.log('PASS G0: mandatory 00.07.01 cannot be proposed/approved N/A in BDAR
 
 let field = acceptedTasksFixture(setup(), ['00', '01', '02']);
 field.gates.G0.status = 'approved';
-field.gates.G0.approval = { version: field.gates.G0.version, actorId: APPROVER };
+field.gates.G0.approval = { version: field.gates.G0.version, actorId: APPROVER, delegation: structuredClone(Object.values(field.delegations).find(item => item.delegateId === APPROVER)) };
 field = change(field, {
   type: 'create_plan', planId: 'survey', title: 'Synthetic fauna event',
   ownerId: OWNER, reviewerId: REVIEWER, approverId: APPROVER,

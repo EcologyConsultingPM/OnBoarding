@@ -1,6 +1,6 @@
 import { requireSession, serverError } from "../../../lib/serverAuth";
 import { requirePortalResource } from "../../../lib/portalVisibility";
-import { compactAuditRecord, recordAudit } from "../../../lib/auditLog";
+import { auditFeedback, compactAuditRecord, recordAudit } from "../../../lib/auditLog";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -98,8 +98,8 @@ export async function POST(request) {
         content_scope: String(body.content_scope || "").trim() || null,
       }).select().single();
       if (error) return jsonError(error.message);
-      await recordAudit(access.admin, { actorId: access.user.id, action: "created", entityType: "regulatory_source", entityId: data.id, resourceKey: "admin.regulatory_watch.sources", afterData: compactAuditRecord(data, ["title", "category", "fetch_type", "active"]) });
-      return Response.json({ source: data }, { status: 201 });
+      const audit = await recordAudit(access.admin, { actorId: access.user.id, action: "created", entityType: "regulatory_source", entityId: data.id, resourceKey: "admin.regulatory_watch.sources", afterData: compactAuditRecord(data, ["title", "category", "fetch_type", "active"]) });
+      return Response.json({ source: data, ...auditFeedback(audit) }, { status: 201 });
     }
 
     if (body.action === "add_manual_update") {
@@ -154,8 +154,8 @@ export async function PATCH(request) {
       if (body.source_action === "restore") { values.active = true; values.archived_at = null; }
       const { data, error } = await access.admin.from("regulatory_sources").update(values).eq("id", source.id).select().single();
       if (error) return jsonError(error.message);
-      await recordAudit(access.admin, { actorId: access.user.id, action: body.source_action || "updated", entityType: "regulatory_source", entityId: data.id, resourceKey: "admin.regulatory_watch.sources", beforeData: compactAuditRecord(source, ["title", "active", "fetch_type", "locked"]), afterData: compactAuditRecord(data, ["title", "active", "fetch_type", "locked"]), reason: String(body.reason || "").trim() || null });
-      return Response.json({ source: data });
+      const audit = await recordAudit(access.admin, { actorId: access.user.id, action: body.source_action || "updated", entityType: "regulatory_source", entityId: data.id, resourceKey: "admin.regulatory_watch.sources", beforeData: compactAuditRecord(source, ["title", "active", "fetch_type", "locked"]), afterData: compactAuditRecord(data, ["title", "active", "fetch_type", "locked"]), reason: String(body.reason || "").trim() || null });
+      return Response.json({ source: data, ...auditFeedback(audit) });
     }
     const id = String(body.id || "");
     if (!id) return jsonError("Choose a Regulatory Watch update.");
@@ -180,6 +180,7 @@ export async function PATCH(request) {
     const { data, error } = await access.admin.from("regulatory_updates").update(values).eq("id", id).select(UPDATE_COLUMNS).single();
     if (error) return jsonError(error.message);
 
+    const audit = await recordAudit(access.admin, { actorId: access.user.id, action: "reviewed", entityType: "regulatory_update", entityId: data.id, resourceKey: "admin.regulatory_watch.review_queue", beforeData: compactAuditRecord(current, ["status", "severity"]), afterData: compactAuditRecord(data, ["status", "severity"]), reason: data.review_note });
     if (body.notify_staff === true) {
       if (!["assessed", "actioned"].includes(data.status)) return jsonError("Assess or action the update before notifying staff.");
       const recipientIds = await staffRecipients(access.admin);
@@ -200,10 +201,9 @@ export async function PATCH(request) {
         .update({ staff_notified_at: new Date().toISOString(), updated_at: new Date().toISOString() })
         .eq("id", id).select(UPDATE_COLUMNS).single();
       if (notifyError) return jsonError(notifyError.message);
-      return Response.json({ update: notified });
+      return Response.json({ update: notified, ...auditFeedback(audit) });
     }
-    await recordAudit(access.admin, { actorId: access.user.id, action: "reviewed", entityType: "regulatory_update", entityId: data.id, resourceKey: "admin.regulatory_watch.review_queue", beforeData: compactAuditRecord(current, ["status", "severity"]), afterData: compactAuditRecord(data, ["status", "severity"]), reason: data.review_note });
-    return Response.json({ update: data });
+    return Response.json({ update: data, ...auditFeedback(audit) });
   } catch (error) {
     return serverError(error);
   }

@@ -10,6 +10,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const componentPath = join(root, "components/ProjectHealthReport.js");
 const source = await readFile(componentPath, "utf8");
 const css = await readFile(join(root, "app/globals.css"), "utf8");
+const scopedCss = (await readFile(join(root, "components/ProjectHealthReport.module.css"), "utf8")).replace(/:global\(([^)]+)\)/g, "$1").replace(/\.root\.phr/g, ".phr").replace(/\.root/g, ".phr");
 const require = createRequire(import.meta.url);
 const React = require("react");
 const postcss = require("postcss");
@@ -17,7 +18,7 @@ const { transformSync } = require("next/dist/build/swc");
 
 const reportStyles = css.slice(css.indexOf("/* Project Health Report / Portfolio tracker overview:"));
 assert(reportStyles.startsWith("/* Project Health Report / Portfolio tracker overview:"), "The scoped portfolio responsive rules are present");
-const sheet = postcss.parse(reportStyles);
+const sheet = postcss.parse(`${reportStyles}\n${scopedCss}`);
 function declaration(selector, property, viewport, container = viewport) {
   let result;
   sheet.walkRules((rule) => {
@@ -39,8 +40,8 @@ function declaration(selector, property, viewport, container = viewport) {
 for (const width of [320, 375, 768, 1024, 1440]) {
   assert.equal(declaration(".phr .phr-table-wrap", "overflow-x", width), "auto", `${width}px: wide tables stay in a local scroll region`);
   assert.equal(declaration(".phr .phr-table-card", "min-width", width), "0", `${width}px: table card can shrink`);
-  assert.match(declaration(".phr", "font-family", width), /Archivo/, `${width}px: report uses portal typography`);
-  assert.match(declaration(".phr .phr-table-title h2", "font-family", width), /Newsreader/, `${width}px: headings use portal typography`);
+  assert.match(declaration(".phr", "font-family", width), /Quicksand/, `${width}px: report uses corporate typography`);
+  assert.match(declaration(".phr .phr-table-title h2", "font-family", width), /Quicksand/, `${width}px: headings use corporate typography`);
   assert.equal(declaration(".phr", "color", width), "#233b2d", `${width}px: workspace text is dark, not inherited pale text`);
   assert.equal(declaration(".phr", "background", width), "#f4f4ee", `${width}px: report owns its light surface`);
   assert.equal(declaration(".phr .phr-controls-fields select", "min-height", width), "44px", `${width}px: filter controls are touch-sized`);
@@ -80,7 +81,7 @@ const projects = [
 ];
 let index = 0;
 const state = [projects, true, "", false, { client: "", health: "", sort: "risk_first" }];
-const fakeReact = { ...React, useState(initial) { const slot = index++; if (!(slot in state)) state[slot] = typeof initial === "function" ? initial() : initial; return [state[slot], (next) => { state[slot] = typeof next === "function" ? next(state[slot]) : next; }]; }, useEffect: () => {}, useMemo: (fn) => fn(), useCallback: (fn) => fn };
+const fakeReact = { ...React, useState(initial) { const slot = index++; if (!(slot in state)) state[slot] = typeof initial === "function" ? initial() : initial; return [state[slot], (next) => { state[slot] = typeof next === "function" ? next(state[slot]) : next; }]; }, useEffect: () => {}, useMemo: (fn) => fn(), useCallback: (fn) => fn, useRef: value => ({ current: value }) };
 const mod = new Module(componentPath);
 mod.filename = componentPath;
 mod.paths = Module._nodeModulePaths(dirname(componentPath));
@@ -88,6 +89,8 @@ const originalRequire = mod.require.bind(mod);
 mod.require = (name) => {
   if (name === "react") return fakeReact;
   if (name === "../lib/AuthProvider") return { useAuth: () => ({ session: { access_token: "fixture" } }) };
+  if (name === "../lib/projectSourceSignals") return { PROJECT_SOURCES_CHANGED: "ec:project-sources-changed" };
+  if (name.endsWith(".module.css")) return { __esModule: true, default: { root: "staff-portfolio" } };
   if (name === "./ProjectTrackerExport") return { __esModule: true, default: () => null };
   if (name === "./ProjectTrackerMiniOverview") return { usePortfolioWork: () => ({ projects: [], loading: false, error: "", reload() {} }), PortfolioActivityList: () => null };
   return originalRequire(name);
@@ -140,6 +143,9 @@ assert.equal(find(tree, (node) => node.type === "td" && node.props["data-label"]
 const portfolioExport = find(tree, (node) => node.props?.portfolioView === true);
 assert.equal(portfolioExport.length, 1, "Portfolio exports use the visibility-checked source");
 props.view = "health";
+tree = render();
+assert.equal(find(tree, (node) => node.props.className === "phr-loading").length, 1, "Changing report audience/view hides the previous snapshot before effects");
+state[7] = ":false"; // Simulate the health source effect's new view scope.
 tree = render();
 assert.equal(find(tree, (node) => node.type === "table").length, 0, "Health report no longer duplicates the separately controlled portfolio table");
 assert.equal(find(tree, (node) => node.type === "aside" && node.props.className === "phr-side").length, 1, "Health report retains its health actions and drivers");

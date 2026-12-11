@@ -18,6 +18,7 @@ export default function PsychosocialSupportCard() {
   const [urgency, setUrgency] = useState("standard");
   const [preferredContact, setPreferredContact] = useState("");
   const [error, setError] = useState("");
+  const [savedWarning, setSavedWarning] = useState("");
   const [saving, setSaving] = useState(false);
   const [summaryError, setSummaryError] = useState(false);
   const fieldId = useId();
@@ -38,6 +39,7 @@ export default function PsychosocialSupportCard() {
       const response = await fetch("/api/psychosocial-support", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ summary, urgency, preferredContact }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not submit the confidential support request.");
+      setSavedWarning(data.warning ? `Confidential support request submitted. ${data.warning}` : "");
       setSummary(""); setPreferredContact(""); await load();
     } catch (err) { setError(err.message); } finally { setSaving(false); }
   };
@@ -46,6 +48,7 @@ export default function PsychosocialSupportCard() {
     <p className="psy-support__notice">{PSYCHOSOCIAL_EMERGENCY_NOTICE}</p>
     <BlankWhsFormPrint formKey="psychosocial_support_request" />
     {error ? <p id={`${fieldId}-error`} className="psy-support__error" role="alert">{error}</p> : null}
+    {savedWarning ? <p className="psy-support__notice" role="status">{savedWarning}</p> : null}
     <div className="psy-support__form">
       <label className={styles.supportField}>Urgency<select value={urgency} onChange={(event) => setUrgency(event.target.value)}>{PSYCHOSOCIAL_URGENCY_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
       <label className={styles.supportField}>Preferred contact (optional)<input placeholder={PSYCHOSOCIAL_CONTACT_PROMPT} value={preferredContact} onChange={(event) => setPreferredContact(event.target.value)} /></label>

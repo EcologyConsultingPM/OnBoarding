@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
 import { PROJECT_SOURCES_CHANGED } from "../lib/projectSourceSignals";
+import { parseStaffProjectLocation, staffProjectReturnHref, staffProjectWorkHref } from "../lib/staffProjectNavigation";
 import WorkspaceNav from "./WorkspaceNav";
 import styles from "./StaffProjectOverview.module.css";
 
@@ -106,7 +107,7 @@ function Badge({ value, children }) {
     "actioned",
   ].includes(value)
     ? "green"
-    : ["need_info", "changes_requested", "paused_other"].includes(value)
+    : ["need_info", "changes_requested", "paused_other", "historical_approval"].includes(value)
       ? "earth"
       : "blue";
   return (
@@ -188,8 +189,8 @@ function QASummary({ qa }) {
           <div key={gate.id}>
             <strong>{gate.id}</strong>
             <span>{gate.label}</span>
-            <Badge value={gate.current ? "approved" : gate.status}>
-              {gate.current ? "Current approval" : label(gate.status)}
+            <Badge value={gate.current === true ? "approved" : ["approved", "closed", "na_approved"].includes(gate.status) ? "historical_approval" : gate.status}>
+              {gate.current === true ? "Current approval" : ["approved", "closed", "na_approved"].includes(gate.status) ? "Historical approval — not current" : label(gate.status)}
             </Badge>
           </div>
         ))}
@@ -362,7 +363,7 @@ export function ProjectTeam({ project }) {
     </section>
   );
 }
-export function ProjectActivities({ project, readOnly, visibility }) {
+export function ProjectActivities({ project, readOnly, visibility, returnHref }) {
   if (project.availability?.activities === "unavailable")
     return (
       <Empty>
@@ -423,19 +424,20 @@ export function ProjectActivities({ project, readOnly, visibility }) {
                   </td>
                   <td>
                     {!readOnly &&
-                    activity.canUpdate === true &&
+                    (activity.canUpdate === true || activity.canViewOwnWork === true) &&
                     visibility.tracker ? (
                       <a
                         className={styles.textLink}
-                        href={`/staff/project-tracker?projectId=${encodeURIComponent(project.id)}&tab=activities`}
+                        href={staffProjectWorkHref("/staff/project-tracker", project.id, returnHref)}
                       >
-                        Open my work <ChevronRight size={13} />
+                        {activity.locked ? "View my locked work" : "Open my work"} <ChevronRight size={14} />
                       </a>
                     ) : (
                       <span className={styles.viewOnly}>
-                        <LockKeyhole size={12} /> View only
+                        <LockKeyhole size={14} /> {activity.isMine && !activity.canUpdate && !activity.locked ? "Awaiting acceptance · view only" : "View only"}
                       </span>
                     )}
+                    {activity.locked ? <small className={styles.lockedNote}>Locked for project-lead review</small> : null}
                   </td>
                 </tr>
               ))}
@@ -502,7 +504,7 @@ export function ProjectSchedule({ project }) {
     </section>
   );
 }
-export function ProjectQA({ project, readOnly }) {
+export function ProjectQA({ project, readOnly, returnHref }) {
   return (
     <section className={styles.section}>
       <div className={styles.sectionTitle}>
@@ -512,7 +514,7 @@ export function ProjectQA({ project, readOnly }) {
         project.qa?.state === "configured" ? (
           <a
             className={styles.textLink}
-            href={`/staff/qa?projectId=${encodeURIComponent(project.id)}`}
+            href={staffProjectWorkHref("/staff/qa", project.id, returnHref)}
           >
             Open my QA workspace <ChevronRight size={14} />
           </a>
@@ -553,19 +555,22 @@ export default function StaffProjectOverview({ previewData = null }) {
   const actorId = session?.user?.id || "";
   const token = useRef(session?.access_token || "");
   token.current = session?.access_token || "";
+  const initialLocation = useRef(null);
+  if (initialLocation.current === null) initialLocation.current = parseStaffProjectLocation(typeof window === "undefined" || readOnly ? "" : window.location.search);
+  const previousActor = useRef(actorId);
   const [projects, setProjects] = useState(previewData?.projects || []);
-  const [selectedId, setSelectedId] = useState(previewData?.project?.id || "");
+  const [selectedId, setSelectedId] = useState(previewData?.project?.id || initialLocation.current.projectId);
   const [project, setProject] = useState(previewData?.project || null);
   const [visibility, setVisibility] = useState(
     previewData?.visibility || EMPTY_VISIBILITY,
   );
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [offset, setOffset] = useState(0);
+  const [search, setSearch] = useState(initialLocation.current.search);
+  const [query, setQuery] = useState(initialLocation.current.search);
+  const [offset, setOffset] = useState(initialLocation.current.offset);
   const [pagination, setPagination] = useState(
     previewData?.pagination || { total: 0, hasMore: false },
   );
-  const [tab, setTab] = useState("overview");
+  const [tab, setTab] = useState(initialLocation.current.tab);
   const [listLoading, setListLoading] = useState(!readOnly);
   const [detailLoading, setDetailLoading] = useState(false);
   const [listError, setListError] = useState("");
@@ -578,14 +583,16 @@ export default function StaffProjectOverview({ previewData = null }) {
   const lastRefresh = useRef(0);
 
   useEffect(() => {
+    if (search.trim() === query) return;
     const timer = setTimeout(() => {
       setOffset(0);
       setQuery(search.trim());
     }, 300);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [search, query]);
   useEffect(() => {
-    if (readOnly) return;
+    if (readOnly || previousActor.current === actorId) return;
+    previousActor.current = actorId;
     listGeneration.current += 1;
     detailGeneration.current += 1;
     setProjects([]);
@@ -627,20 +634,15 @@ export default function StaffProjectOverview({ previewData = null }) {
         setPagination(body.pagination);
         setVisibility(body.visibility);
         setUpdatedAt(body.updatedAt || "");
-        setSelectedId((current) =>
-          body.projects.some((item) => item.id === current)
-            ? current
-            : body.projects[0]?.id || "",
-        );
-        if (!body.projects.length) setProject(null);
+        // An explicit target is resolved by the detail API, independently of
+        // directory pagination/search. Never silently substitute another project.
+        setSelectedId((current) => current || body.projects[0]?.id || "");
       })
       .catch((error) => {
         if (controller.signal.aborted || generation !== listGeneration.current)
           return;
         setListError(error.message || "Could not load active projects.");
         setProjects([]);
-        setProject(null);
-        setSelectedId("");
       })
       .finally(() => {
         if (!controller.signal.aborted && generation === listGeneration.current)
@@ -743,6 +745,13 @@ export default function StaffProjectOverview({ previewData = null }) {
   const activeTab = visibleTabs.some((item) => item.id === tab)
     ? tab
     : "overview";
+  const returnHref = staffProjectReturnHref({ projectId: selectedId, tab: activeTab, search: query, offset });
+  useEffect(() => {
+    if (readOnly || dataActor !== actorId || !returnHref || window.location.pathname !== "/staff/projects") return;
+    // Replace only this standalone brief's context, not the root portal history.
+    const current = new URL(window.location.href);
+    if (`${current.pathname}${current.search}` !== returnHref) window.history.replaceState(window.history.state, "", returnHref);
+  }, [actorId, dataActor, readOnly, returnHref]);
   const displayedProjects = readOnly
     ? projects.filter((item) =>
         item.name.toLowerCase().includes(query.toLowerCase()),
@@ -794,16 +803,16 @@ export default function StaffProjectOverview({ previewData = null }) {
               Staff Portal <i /> Project visibility
             </span>
           </span>
-          <h1>Projects, in view.</h1>
-          <p>The broader project picture. Your work stays yours to update.</p>
+          <h1>Staff projects</h1>
+          <p>Project briefs and delivery status. Assigned actions stay in your workspace.</p>
         </div>
         <div className={styles.heroActions}>
           {!readOnly ? (
             <>
-              <WorkspaceNav audience="staff" />
+              <WorkspaceNav audience="staff" showBack={false} />
               <a
                 className={styles.secondaryButton}
-                href="/staff/project-tracker"
+                href={returnHref ? `/staff/project-tracker?returnTo=${encodeURIComponent(returnHref)}` : "/staff/project-tracker"}
               >
                 My assigned work <ArrowRight size={14} />
               </a>
@@ -1027,11 +1036,12 @@ export default function StaffProjectOverview({ previewData = null }) {
                     project={project}
                     readOnly={readOnly}
                     visibility={visibility}
+                    returnHref={returnHref}
                   />
                 ) : activeTab === "schedule" ? (
                   <ProjectSchedule project={project} />
                 ) : (
-                  <ProjectQA project={project} readOnly={readOnly} />
+                  <ProjectQA project={project} readOnly={readOnly} returnHref={returnHref} />
                 )}
               </div>
               <footer className={styles.detailFooter}>

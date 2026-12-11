@@ -9,6 +9,8 @@ export const dynamic = "force-dynamic";
 
 const PROJECT_COLUMNS =
   "id, name, client_name, client_contact, sharepoint_link, sharepoint_label, description, scope_of_works, project_lead_user_id, overseeing_senior_ecologist_user_id, start_date, end_date, budget_hours, budget_dollars, default_hourly_rate, status, created_at, updated_at";
+const STAFF_PROJECT_COLUMNS = PROJECT_COLUMNS.split(", ").filter((column) => column !== "default_hourly_rate").join(", ");
+const STAFF_ALLOCATION_COLUMNS = "id, staff_user_id, role_on_project, allocated_hours";
 
 function opt(value) {
   const t = typeof value === "string" ? value.trim() : "";
@@ -156,8 +158,9 @@ export async function GET(request, { params }) {
     const authorisation = await projectAccess(access, params.projectId, staffWorkspace);
     if (authorisation.response) return authorisation.response;
 
-    const projectQuery = access.admin.from("projects").select(PROJECT_COLUMNS).eq("id", params.projectId).single();
-    const allocationQuery = access.admin.from("project_allocations").select("id, staff_user_id, role_on_project, allocated_hours, hourly_rate").eq("project_id", params.projectId);
+    const administratorAudience = access.isAdmin && !staffWorkspace;
+    const projectQuery = access.admin.from("projects").select(administratorAudience ? PROJECT_COLUMNS : STAFF_PROJECT_COLUMNS).eq("id", params.projectId).single();
+    const allocationQuery = access.admin.from("project_allocations").select(administratorAudience ? `${STAFF_ALLOCATION_COLUMNS}, hourly_rate` : STAFF_ALLOCATION_COLUMNS).eq("project_id", params.projectId);
     let scheduleQuery = access.admin
       .from("project_schedule_items")
       .select("id, sort_order, title, detail, start_date, end_date, milestone, progress_percent, status, locked, is_active")
@@ -187,7 +190,6 @@ export async function GET(request, { params }) {
     // no way to distinguish "gone" from "empty".
     if (!project) return Response.json({ error: "Project not found." }, { status: 404 });
     const schedule = scheduleResult.data || [];
-    const administratorAudience = access.isAdmin && !staffWorkspace;
     let monthlyBudgetBaseline = null;
     if (administratorAudience) {
       const sources = await approvedProjectSources(access.admin, params.projectId);
@@ -517,139 +519,15 @@ export async function PUT(request, { params }) {
       .map((row, index) => ({ ...row, title: row.title.trim(), sortOrder: index + 1 }));
     const qaScheduleResponse = await saveQASchedule(access, params.projectId, incoming);
     if (qaScheduleResponse) return qaScheduleResponse;
-    const now = new Date().toISOString();
-
-    const existingResult = await access.admin
-      .from("project_schedule_items")
-      .select("id, locked, is_active")
-      .eq("project_id", params.projectId)
-      .eq("is_active", true);
-    if (existingResult.error) {
-      const migrationNeeded = existingResult.error?.code === "42703" || /is_active|locked/i.test(String(existingResult.error?.message || ""));
-      if (migrationNeeded) return Response.json({ error: "The connected Gantt workflow is awaiting its approved database migration." }, { status: 409 });
-      return Response.json({ error: existingResult.error.message }, { status: 400 });
+    // A non-QA project still needs one atomic schedule/activity/history save.
+    // Never revive the separate-write fallback if the reviewed RPC is absent.
+    const saved = await access.admin.rpc("ec_save_project_schedule", { p_project_id: params.projectId, p_actor_id: access.user.id, p_schedule: incoming });
+    if (saved.error) {
+      const pending = ["42883", "PGRST202", "PGRST204", "PGRST205"].includes(saved.error.code);
+      return Response.json({ error: pending ? "The reviewed atomic schedule migration must be installed. No schedule was saved." : saved.error.message, migration_pending: pending }, { status: pending ? 409 : saved.error.code === "42501" ? 403 : 409 });
     }
-    const existingById = new Map((existingResult.data || []).map((row) => [row.id, row]));
-    const validId = (value) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ""));
-    const incomingIds = new Set(incoming.map((row) => row.id).filter(validId));
-    const retiring = [...existingById.keys()].filter((id) => !incomingIds.has(id));
-
-    if (retiring.length) {
-      const { data: linkedActivities, error: linkedError } = await access.admin
-        .from("project_activities")
-        .select("id, title")
-        .in("schedule_item_id", retiring)
-        .eq("is_active", true)
-        .limit(20);
-      if (linkedError) return Response.json({ error: linkedError.message }, { status: 400 });
-      if ((linkedActivities || []).length) {
-        return Response.json({ error: `A Gantt row linked to an active work activity cannot be removed. Retire or re-link the activity first: ${linkedActivities.map((activity) => activity.title).join(", ")}.` }, { status: 409 });
-      }
-      const { error } = await access.admin
-        .from("project_schedule_items")
-        .update({ is_active: false, updated_at: now })
-        .in("id", retiring);
-      if (error) return Response.json({ error: error.message }, { status: 400 });
-    }
-
-    const saved = [];
-    let linkedActivityUpdates = 0;
-    for (const item of incoming) {
-      const existing = validId(item.id) ? existingById.get(item.id) : null;
-      const row = {
-        project_id: params.projectId,
-        sort_order: item.sortOrder,
-        title: item.title,
-        detail: opt(item.detail),
-        start_date: opt(item.startDate),
-        end_date: opt(item.endDate),
-        milestone: !!item.milestone,
-        progress_percent: Number.isFinite(Number(item.progressPercent)) ? Math.max(0, Math.min(100, Number(item.progressPercent))) : Number(existing?.progress_percent || 0),
-        status: ["not_commenced", "active", "need_info", "paused_other", "qa_review", "completed"].includes(item.status) ? item.status : (existing?.status || "not_commenced"),
-        locked: item.locked === true,
-        is_active: true,
-        updated_at: now,
-      };
-      let savedItem;
-      if (existing) {
-        if (existing.locked && item.locked !== false) {
-          row.locked = true;
-        }
-        const { data, error } = await access.admin.from("project_schedule_items").update(row).eq("id", existing.id).select("id, sort_order, title, detail, start_date, end_date, milestone, progress_percent, status, locked, is_active").single();
-        if (error) return Response.json({ error: error.message }, { status: 400 });
-        savedItem = data;
-      } else {
-        const { data, error } = await access.admin.from("project_schedule_items").insert(row).select("id, sort_order, title, detail, start_date, end_date, milestone, progress_percent, status, locked, is_active").single();
-        if (error) return Response.json({ error: error.message }, { status: 400 });
-        savedItem = data;
-      }
-      saved.push(savedItem);
-
-      // The Schedule stage is the administrative source of truth for a linked
-      // delivery line's status, completion percentage and staff-update lock.
-      // Keeping these values in sync means Work Activities is for defining
-      // assigned work, while Schedule is the single place an administrator
-      // records project delivery progress.
-      const { data: linkedActivities, error: linkedActivitiesError } = await access.admin
-        .from("project_activities")
-        .select("id, project_id, staff_user_id, status, progress_percent, start_date, due_date, locked, started_at, completed_at")
-        .eq("schedule_item_id", savedItem.id)
-        .eq("is_active", true);
-      if (linkedActivitiesError) return Response.json({ error: linkedActivitiesError.message }, { status: 400 });
-      for (const activity of linkedActivities || []) {
-        const activityStatus = savedItem.status;
-        const activityProgress = activityStatus === "completed" ? 100 : savedItem.progress_percent;
-        // Staff Capacity intentionally renders project_activities rather than
-        // the Gantt row, because it needs the assigned staff member and planned
-        // hours. Schedule is the admin source of truth, so its new dates must
-        // travel with its status/progress update or staff keep seeing the old
-        // calendar span after the Schedule stage is saved.
-        const activityStartDate = opt(savedItem.start_date) || opt(savedItem.end_date);
-        const activityDueDate = opt(savedItem.end_date) || opt(savedItem.start_date);
-        const activityUpdate = {
-          status: activityStatus,
-          progress_percent: activityProgress,
-          start_date: activityStartDate,
-          due_date: activityDueDate,
-          locked: savedItem.locked === true,
-          pause_reason: activityStatus === "paused_other" ? "Updated from the project Schedule." : null,
-          ...(activityStatus === "active" && !activity.started_at ? { started_at: now } : {}),
-          ...(activityStatus === "completed" && !activity.completed_at ? { completed_at: now } : {}),
-          updated_at: now,
-        };
-        const statusOrProgressChanged = activity.status !== activityStatus
-          || Number(activity.progress_percent || 0) !== Number(activityProgress || 0);
-        const datesChanged = activity.start_date !== activityStartDate
-          || activity.due_date !== activityDueDate;
-        const changed = statusOrProgressChanged
-          || datesChanged
-          || Boolean(activity.locked) !== Boolean(savedItem.locked);
-        const { error: activityUpdateError } = await access.admin
-          .from("project_activities")
-          .update(activityUpdate)
-          .eq("id", activity.id);
-        if (activityUpdateError) return Response.json({ error: activityUpdateError.message }, { status: 400 });
-        if ((statusOrProgressChanged || datesChanged) && activity.staff_user_id) {
-          const dateNote = datesChanged
-            ? ` Dates synchronised to ${activityStartDate || "no start date"} – ${activityDueDate || "no due date"}.`
-            : "";
-          const { error: historyError } = await access.admin.from("project_activity_history").insert({
-            activity_id: activity.id,
-            project_id: activity.project_id,
-            staff_user_id: activity.staff_user_id,
-            previous_status: activity.status,
-            new_status: activityStatus,
-            note: `Status and completion updated from the project Schedule (${Number(activityProgress || 0)}%).${dateNote}`,
-            changed_by: access.user.id,
-            changed_at: now,
-          });
-          if (historyError) return Response.json({ error: `Schedule saved, but linked activity history could not be recorded: ${historyError.message}` }, { status: 500 });
-        }
-        if (changed) linkedActivityUpdates += 1;
-      }
-    }
-
-    return Response.json({ success: true, count: saved.length, schedule: saved, linkedActivityUpdates });
+    if (saved.data?.success !== true || !Array.isArray(saved.data.schedule) || saved.data.count !== incoming.length) return Response.json({ error: "Schedule transaction receipt could not be verified. Reload before retrying." }, { status: 502 });
+    return Response.json(saved.data);
   } catch (error) {
     return serverError(error);
   }

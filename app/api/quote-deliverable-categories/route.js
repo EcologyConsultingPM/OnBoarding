@@ -1,6 +1,6 @@
 import { requireSession, serverError } from "../../../lib/serverAuth";
 import { requirePortalResource } from "../../../lib/portalVisibility";
-import { compactAuditRecord, recordAudit } from "../../../lib/auditLog";
+import { auditFeedback, compactAuditRecord, recordAudit } from "../../../lib/auditLog";
 
 const COLUMNS = "id, label, description, sort_order, active, locked, archived_at, created_by, updated_by, created_at, updated_at";
 const text = (value, maximum = 2000) => { const clean = String(value || "").trim(); return clean ? clean.slice(0, maximum) : null; };
@@ -25,8 +25,8 @@ export async function POST(request) {
     if (!label) return Response.json({ error: "Enter a category name." }, { status: 400 });
     const { data, error } = await access.admin.from("quote_deliverable_categories").insert({ label, description: text(body.description, 2000), sort_order: Number.isFinite(Number(body.sortOrder)) ? Number(body.sortOrder) : 0, created_by: access.user.id, updated_by: access.user.id }).select(COLUMNS).single();
     if (error) return Response.json({ error: error.message }, { status: 400 });
-    await recordAudit(access.admin, { actorId: access.user.id, action: "created", entityType: "quote_deliverable_category", entityId: data.id, resourceKey: "admin.quote_pipeline.deliverables", afterData: compactAuditRecord(data, ["label", "active", "locked"]) });
-    return Response.json({ category: data }, { status: 201 });
+    const auditOutcome = await recordAudit(access.admin, { actorId: access.user.id, action: "created", entityType: "quote_deliverable_category", entityId: data.id, resourceKey: "admin.quote_pipeline.deliverables", afterData: compactAuditRecord(data, ["label", "active", "locked"]) });
+    return Response.json({ category: data, ...auditFeedback(auditOutcome) }, { status: 201 });
   } catch (error) { return serverError(error); }
 }
 
@@ -50,7 +50,7 @@ export async function PATCH(request) {
     if (body.action === "restore") { values.active = true; values.archived_at = null; }
     const { data, error } = await access.admin.from("quote_deliverable_categories").update(values).eq("id", current.id).select(COLUMNS).single();
     if (error) return Response.json({ error: error.message }, { status: 400 });
-    await recordAudit(access.admin, { actorId: access.user.id, action: body.action || "updated", entityType: "quote_deliverable_category", entityId: data.id, resourceKey: "admin.quote_pipeline.deliverables", beforeData: compactAuditRecord(current, ["label", "active", "locked"]), afterData: compactAuditRecord(data, ["label", "active", "locked"]), reason: text(body.reason, 1000) });
-    return Response.json({ category: data });
+    const auditOutcome = await recordAudit(access.admin, { actorId: access.user.id, action: body.action || "updated", entityType: "quote_deliverable_category", entityId: data.id, resourceKey: "admin.quote_pipeline.deliverables", beforeData: compactAuditRecord(current, ["label", "active", "locked"]), afterData: compactAuditRecord(data, ["label", "active", "locked"]), reason: text(body.reason, 1000) });
+    return Response.json({ category: data, ...auditFeedback(auditOutcome) });
   } catch (error) { return serverError(error); }
 }

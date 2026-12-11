@@ -282,7 +282,9 @@ async function dashboardUI() {
   global.fetch = async url => reply(url.endsWith('/whs-compliance') ? emptyCompliance : { forms: [] }); await button(compliance, 'Retry compliance dashboard').props.onClick();
   html = compliance.html(); assert.ok(!html.includes('Synthetic compliance failure') && html.includes('No submissions yet'));
   compliance.set(0, { ...emptyCompliance, partial: true, partialSources: ['WHS audits'] }); html = compliance.html(); assert.ok(html.includes('Partial dataset'));
-  compliance.set(2, 'Read unavailable'); compliance.render(); global.fetch = async () => reply({ error: 'Read unavailable' }, 503); await button(compliance, 'Retry compliance dashboard').props.onClick();
+  // A failed load clears data before setting its error; loaded data plus an
+  // error instead represents a saved-action warning with the register retained.
+  compliance.set(0, null); compliance.set(2, 'Read unavailable'); compliance.render(); global.fetch = async () => reply({ error: 'Read unavailable' }, 503); await button(compliance, 'Retry compliance dashboard').props.onClick();
   html = compliance.html(); assert.ok(html.includes('Read unavailable') && !html.includes('wcd-metric-v'));
   pass('WHG-006: dashboard retry recovery, stale total suppression, truthful empty queues and partial-result warnings');
 }

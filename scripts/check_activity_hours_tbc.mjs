@@ -47,6 +47,7 @@ function mockDatabase(input, { assignmentMissing = false, flagsMissing = false }
   const directory = [{ id: staffId, name: "Staff" }, { id: colleagueId, name: "Colleague" }];
   const admin = {
     auth: { admin: { listUsers: async () => ({ data: { users: directory.map((p) => ({ ...p, email: `${p.id}@example.test` })) } }) } },
+    rpc: async () => ({ data: { success: true, notified: 0, reconciled: 0 }, error: null }),
     from(table) {
       const call = { table, kind: "select", filters: [], columns: "", values: null, options: null };
       const matches = (row) => call.filters.every(([op, key, value]) => op === "eq" ? row[key] === value : op === "neq" ? row[key] !== value : op === "in" ? value.includes(row[key]) : op === "is" ? (row[key] ?? null) === value : op === "not" ? row[key] != null : true);
@@ -130,7 +131,7 @@ const request = (body, method = "PATCH") => new Request(`https://example.test/ap
 const params = { params: { projectId, activityId } };
 async function edit(db, body, collection = false) {
   const routes = loadRoutes(db);
-  const result = collection ? await routes.collection.PUT(request({ activities: [{ id: activityId, title: "BAR mapping", ...body }] }, "PUT"), params) : await routes.single.PATCH(request(body), params);
+  const result = collection ? await routes.collection.PUT(request({ activities: [{ id: activityId, title: "BAR mapping", loadedUpdatedAt: db.tables.project_activities[0].updated_at, ...body }] }, "PUT"), params) : await routes.single.PATCH(request(body), params);
   return { status: result.status, body: await result.json() };
 }
 function assertProtected(db, before) {

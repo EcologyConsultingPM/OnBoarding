@@ -31,12 +31,12 @@ assert.match(activities, /function syncAssignments/, "Bulk activity saves must d
 assert.match(activities, /dismissRemovedRecipientEvents/, "Removing one person must dismiss only that recipient's unread assignment event.");
 assert.match(activities, /Content identity must deliberately exclude assignees/, "Adding a colleague must not create a duplicate WBS activity.");
 assert.match(activities, /awaiting the project activity assignees migration/, "The API must fail safely rather than silently collapsing a multi-person selection before migration.");
-assert.match(activities, /newAssignmentNotifications/, "Only newly added recipients should be notified after project activation.");
+assert.match(activities, /reconcileAssignmentDelivery/, "Approved-plan saves must retry eligible unnotified recipients without repeating activation.");
 assert.match(activities, /multiAssigneeReady/, "The API must report migration readiness to the client.");
 
 assert.match(approval, /project_activity_assignees/, "Approval must notify assignment rows rather than one parent scalar assignee.");
 assert.match(approval, /pendingAssignments/, "Approval must collect pending recipients independently.");
-assert.match(approval, /notified_at: now/, "Approval must mark only notified assignment rows.");
+assert.match(approval, /reconcileAssignmentDelivery/, "Approval must use atomic confirmed-delivery reconciliation rather than a separate notified mark.");
 
 assert.match(activityPatch, /function syncAssignments/, "Fast activity edits must use the same non-destructive team diff behaviour.");
 assert.match(activityPatch, /hasArrayAssigneeInput/, "Fast activity edits must distinguish a multi-team request from legacy scalar edits.");

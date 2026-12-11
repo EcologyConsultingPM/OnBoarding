@@ -21,9 +21,19 @@ function badRequest(error) {
 // Events are stored for the in-portal Staff Noticeboard. A task mutation remains
 // successful even if event creation reports a warning, avoiding duplicate tasks
 // when a transient notification failure is retried by the administrator.
+async function postSaveWarning(operation, warning) {
+  try {
+    const { error } = await operation();
+    return error ? warning : null;
+  } catch {
+    // Never expose transport/provider details or replay the committed task.
+    return warning;
+  }
+}
+
 async function createPortalEvent(admin, values) {
-  const { error } = await admin.from("portal_events").insert(values);
-  return error ? error.message : null;
+  return postSaveWarning(() => admin.from("portal_events").insert(values),
+    "Task saved, but its portal notification could not be confirmed.");
 }
 
 // GET: staff receive only tasks assigned to them; administrators receive all tasks
@@ -127,7 +137,7 @@ export async function POST(request) {
       source_table: "remote_tasks",
       source_id: data.id,
     });
-    return Response.json({ task: data, event_warning: eventWarning || null }, { status: 201 });
+    return Response.json({ task: data, saved: true, event_warning: eventWarning || null }, { status: 201 });
   } catch (error) {
     return serverError(error);
   }
@@ -233,15 +243,16 @@ export async function PATCH(request) {
 
     if (error) return badRequest(error.message);
 
+    let notificationReadWarning = null;
     if (body.action === "accept") {
       // The pending notice has served its purpose. Retain the event for audit,
       // but clear it from the unread badge as work moves into My Projects.
-      await access.admin.from("portal_events")
+      notificationReadWarning = await postSaveWarning(() => access.admin.from("portal_events")
         .update({ read_at: now })
         .eq("recipient_id", access.user.id)
         .eq("source_table", "remote_tasks")
         .eq("source_id", existing.id)
-        .is("read_at", null);
+        .is("read_at", null), "Task saved, but its pending notification could not be marked read.");
     }
 
     const patchEvent = {
@@ -264,7 +275,7 @@ export async function PATCH(request) {
       source_id: existing.id,
     }) : null;
 
-    return Response.json({ task: data, event_warning: eventWarning || null });
+    return Response.json({ task: data, saved: true, event_warning: eventWarning || null, notification_read_warning: notificationReadWarning });
   } catch (error) {
     return serverError(error);
   }
@@ -303,7 +314,7 @@ export async function DELETE(request) {
       source_table: "remote_tasks",
       source_id: data.id,
     });
-    return Response.json({ task: data, event_warning: eventWarning || null });
+    return Response.json({ task: data, saved: true, event_warning: eventWarning || null });
   } catch (error) {
     return serverError(error);
   }

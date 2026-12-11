@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { SERVICE_REQUEST_SCHEMA, isCalendarDate, serviceRequestPriority, validateServiceRequestDetails, validateServiceRequestSubmission } from "../lib/serviceRequestValidation.mjs";
+import { auditFeedback } from "../lib/auditLog.js";
 
 // Local, isolated fixtures only. No browser, network, production client or secrets.
 const root = new URL("..", import.meta.url);
@@ -21,6 +22,7 @@ async function route(path, access, extra = {}, exports = ["GET", "POST", "PATCH"
     serverError: (error) => Response.json({ error: error.message || "Server error" }, { status: 500 }),
     requirePortalResource: async () => null,
     recordAudit: async () => {}, compactAuditRecord: (value) => value,
+    auditFeedback,
     sendPortalEmail: async () => ({ sent: true }),
     resolveServiceRequestUsers: async () => [], serviceRequestUserName: () => "Staff member",
     listDirectoryUsers: async () => [{ id: "staff-a", name: "Alex", active: true }],
@@ -40,6 +42,7 @@ function database(tables = {}, options = {}) {
         select(columns) { call.columns = columns; return query; },
         order() { return query; }, limit(value) { call.limit = value; return query; },
         eq(key, value) { call.filters.push((row) => row[key] === value); return query; },
+        is(key, value) { call.filters.push((row) => (row[key] ?? null) === value); return query; },
         in(key, values) { call.filters.push((row) => values.includes(row[key])); return query; },
         or(expression) {
           call.or = expression;
@@ -251,7 +254,7 @@ await check("RC-R02 denial event errors warn while decision, reviewer, audit and
   for (const options of [{ errorTable: "portal_events" }, { throwTable: "portal_events" }]) {
     const db = database({ service_requests: [existing] }, options); let emails = 0; let audits = 0;
     const api = await route(actionPath, accessFor(db, "administrator", true), { sendPortalEmail: async () => { emails += 1; return { sent: true }; }, recordAudit: async () => { audits += 1; } });
-    const response = await api.PATCH(request("PATCH", { action: "decline", note: "Review complete" }), { params: { requestId: existing.id } });
+    const response = await api.PATCH(request("PATCH", { action: "decline", note: "Review complete", loadedUpdatedAt: existing.updated_at ?? null }), { params: { requestId: existing.id } });
     const body = await response.json(); assert.equal(response.status, 200); assert.equal(body.request.status, "declined");
     assert.equal(body.request.decision_status, "declined"); assert.equal(body.request.reviewed_by, "administrator"); assert(body.request.reviewed_at);
     assert.match(body.notificationWarning, /decision was saved.*portal notification/); assert.equal(emails, 1); assert.equal(audits, 1);
@@ -262,7 +265,7 @@ await check("RC-R02 successful notifications and email failures are reported hon
   for (const sent of [true, false, "throw"]) {
     const db = database({ service_requests: [existing] });
     const api = await route(actionPath, accessFor(db, "administrator", true), { sendPortalEmail: async () => { if (sent === "throw") throw new Error("Provider unavailable"); return { sent }; } });
-    const response = await api.PATCH(request("PATCH", { action: "approve" }), { params: { requestId: existing.id } }); const body = await response.json();
+    const response = await api.PATCH(request("PATCH", { action: "approve", loadedUpdatedAt: existing.updated_at ?? null }), { params: { requestId: existing.id } }); const body = await response.json();
     assert.equal(response.status, 200); assert.equal(body.request.status, "approved");
     if (sent === true) assert.equal(body.notificationWarning, undefined); else assert.match(body.notificationWarning, /email/);
   }
@@ -270,11 +273,11 @@ await check("RC-R02 successful notifications and email failures are reported hon
 await check("RC-R02 existing request ownership and final/locked transitions remain enforced", async () => {
   for (const record of [{ ...existing, locked: true }, { ...existing, status: "closed" }, { ...existing, status: "cancelled" }]) {
     const db = database({ service_requests: [record] }); const api = await route(actionPath, accessFor(db, "administrator", true));
-    assert.equal((await api.PATCH(request("PATCH", { action: "approve" }), { params: { requestId: existing.id } })).status, 409);
+    assert.equal((await api.PATCH(request("PATCH", { action: "approve", loadedUpdatedAt: existing.updated_at ?? null }), { params: { requestId: existing.id } })).status, 409);
     assert(!db.calls.some((call) => call.operation === "update"));
   }
   const db = database({ service_requests: [existing] }); const api = await route(actionPath, accessFor(db, "staff-b"));
-  assert.equal((await api.PATCH(request("PATCH", { action: "cancel" }), { params: { requestId: existing.id } })).status, 403);
+  assert.equal((await api.PATCH(request("PATCH", { action: "cancel", loadedUpdatedAt: existing.updated_at ?? null }), { params: { requestId: existing.id } })).status, 403);
 });
 for (const options of [{ errorTable: "portal_events" }, { throwTable: "portal_events" }]) await check(`RC-R02 quote assignment saved with ${options.errorTable ? "insert error" : "thrown error"} warning`, async () => {
   const db = database({}, options); const api = await route("app/api/quote-drafts/route.js", accessFor(db, "administrator", true));

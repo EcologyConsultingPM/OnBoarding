@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, AlertTriangle, BarChart3, CheckCircle2, ChevronRight, ListFilter, Loader2, WalletCards } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
+import { PROJECT_SOURCES_CHANGED } from "../lib/projectSourceSignals";
 import ProjectTrackerExport from "./ProjectTrackerExport";
 import { PortfolioActivityList, usePortfolioWork } from "./ProjectTrackerMiniOverview";
+import styles from "./ProjectHealthReport.module.css";
 
 // Keep these presentation rules aligned with ProjectTrackerExport; the report
 // must remain usable independently of the optional export-button component.
@@ -51,30 +53,62 @@ export default function ProjectHealthReport({ view = "health", onManageProject, 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({ client: "", health: "", sort: "risk_first" });
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [lastLoaded, setLastLoaded] = useState("");
+  const actorScope = `${session?.user?.id || ""}:${portfolio}`;
+  const [dataScope, setDataScope] = useState(actorScope);
+  const lastRefresh = useRef(0);
   const headers = useCallback(() => ({ Authorization: `Bearer ${session?.access_token || ""}` }), [session?.access_token]);
-  const work = usePortfolioWork(session, portfolio);
+  const work = usePortfolioWork(session, portfolio, refreshKey);
+  const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
   const workByProject = useMemo(() => new Map(work.projects.map((project) => [project.id, project.activities])), [work.projects]);
 
   useEffect(() => {
-    if (!session?.access_token) return;
+    if (!session?.access_token) { setProjects([]); setLastLoaded(""); setFinancialReady(false); setLoading(false); return; }
+    const controller = new AbortController();
     let active = true;
+    if (dataScope !== actorScope) { setProjects([]); setLastLoaded(""); setFinancialReady(false); }
+    setDataScope(actorScope);
     setLoading(true);
     setError("");
     (async () => {
       try {
         const endpoint = portfolio ? "/api/admin/project-tracker?view=portfolio" : "/api/admin/project-tracker";
-        const response = await fetch(endpoint, { headers: headers(), cache: "no-store" });
+        const response = await fetch(endpoint, { headers: headers(), cache: "no-store", signal: controller.signal });
         const body = await response.json();
+        if (active && [401, 403].includes(response.status)) { setProjects([]); setFinancialReady(false); setLastLoaded(""); }
         if (!response.ok) throw new Error(body.error || "Could not load project data.");
-        if (active) { setProjects(body.projects || []); setFinancialReady(Boolean(body.financialReady)); }
+        if (!Array.isArray(body.projects)) throw new Error("Project financial data could not be verified.");
+        if (active) { setProjects(body.projects); setFinancialReady(Boolean(body.financialReady)); setLastLoaded(new Date().toISOString()); }
       } catch (loadError) {
         if (active) setError(loadError.message || "Could not load project data.");
       } finally {
         if (active) setLoading(false);
       }
     })();
-    return () => { active = false; };
-  }, [headers, session?.access_token, portfolio]);
+    return () => { active = false; controller.abort(); };
+  }, [headers, session?.access_token, actorScope, portfolio, refreshKey]);
+
+  useEffect(() => {
+    if (!session?.access_token) return;
+    const boundedRefresh = () => {
+      if (document.visibilityState !== "visible" || Date.now() - lastRefresh.current < 750) return;
+      lastRefresh.current = Date.now();
+      refresh();
+    };
+    const storage = event => { if (event.key === PROJECT_SOURCES_CHANGED) boundedRefresh(); };
+    const events = [PROJECT_SOURCES_CHANGED, "project-activities-updated", "project-schedule-updated", "ec:project-tracker-updated", "ec:portal-data-changed", "focus"];
+    events.forEach(event => window.addEventListener(event, boundedRefresh));
+    window.addEventListener("storage", storage);
+    document.addEventListener("visibilitychange", boundedRefresh);
+    const timer = setInterval(boundedRefresh, 60000);
+    return () => {
+      clearInterval(timer);
+      events.forEach(event => window.removeEventListener(event, boundedRefresh));
+      window.removeEventListener("storage", storage);
+      document.removeEventListener("visibilitychange", boundedRefresh);
+    };
+  }, [session?.user?.id, Boolean(session?.access_token), refresh]);
 
   const clients = useMemo(() => [...new Set(projects.map((project) => project.clientName).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [projects]);
   const rows = useMemo(() => projects.filter((project) => (!filters.client || project.clientName === filters.client) && (!filters.health || project.health === filters.health)).sort((left, right) => {
@@ -99,18 +133,22 @@ export default function ProjectHealthReport({ view = "health", onManageProject, 
   }), [projects]);
   const attention = useMemo(() => ({ overHours: projects.filter((project) => (project.financials?.remainingHours ?? 0) < 0).length, threshold: projects.reduce((sum, project) => sum + Number(project.activitySummary?.watchAllocations || 0), 0), paused: projects.reduce((sum, project) => sum + Number(project.activitySummary?.paused || 0), 0) }), [projects]);
 
-  if (loading) return <section className="phr"><div className="phr-loading" role="status"><Loader2 className="spin" size={18} /> Calculating active project health…</div></section>;
-  if (error) return <section className="phr"><p className="phr-error" role="alert"><AlertCircle size={15} /> {error}</p></section>;
+  const reportClass = `phr ${styles.root}`;
+  if (!session?.access_token) return <section className={reportClass}><p className="phr-empty">Sign in to view project data.</p></section>;
+  if (dataScope !== actorScope || loading && !projects.length) return <section className={reportClass}><div className="phr-loading" role="status"><Loader2 className="spin" size={18} /> Calculating active project health…</div></section>;
+  if (error && (!portfolio || !projects.length)) return <section className={reportClass}><p className="phr-error" role="alert"><AlertCircle size={15} /> {error}</p><button type="button" className="phr-refresh" onClick={refresh}>Retry portfolio refresh</button>{portfolio && work.error ? <p className="phr-notice" role="alert">Project activities are unavailable. {work.error}</p> : null}</section>;
   return (
-    <section className="phr" aria-label={portfolio ? "Portfolio Tracker Overview" : "Project Health Report"}>
+    <section className={reportClass} aria-label={portfolio ? "Portfolio Tracker Overview" : "Project Health Report"}>
       <header className="phr-hero">
         <div>
-          <span className="phr-hero-kicker"><BarChart3 size={16} /> Portfolio control · live project tracker data</span>
+          <span className="phr-hero-kicker"><BarChart3 size={16} /> Portfolio control · project tracker snapshot</span>
           <h1>{portfolio ? "Portfolio tracker overview" : "Project Health Report"}</h1>
           <p>{portfolio ? "Review active projects, quoted spend, remaining budgets and hours. Open a project to review its tracker or update its setup." : "Screen the delivery, financial and resource condition of every active Project Tracker. Budget remaining uses charge-out rates; estimated profit is the approved budget less recorded internal labour and mileage costs."}</p>
         </div>
         <ProjectTrackerExport scope="portfolio" portfolioView={portfolio} />
       </header>
+      <p className="phr-freshness" role="status">{loading ? "Refreshing project financials…" : lastLoaded ? `Financials loaded ${new Date(lastLoaded).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}${error ? " · previous figures retained, not current" : ""}` : "Financial snapshot timestamp unavailable"}{portfolio ? ` · ${work.loading ? "Refreshing activities…" : work.error ? "Activities unavailable" : work.lastLoaded ? `Activities loaded ${new Date(work.lastLoaded).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}` : "Activity snapshot timestamp unavailable"}` : <button type="button" className="phr-refresh" onClick={refresh} disabled={loading}>Refresh report</button>}</p>
+      {error ? <p className="phr-error" role="alert"><AlertCircle size={15} /> Financial refresh failed. {error} Previous figures are retained; refresh before relying on balances.</p> : null}
       <div className="phr-notes" aria-label="Financial scope and data quality notes">
         {!financialReady ? <div className="phr-notice" role="note"><AlertCircle size={16} /> Financial tracker fields are awaiting the approved additive tracker migration. Project delivery health remains available from current activity records.</div> : null}
         <p role="note" className="phr-scope-note">{financialScopeNote}</p>
@@ -140,8 +178,8 @@ export default function ProjectHealthReport({ view = "health", onManageProject, 
           <section className="phr-table-card">
             <div className="phr-table-title"><div><span className="phr-kicker">Active project health</span><h2>Portfolio tracker overview</h2></div><span>{financialReady ? "Financials active" : "Delivery health active"}</span></div>
             <p className="phr-work-note">Current work includes active, paused, information-required and QA-review activities. Next shows the first two not-commenced activities in work-plan order, not a forecast; ties use creation time and ID, and unordered activities come last.</p>
-            <button type="button" className="phr-refresh" onClick={work.reload} disabled={work.loading}>Refresh activities</button>
-            {work.error ? <p className="phr-notice" role="alert">Project activities are unavailable. {work.error} <button type="button" className="phr-refresh" onClick={work.reload}>Try again</button></p> : null}
+            <button type="button" className="phr-refresh" onClick={refresh} disabled={loading || work.loading}>Refresh portfolio</button>
+            {work.error ? <p className="phr-notice" role="alert">Project activities are unavailable. {work.error} <button type="button" className="phr-refresh" onClick={refresh}>Try again</button></p> : null}
             {rows.length ? <>
               <p className="phr-scroll-hint">Scroll horizontally to see all columns when needed.</p>
               <div className="phr-table-wrap" role="region" aria-label="Portfolio tracker table; scroll horizontally if needed" tabIndex={0}>

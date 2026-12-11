@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, CalendarDays, Check, CheckCircle2, ChevronLeft, 
 import { PROJECT_SOURCES_CHANGED, signalProjectSourceChange } from "../lib/projectSourceSignals";
 import { useAuth } from "../lib/AuthProvider";
 import catalogue from "../lib/qa/catalogue.json";
-import { qaConfigurationSummary } from "../lib/qa/configuration.mjs";
+import { qaConfigurationSummary, qaCurrentActions } from "../lib/qa/configuration.mjs";
 import { ESTABLISHMENT_REGULATORY_TASK, REGULATORY_CONSIDERATIONS, ANIMAL_ETHICS_EVIDENCE } from "../lib/qa/regulatory.mjs";
 import styles from "./ProjectQADashboard.module.css";
 import DeliverableQAWorkspace from "./DeliverableQAWorkspace";
@@ -73,7 +73,7 @@ const LABELS = {
   expired: "Expired",
   submitted_release: "Submitted"
 };
-const TABS = [["dashboard", "Dashboard", ClipboardCheck], ["stages", "Stage explorer", ListChecks], ["reviews", "Reviews & approvals", FileCheck2], ["fieldwork", "Fieldwork readiness", Users], ["evidence", "Evidence & references", FolderOpen], ["issues", "Issues & changes", ShieldAlert], ["audit", "Audit history", History], ["dates", "QA dates", CalendarDays]];
+const TABS = [["dashboard", "Overview", ClipboardCheck], ["deliverables", "Deliverable QA", FileText], ["stages", "Stage explorer", ListChecks], ["reviews", "Reviews & approvals", FileCheck2], ["fieldwork", "Fieldwork readiness", Users], ["evidence", "Evidence & references", FolderOpen], ["issues", "Issues & changes", ShieldAlert], ["audit", "Audit history", History], ["dates", "QA dates", CalendarDays]];
 const list = value => Array.isArray(value) ? value : value && typeof value === "object" ? Object.values(value) : [];
 const display = value => LABELS[value] || String(value || "Not recorded").replaceAll("_", " ");
 const isAccepted = task => ACCEPTED.includes(task?.status);
@@ -180,8 +180,8 @@ function acceptedSummary(workspace, now) {
     percentage: applicable.length ? Math.round(accepted / applicable.length * 100) : 0,
     mandatory: applicable.filter(task => DEFINITION_MAP[task.id]?.applicability === "mandatory" && !isApplicableAccepted(task)).length,
     overdue: applicable.filter(task => task.dueDate && task.dueDate.slice(0, 10) < now && !isApplicableAccepted(task)).length,
-    reviews: tasks.filter(task => REVIEW.includes(task.status)).length,
-    approvals: tasks.filter(task => ["awaiting_approval", "na_proposed"].includes(task.status)).length,
+    reviews: qaCurrentActions(workspace).filter(item => item.phase === "review").length,
+    approvals: qaCurrentActions(workspace).filter(item => item.phase === "approval").length,
     acknowledgements: list(workspace?.plans).reduce((total, plan) => total + list(plan.requirements).filter(req => !list(workspace?.acknowledgements).some(ack => ack.planId === plan.id && ack.planVersion === plan.version && ack.requirementsVersion === (plan.requirementsVersion || 1) && ack.userId === req.userId && ack.activityId === req.activityId)).length, 0),
     blockers: list(workspace?.issues).filter(issue => ["major", "critical"].includes(issue.severity) && !["verified", "closed"].includes(issue.status)).length
   };
@@ -244,7 +244,20 @@ export default function ProjectQADashboard({
   const [month, setMonth] = useState(() => readOnly ? "2026-12" : new Date().toISOString().slice(0, 7));
   const [pdfBusy, setPdfBusy] = useState(false);
   const [deliverableFocus, setDeliverableFocus] = useState(null);
+  const [childDirty, setChildDirty] = useState(false);
+  const [pendingRefresh, setPendingRefresh] = useState(false);
+  const [draftEpoch, setDraftEpoch] = useState(0);
+  const [revalidating, setRevalidating] = useState(false);
+  const pendingPayload = useRef(null);
+  const editorState = useRef({});
+  const tokenRef = useRef(session?.access_token);
+  tokenRef.current = session?.access_token;
+  const scope = `${readOnly}:${userId || "signed-out"}:${projectId || "internal-selection"}:${selectedProjectId || "portfolio"}:${staffMode}:${offset}`;
+  const identity = useRef(scope);
+  const loadedIdentity = useRef(scope);
   const requestId = useRef(0);
+  if (identity.current !== scope) { identity.current = scope; requestId.current += 1; }
+  editorState.current = { childDirty, action, conflict };
   const operation = useRef(false);
   const actionFocus = useRef(null);
   const drawerRef = useRef(null);
@@ -255,16 +268,22 @@ export default function ProjectQADashboard({
     month: "2-digit",
     day: "2-digit"
   }).format(new Date());
-  const workspace = data?.workspace;
-  const project = data?.project || initialProject || {};
-  const staff = data?.staff || initialStaff;
-  const capabilities = data?.capabilities || {};
+  const scopedData = loadedIdentity.current === scope ? data : null;
+  const currentPortfolio = loadedIdentity.current === scope ? portfolio : null;
+  const workspace = scopedData?.workspace;
+  const project = scopedData?.project || initialProject || {};
+  const staff = scopedData?.staff || initialStaff;
+  const capabilities = scopedData?.capabilities || {};
   const governance = workspace?.governance || {};
   const name = useCallback(id => staff.find(person => person.id === id || person.user_id === id)?.name || staff.find(person => person.id === id || person.user_id === id)?.display_name || (id ? "Allocated person" : "Unassigned"), [staff]);
-  const canManage = !readOnly && Boolean(userId) && capabilities.canAllocate === true && capabilities.actorId === userId && workspace?.release?.status !== "archived";
-  const isAdmin = !readOnly && Boolean(userId) && capabilities.canConfigure === true && capabilities.actorId === userId && workspace?.release?.status !== "archived";
-  const canDelegate = !readOnly && capabilities.actorId === userId && list(governance.delegatingAuthorityIds).includes(userId) && workspace?.release?.status !== "archived";
-  const personalActions = !readOnly && capabilities.actorId === userId && workspace?.release?.status !== "archived";
+  const canManage = !readOnly && Boolean(userId) && capabilities.canAllocate === true && capabilities.actorId === userId && workspace?.release?.status !== "archived" && !revalidating;
+  const isAdmin = !readOnly && Boolean(userId) && capabilities.canConfigure === true && capabilities.actorId === userId && workspace?.release?.status !== "archived" && !revalidating;
+  const canDelegate = !readOnly && capabilities.actorId === userId && list(governance.delegatingAuthorityIds).includes(userId) && workspace?.release?.status !== "archived" && !revalidating;
+  const personalActions = !readOnly && capabilities.actorId === userId && workspace?.release?.status !== "archived" && !revalidating;
+  // Keep already-mounted draft forms eligible during credential reconciliation.
+  // Refreshed permissions still pause every mutation via pendingRefresh/busy.
+  const draftPermissions = useRef({ capabilities, canManage });
+  if (!childDirty && !revalidating) draftPermissions.current = { capabilities, canManage };
   const endpoint = useCallback(id => `/api/project-qa?${new URLSearchParams({
     ...(id ? {
       projectId: id
@@ -277,13 +296,13 @@ export default function ProjectQADashboard({
     } : {})
   })}`, [offset, staffMode]);
   const request = useCallback(async (id, body, signal) => {
-    if (!session?.access_token) throw Object.assign(new Error("Sign in to access your authorised project QA records."), {
+    if (!tokenRef.current) throw Object.assign(new Error("Sign in to access your authorised project QA records."), {
       code: "SIGN_IN_REQUIRED"
     });
     const response = await fetch(endpoint(id), {
       method: body ? "POST" : "GET",
       headers: {
-        Authorization: `Bearer ${session.access_token}`,
+        Authorization: `Bearer ${tokenRef.current}`,
         ...(body ? {
           "Content-Type": "application/json"
         } : {})
@@ -301,57 +320,71 @@ export default function ProjectQADashboard({
       details: payload.details
     });
     return payload;
-  }, [session?.access_token, endpoint]);
-  const load = useCallback(async () => {
-    if (readOnly || !session?.access_token) return;
+  }, [endpoint]);
+  const load = useCallback(async (options = {}) => {
+    const silent = options?.silent === true;
+    if (readOnly || !tokenRef.current) return;
     const id = ++requestId.current;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const payload = await request(selectedProjectId);
       if (id !== requestId.current) return;
-      if (selectedProjectId) setData(payload);else {
-        setPortfolio(payload);
-        setData(null);
-      }
-      setConflict(false);
+      if (selectedProjectId && payload.workspace?.projectId !== selectedProjectId) throw new Error("The QA response belongs to another project.");
+      loadedIdentity.current = identity.current;
+      const editing = editorState.current;
+      if (selectedProjectId && (editing.childDirty || editing.action || editing.conflict)) {
+        pendingPayload.current = payload;
+        setPendingRefresh(true);
+        // Revalidate capabilities without replacing exact-version drafts.
+        setData(previous => previous ? { ...previous, capabilities: payload.capabilities } : previous);
+      } else if (selectedProjectId) {
+        setData(previous => previous?.workspace?.version > payload.workspace?.version ? previous : payload);
+        setPendingRefresh(false);
+        pendingPayload.current = null;
+      } else { setPortfolio(payload); setData(null); }
+      if (!editing.action && !editing.conflict) setConflict(false);
     } catch (err) {
       if (id === requestId.current) {
         setError(err);
-        setData(null);
-        if (!selectedProjectId) setPortfolio(null);
+        if (silent) {
+          if (editorState.current.childDirty || editorState.current.action) setPendingRefresh(true);
+          setData(previous => previous ? { ...previous, capabilities: {} } : previous);
+        }
+        if ([401, 403, 404].includes(err.status)) {
+          setData(null); setPortfolio(null); setDetail(null); setAction(null);
+          setChildDirty(false); setDraftEpoch(previous => previous + 1);
+        } else if (!silent) { setData(null); if (!selectedProjectId) setPortfolio(null); }
       }
     } finally {
-      if (id === requestId.current) setLoading(false);
+      if (id === requestId.current) { setLoading(false); setRevalidating(false); }
     }
-  }, [readOnly, session?.access_token, selectedProjectId, request]);
+  }, [readOnly, selectedProjectId, request]);
   useEffect(() => {
     setSelectedProjectId(projectId);
-    setDetail(null);
-    setAction(null);
-    setDeliverableFocus(null);
+    setDetail(null); setAction(null); setDeliverableFocus(null);
   }, [projectId]);
   useEffect(() => {
     if (readOnly) {
-      setData({
-        workspace: initialWorkspace,
-        project: initialProject,
-        staff: initialStaff,
-        audit: initialWorkspace?.audit || [],
-        capabilities: {}
-      });
+      loadedIdentity.current = identity.current;
+      setData({ workspace: initialWorkspace, project: initialProject, staff: initialStaff, audit: initialWorkspace?.audit || [], capabilities: {} });
       return;
     }
-    setData(null);
-    setPortfolio(null);
-    setDetail(null);
-    setAction(null);
-    setConflict(false);
-    if (session?.access_token) load();else setLoading(auth.loading === true);
-    return () => {
-      requestId.current += 1;
-    };
-  }, [readOnly, selectedProjectId, session?.user?.id, session?.access_token, load, initialWorkspace, initialProject, initialStaff, auth.loading]);
+    setData(null); setPortfolio(null); setDetail(null); setAction(null);
+    setConflict(false); setChildDirty(false); setPendingRefresh(false);
+    pendingPayload.current = null;
+    setDraftEpoch(previous => previous + 1);
+    if (tokenRef.current) load(); else setLoading(false);
+    return () => { requestId.current += 1; };
+  }, [readOnly, selectedProjectId, userId, staffMode, offset, load, initialWorkspace, initialProject, initialStaff]);
+  const priorToken = useRef(session?.access_token);
+  useEffect(() => {
+    if (priorToken.current === session?.access_token) return;
+    priorToken.current = session?.access_token;
+    if (readOnly || !session?.access_token || !userId) return;
+    setRevalidating(true);
+    load({ silent: true });
+  }, [readOnly, session?.access_token, userId, load]);
   const refreshDeferred = useRef(false);
   useEffect(() => {
     if (readOnly || !session?.access_token) return;
@@ -366,11 +399,12 @@ export default function ProjectQADashboard({
         }
       }
       if (selectedProjectId && changedId && changedId !== selectedProjectId) return;
-      if (operation.current || action || conflict) {
+      if (operation.current || action || conflict || childDirty) {
         refreshDeferred.current = true;
+        setPendingRefresh(true);
         return;
       }
-      load();
+      load({ silent: true });
     };
     const visible = () => {
       if (document.visibilityState === "visible") refresh();
@@ -383,13 +417,14 @@ export default function ProjectQADashboard({
       window.removeEventListener("storage", refresh);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [readOnly, session?.access_token, selectedProjectId, action, conflict, load]);
+  }, [readOnly, session?.access_token, selectedProjectId, action, conflict, childDirty, load]);
   useEffect(() => {
-    if (refreshDeferred.current && !busy && !action && !conflict) {
+    if ((refreshDeferred.current || pendingPayload.current) && !busy && !action && !conflict && !childDirty) {
       refreshDeferred.current = false;
-      load();
+      pendingPayload.current = null;
+      load({ silent: true });
     }
-  }, [busy, action, conflict, load]);
+  }, [busy, action, conflict, childDirty, load]);
   const openDetail = target => {
     actionFocus.current = document.activeElement;
     setAction(null);
@@ -435,7 +470,7 @@ export default function ProjectQADashboard({
     };
   }, [detail, action, closeDrawer]);
   const mutate = async payload => {
-    if (readOnly || !session?.access_token || !workspace || operation.current || conflict || !list(capabilities.supportedActions).includes(payload.type)) return false;
+    if (readOnly || !session?.access_token || !workspace || operation.current || conflict || revalidating || pendingRefresh || !list(capabilities.supportedActions).includes(payload.type)) return false;
     operation.current = true;
     setBusy(true);
     setMessage("");
@@ -449,6 +484,7 @@ export default function ProjectQADashboard({
       });
       if (scopeId !== requestId.current) return false;
       setData(next);
+      setChildDirty(false); pendingPayload.current = null; setPendingRefresh(false);
       setMessage("Action saved. The workspace and audit record have been updated.");
       setAction(null);
       signalProjectSourceChange(`/api/projects/${workspace.projectId || selectedProjectId}`);
@@ -499,20 +535,19 @@ export default function ProjectQADashboard({
   const [pendingTask, setPendingTask] = useState(null);
   // Report only the current permission-checked workspace; navigation never writes.
   useEffect(() => {
-    if (onWorkspaceChange) onWorkspaceChange({ projectId: selectedProjectId, workspace: loading || error ? null : workspace });
-  }, [onWorkspaceChange, selectedProjectId, workspace, loading, error]);
+    if (onWorkspaceChange) onWorkspaceChange({ projectId: selectedProjectId, workspace: loading || error || pendingRefresh || revalidating ? null : workspace, summary: loading || error || pendingRefresh || revalidating ? null : data?.summary });
+  }, [onWorkspaceChange, selectedProjectId, workspace, loading, error, pendingRefresh, revalidating, data?.summary]);
   useEffect(() => {
-    if (workspace && pendingTask && workspace.tasks?.[pendingTask]) {
-      setDetail({
-        kind: "task",
-        id: pendingTask
-      });
+    if (workspace && pendingTask && (typeof pendingTask === "object" || workspace.tasks?.[pendingTask])) {
+      setDetail(typeof pendingTask === "object" ? pendingTask : { kind: "task", id: pendingTask });
       setPendingTask(null);
     }
   }, [workspace, pendingTask]);
   useEffect(() => {
     if (!workspace || readOnly || typeof window === "undefined") return;
-    const taskId = new URLSearchParams(window.location.search).get("taskId");
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("componentId") || params.get("outputId")) setTab("deliverables");
+    const taskId = params.get("taskId");
     if (taskId && workspace.tasks?.[taskId] && openedQueryTask.current !== `${workspace.projectId}:${taskId}`) {
       openedQueryTask.current = `${workspace.projectId}:${taskId}`;
       setStageId(DEFINITION_MAP[taskId]?.stageId || "00");
@@ -602,6 +637,7 @@ export default function ProjectQADashboard({
   const openEvent = event => {
     const target = qaDateFocusTarget(event, workspace);
     if (target) {
+      setTab("deliverables");
       setDetail(null);
       setAction(null);
       setDeliverableFocus(previous => ({ ...target, requestKey: (previous?.requestKey || 0) + 1 }));
@@ -621,7 +657,11 @@ export default function ProjectQADashboard({
     record: event
     });
   };
-  const filters = <div className={styles.filters}><label className={styles.search}><span className={styles.srOnly}>Search task ID, requirement or owner</span><Search size={14} aria-hidden="true" /><input className={styles.input} placeholder="Search requirements, IDs or people" value={search} onChange={event => setSearch(event.target.value)} /></label><select className={styles.select} aria-label="Filter task status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="outstanding">Outstanding</option><option value="overdue">Overdue</option>{Object.entries(LABELS).filter(([key]) => ["assigned", "in_progress", "submitted", "resubmitted", "amendments_required", "awaiting_approval", "approved", "closed", "na_proposed", "na_approved", "not_started"].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>{!readOnly && userId && <select className={styles.select} aria-label="Filter my task role" value={roleFilter} onChange={event => setRoleFilter(event.target.value)}><option value="all">All authorised tasks</option><option value="mine">My allocations</option><option value="owner">I am responsible</option><option value="reviewer">I am reviewer</option><option value="approver">I am approver</option></select>}</div>;
+  const filters = <div className={styles.filters}><label className={styles.search}><span className={styles.srOnly}>Search task ID, requirement or owner</span><Search size={14} aria-hidden="true" /><input className={styles.input} placeholder="Search requirements, IDs or people" value={search} onChange={event => {
+    const value = event.target.value; setSearch(value);
+    const target = DEFINITION_MAP[value.trim()];
+    if (target) { setStageId(target.stageId); setStatusFilter("all"); setRoleFilter("all"); setTab("stages"); openDetail({ kind: "task", id: target.id }); }
+  }} /></label><select className={styles.select} aria-label="Filter task status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="outstanding">Outstanding</option><option value="overdue">Overdue</option>{Object.entries(LABELS).filter(([key]) => ["assigned", "in_progress", "submitted", "resubmitted", "amendments_required", "awaiting_approval", "approved", "closed", "na_proposed", "na_approved", "not_started"].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>{!readOnly && userId && <select className={styles.select} aria-label="Filter my task role" value={roleFilter} onChange={event => setRoleFilter(event.target.value)}><option value="all">All authorised tasks</option><option value="mine">My allocations</option><option value="owner">I am responsible</option><option value="reviewer">I am reviewer</option><option value="approver">I am approver</option></select>}</div>;
   const taskTable = rows => rows.length ? <div className={styles.tableWrap}><table className={styles.table}><thead><tr>{["Requirement", "Responsible", "Due", "Status", "Reviewer", "Approver"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{rows.map(task => <tr key={task.id}><td><button type="button" className={styles.taskButton} onClick={() => openDetail({
               kind: "task",
               id: task.id
@@ -679,10 +719,20 @@ export default function ProjectQADashboard({
         const allRows = tasks.filter(task => task.sectionId === section.id);
         return <details className={styles.taskSection} key={`${stage.id}:${section.id}`} open={index === 0 || Boolean(search)}><summary><span className={styles.sectionSummary}><ChevronRight size={14} aria-hidden="true" />{section.title}</span><span className={styles.count}>{allRows.filter(isApplicableAccepted).length}/{allRows.filter(task => task.status !== "na_approved").length} applicable · {allRows.filter(task => task.status === "na_approved").length} N/A · {rows.length} shown</span></summary>{taskTable(rows)}</details>;
       })}<p className={styles.note}>Completion, independent review and delegated approval are separate records. N/A remains outstanding until authorised.</p></section></div>;
-  const renderSidebar = <aside className={styles.sidebar}><section className={styles.sideCard}><h3><ClipboardCheck size={16} aria-hidden="true" />{readOnly ? "Illustrative next actions" : "Your next actions"}</h3>{(readOnly ? tasks.filter(task => REVIEW.includes(task.status) || task.status === "awaiting_approval") : tasks.filter(task => mine(task) && !isAccepted(task))).slice(0, 4).map(task => <button type="button" key={task.id} className={styles.sideItem} onClick={() => openDetail({
-        kind: "task",
-        id: task.id
-      })}><strong>{task.title}</strong><small>{task.id} · {display(task.status)}</small></button>)}{!readOnly && !tasks.some(task => mine(task) && !isAccepted(task)) && <p>No outstanding task allocations for your signed-in identity.</p>}</section><section className={styles.sideCard}><h3><CalendarDays size={16} aria-hidden="true" />Key QA dates</h3>{events.filter(event => !isAccepted(event)).slice(0, 4).map(event => <button type="button" key={event.id} className={styles.sideItem} onClick={() => openEvent(event)}><strong>{date(event.date)}</strong><small>{event.title}</small></button>)}{!events.length && <p>No QA dates have been recorded.</p>}<button type="button" className={styles.linkButton} onClick={() => setTab("dates")}>View QA calendar <ArrowRight size={13} aria-hidden="true" /></button></section><section className={styles.sideCard}><h3><History size={16} aria-hidden="true" />Recent activity</h3>{renderAudit(audit.slice(0, 3), true)}<button type="button" className={styles.linkButton} onClick={() => setTab("audit")}>View audit history <ArrowRight size={13} aria-hidden="true" /></button></section></aside>;
+  const actionRows = qaCurrentActions(workspace, readOnly ? null : { projectMemberIds: staff.map(person => person.id || person.user_id), activeUserIds: staff.map(person => person.id || person.user_id) }).map(item => ({ ...item, title: item.kind === "task" ? DEFINITION_MAP[item.id]?.title || item.title : item.title }));
+  const matchesCurrentAction = item => {
+    const roleMatches = roleFilter === "all" || item.actorId === userId && (roleFilter === "mine" || roleFilter === "owner" && item.phase === "completion" || roleFilter === "reviewer" && item.phase === "review" || roleFilter === "approver" && item.phase === "approval");
+    const statusMatches = statusFilter === "all" || statusFilter === item.status || statusFilter === "outstanding" || statusFilter === "overdue" && item.dueDate && item.dueDate.slice(0, 10) < today;
+    return roleMatches && statusMatches && (!search || `${item.kind} ${item.id} ${item.title} ${name(item.actorId)}`.toLowerCase().includes(search.toLowerCase()));
+  };
+  const personalRows = readOnly ? actionRows : personalActions ? actionRows.filter(item => item.actorId === userId) : [];
+  const openCurrentAction = item => {
+    if (["component", "output"].includes(item.kind)) openEvent({ [`${item.kind}Id`]: item.id });
+    else if (item.kind === "qa-plan") { setTab("deliverables"); setDetail(null); setAction(null); }
+    else { if (item.kind === "task") setStageId(DEFINITION_MAP[item.id]?.stageId || "00"); openDetail({ kind: item.kind, id: item.id }); }
+  };
+  const actionTable = rows => rows.length ? <div className={styles.tableWrap}><table className={styles.table}><thead><tr>{["Current entity", "Action", "Responsible now", "Due", "Status"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{rows.map(item => <tr key={`${item.kind}:${item.id}:${item.version}`}><td><button type="button" className={styles.taskButton} onClick={() => openCurrentAction(item)}><span className={styles.taskId}>{item.kind} · {item.id} · v{item.version}</span>{item.title}</button></td><td data-label="Action">{display(item.phase)}</td><td data-label="Responsible now">{name(item.actorId)}</td><td data-label="Due">{item.dueDate ? date(item.dueDate) : "Not set"}</td><td data-label="Status"><Status value={item.status} /></td></tr>)}</tbody></table></div> : <Empty title="No current actions">No matching current-version decisions for these filters.</Empty>;
+  const renderSidebar = <aside className={styles.sidebar}><section className={styles.sideCard}><h3><ClipboardCheck size={16} aria-hidden="true" />{readOnly ? "Illustrative next actions" : "Your next actions"}</h3>{personalRows.slice(0, 6).map(item => <button type="button" key={`${item.kind}:${item.id}`} className={styles.sideItem} onClick={() => openCurrentAction(item)}><strong>{item.title}</strong><small>{item.kind} · {item.id} · v{item.version} · {display(item.phase)}</small></button>)}{!personalRows.length && <p>No current personal actions for your signed-in identity.</p>}<button type="button" className={styles.linkButton} onClick={() => setTab("reviews")}>Review current decisions <ArrowRight size={13} /></button></section><section className={styles.sideCard}><h3><CalendarDays size={16} aria-hidden="true" />Key QA dates</h3>{events.filter(event => !isAccepted(event)).slice(0, 4).map(event => <button type="button" key={event.id} className={styles.sideItem} onClick={() => openEvent(event)}><strong>{date(event.date)}</strong><small>{event.title}</small></button>)}{!events.length && <p>No QA dates have been recorded.</p>}<button type="button" className={styles.linkButton} onClick={() => setTab("dates")}>View QA calendar <ArrowRight size={13} aria-hidden="true" /></button></section><details className={styles.sideCard}><summary>Recent activity</summary>{renderAudit(audit.slice(0, 3), true)}<button type="button" className={styles.linkButton} onClick={() => setTab("audit")}>View audit history</button></details></aside>;
   const renderPlans = <section><div className={styles.panelHeading}><div><h2>Fieldwork readiness</h2><p>Clearance is specific to the approved plan version, person and activity.</p></div>{canManage && <Button icon={Plus} onClick={() => openAction({
         type: "create_plan",
         title: "Create a controlled fieldwork plan"
@@ -762,30 +812,30 @@ export default function ProjectQADashboard({
     } catch (error) { setError(error); } finally { setPdfBusy(false); }
   };
   const renderPortfolio = () => {
-    const rows = list(portfolio?.projects).filter(item => !search || `${item.name} ${item.client_name || item.clientName || ""} ${item.project_number || item.projectNumber || ""}`.toLowerCase().includes(search.toLowerCase()));
+    const rows = list(currentPortfolio?.projects).filter(item => !search || `${item.name} ${item.client_name || item.clientName || ""} ${item.project_number || item.projectNumber || ""}`.toLowerCase().includes(search.toLowerCase()));
     return <section className={styles.card}><div className={styles.panelHeading}><div><h2>{staffMode ? "Your authorised projects" : "Project QA overview"}</h2><p>{staffMode ? "Project access and personal allocations are checked by the server." : "Select a project to inspect its independent review, authority and release controls."}</p></div></div><div className={styles.filters}><label className={styles.search}><span className={styles.srOnly}>Search authorised projects</span><Search size={14} /><input className={styles.input} placeholder="Search project, number or client" value={search} onChange={event => setSearch(event.target.value)} /></label><label className={styles.field}><span className={styles.srOnly}>Select project</span><select className={styles.select} value="" onChange={event => {
             if (event.target.value) {
               setSelectedProjectId(event.target.value);
               setSearch("");
             }
-          }}><option value="">Choose a project…</option>{list(portfolio?.projects).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div><div className={styles.stack}>{rows.map(item => {
+          }}><option value="">Choose a project…</option>{list(currentPortfolio?.projects).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div><div className={styles.stack}>{rows.map(item => {
           const s = item.workspace ? acceptedSummary(item.workspace, today) : null;
+          const itemActions = qaCurrentActions(item.workspace).filter(row => row.actorId === userId);
           return <div className={styles.record} key={item.id}><div className={styles.recordHeader}><div><span className={styles.eyebrow}>{item.project_number || item.projectNumber || "Project record"}</span><h3>{item.name}</h3><p>{item.client_name || item.clientName || "Client not recorded"}</p></div><Button icon={ArrowRight} onClick={() => {
                 setSelectedProjectId(item.id);
                 setSearch("");
                 setStageId("00");
               }}>Open Internal QA</Button></div>{s ? <div className={styles.recordMeta}><span>Applicable completion<strong>{s.accepted}/{s.total} · {s.percentage}%</strong><small>{s.naApproved} N/A authorised</small></span><span>Overdue / review queue<strong>{s.overdue} overdue · {s.reviews} reviews · {s.approvals} approvals</strong></span></div> : <p>QA summary not available for this record.</p>}{item.deliverableSourceCurrent === false && <p className={styles.notice}>Saved deliverables changed — gate readiness is blocked pending a revised authorised QA plan.</p>}{staffMode && item.workspace && <div className={styles.stack} style={{
               marginTop: 12
-            }}>{list(item.workspace.tasks).filter(task => [task.ownerId, task.reviewerId, task.approverId].includes(userId) && !isAccepted(task)).slice(0, 4).map(task => <button key={task.id} type="button" className={styles.sideItem} onClick={() => {
-                setSelectedProjectId(item.id);
-                setSearch("");
-                openedQueryTask.current = "";
-                setStageId(DEFINITION_MAP[task.id]?.stageId || "00");
-                setPendingTask(task.id);
-              }}><strong>{DEFINITION_MAP[task.id]?.title || task.id}</strong><small>{task.id} · {task.ownerId === userId ? "Your work" : task.reviewerId === userId ? "Your independent review" : "Your delegated approval"} · {display(task.status)}</small></button>)}{!list(item.workspace.tasks).some(task => [task.ownerId, task.reviewerId, task.approverId].includes(userId) && !isAccepted(task)) && <p className={styles.note}>No outstanding personal task allocations in this project. Inspect your plan/activity acknowledgements and delegation acceptance in Internal QA.</p>}</div>}</div>;
+            }}>{itemActions.slice(0, 6).map(row => <button key={`${row.kind}:${row.id}`} type="button" className={styles.sideItem} onClick={() => {
+  setSelectedProjectId(item.id); setSearch(""); openedQueryTask.current = "";
+  if (row.kind === "task") { setStageId(DEFINITION_MAP[row.id]?.stageId || "00"); setPendingTask(row.id); }
+  else if (["component", "output", "qa-plan"].includes(row.kind)) { setTab("deliverables"); if (row.kind !== "qa-plan") setDeliverableFocus({ kind: row.kind, id: row.id, requestKey: Date.now() }); }
+  else { setTab(row.kind === "plan" ? "fieldwork" : "dashboard"); setPendingTask({ kind: row.kind, id: row.id }); }
+}}><strong>{row.kind === "task" ? DEFINITION_MAP[row.id]?.title || row.title : row.title}</strong><small>{row.kind} · {row.id} · v{row.version} · {display(row.phase)} · {display(row.status)}</small></button>)}{!itemActions.length && <p className={styles.note}>No current personal QA actions in this project.</p>}</div>}</div>;
         })}</div>{!rows.length && <Empty title="No authorised projects to display">Only projects returned by the permission-checked API are shown. Adjust your search or ask the project manager to confirm your allocation.</Empty>}<div className={styles.actions} style={{
         marginTop: 16
-      }}><Button icon={ChevronLeft} disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - 25))}>Previous</Button><span className={styles.note}>Projects {list(portfolio?.projects).length ? offset + 1 : 0}–{offset + list(portfolio?.projects).length}</span><Button icon={ChevronRight} disabled={loading || !(portfolio?.pagination?.hasMore === true)} onClick={() => setOffset(offset + 25)}>Next</Button></div></section>;
+      }}><Button icon={ChevronLeft} disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - 25))}>Previous</Button><span className={styles.note}>Projects {list(currentPortfolio?.projects).length ? offset + 1 : 0}–{offset + list(currentPortfolio?.projects).length}</span><Button icon={ChevronRight} disabled={loading || !(currentPortfolio?.pagination?.hasMore === true)} onClick={() => setOffset(offset + 25)}>Next</Button></div></section>;
   };
   const renderTaskDetail = task => <><div className={styles.inline}><Status value={task.status} /><span className={styles.pill}>Evidence/work v{task.version || 0} · {task.applicability}</span></div><section className={styles.drawerSection}><h3>Requirement & acceptance criteria</h3><p>{task.description || task.definition.title}</p><ul className={styles.list}>{task.acceptance_criteria.map((criterion, index) => <li key={index}>{criterion}</li>)}</ul>{task.source_type === "added_control" && <p>Added control from the detailed fieldwork briefing/release requirements.</p>}{task.requirementResponse && <p>Stage 00 requirement response: <strong>{task.requirementResponse}</strong>. This is separate from workflow acceptance.</p>}</section><section className={styles.drawerSection}><h3><Users size={15} />Named allocation</h3><div className={styles.recordMeta}><span>Responsible<strong>{name(task.ownerId)}</strong></span><span>Independent reviewer<strong>{name(task.reviewerId)}</strong></span><span>Delegated approver<strong>{name(task.approverId)}</strong></span><span>Catalogue default roles<strong>{task.default_owner_role} / {task.default_reviewer_role}</strong></span></div>{canManage && !task.restricted && !CONTROLLED_TASKS[task.id] && <div className={styles.actions}><Button icon={Settings2} disabled={busy || conflict} onClick={() => taskAction("assign_task", task, "Allocate responsible, reviewer and approver")}>Edit allocation & due date</Button></div>}</section><section className={styles.drawerSection}><h3><CalendarDays size={15} />Work & decision dates</h3><div className={styles.recordMeta}>{[["Planned start", task.plannedStart], ["Due", task.dueDate], ["Work completed", task.completedAt], ["Reviewed", task.reviewedAt], ["Approved", task.approvedAt], ["Closed", task.closedAt]].map(([label, value]) => <span key={label}>{label}<strong>{date(value, !["Due", "Planned start"].includes(label))}</strong></span>)}</div><p className={styles.note}>Decision timestamps and identities are captured by the server, not typed into this form.</p></section><section className={styles.drawerSection}><h3><FolderOpen size={15} />Evidence & controlled versions</h3><p>Required evidence:</p><ul className={styles.list}>{task.required_evidence.map((item, index) => <li key={index}>{item}</li>)}</ul>{renderEvidence(task.evidence)}{personalActions && !task.restricted && !CONTROLLED_TASKS[task.id] && userId === task.ownerId && <div className={styles.actions}><Button icon={Plus} disabled={busy || conflict} onClick={() => taskAction("add_evidence", task, "Retain a controlled evidence link")}>{isAccepted(task) ? "Link revised controlled evidence" : "Link controlled evidence"}</Button></div>}{list(task.snapshots).length > 0 && <details><summary>Inspect retained accepted snapshots</summary><pre style={{
           fontSize: 10,
@@ -819,7 +869,7 @@ export default function ProjectQADashboard({
             delegationId: delegation.id,
             title: "Revoke delegation with reason"
           })}>Revoke delegation</Button>}</div>}</div>)}{!list(workspace?.delegations).length && <p>No scoped delegations recorded. Admin access alone never grants technical signing authority.</p>}</section></>;
-  const setup = qaConfigurationSummary(workspace);
+  const setup = qaConfigurationSummary(workspace, data?.summary);
   const Heading = embedded ? "h2" : "h1";
   const renderSetup = <section className={styles.setupPanel} aria-label="QA configuration readiness">
     <div className={styles.panelHeading}><div><h3>Ecology Consulting · QA process setup</h3><p>Configure the Stage 00–10 master pathway for this project before Review &amp; activate.</p></div><span className={styles.pill}>{setup.configured ? "Configuration saved" : "Configuration not saved"}</span></div>
@@ -841,10 +891,13 @@ export default function ProjectQADashboard({
           }}>All projects</Button>}{workspace && <Button icon={Users} onClick={() => openDetail({
             kind: "governance"
           })}>Governance</Button>}{!readOnly && session?.access_token && <Button icon={FileText} disabled={procedureBusy} onClick={downloadProcedure}>{procedureBusy ? "Downloading…" : "QA procedure · draft"}</Button>}{!readOnly && session?.access_token && <Button icon={RefreshCw} disabled={busy || loading} onClick={() => {
-            setDetail(null);
-            setAction(null);
-            load();
-          }}>Refresh</Button>}{workspace && <span className={styles.pill}>{readOnly ? "Read-only preview" : `Server workspace v${workspace.version}`}</span>}</div></div></header><div className={styles.body}>{!readOnly && !session?.access_token ? <section className={styles.card}><Empty title={auth.loading ? "Checking your session…" : "Sign-in required"} icon={LockKeyhole}>{auth.loading ? "The existing portal is checking your authenticated session." : "Sign in through the staff portal to view authorised project QA records. No illustrative records are shown in live mode."}</Empty>{!auth.loading && <div className={styles.actions}><a href="/" className={styles.button}>Return to portal sign-in</a></div>}</section> : <>{error && <div className={styles.error} role="alert"><strong>{error.code === "QA_SCHEMA_REQUIRED" ? "Project QA setup required" : conflict ? "Workspace changed — action not saved" : "Action could not be completed"}</strong><p>{error.code === "QA_SCHEMA_REQUIRED" ? "The QA database schema and atomic save service have not been applied. An authorised administrator must complete the project QA migration before live records can be loaded or saved." : error.message}</p>{error.code && <p>Error code: {error.code}</p>}{list(error.details).length > 0 && <ul className={styles.list}>{list(error.details).map((item, index) => <li key={index}>{text(item)}</li>)}</ul>}{conflict && <p>Your form has been retained. Inspect or copy your input, then close it and refresh the current server version before retrying.</p>}{!workspace && <Button icon={RefreshCw} onClick={load} disabled={loading}>Check again</Button>}</div>}{message && <p className={styles.success} role="status">{message}</p>}{loading ? <section className={styles.card}><Empty title="Loading authorised QA records…">Project access, workspace versions and decision capabilities are being checked.</Empty></section> : workspace ? <>{setupMode && <>{renderSetup}{renderRegulatory}</>}<section className={styles.card}><div className={styles.panelHeading}><div><h2>Deliverable QA</h2><p>Shared project checks and separate acceptance for each output.</p></div>{!readOnly && <Button onClick={exportPDF} disabled={pdfBusy || busy || !session?.access_token} icon={FileText}>{pdfBusy ? "Generating PDF…" : "Download landscape PDF"}</Button>}</div>{data?.deliverableSourceCurrent === false && <p className={styles.notice} role="alert">Saved deliverables have changed. Generate and authorise a revised QA plan before further acceptance.</p>}<DeliverableQAWorkspace key={workspace.projectId} workspace={workspace} deliverables={data?.deliverables || []} library={data?.deliverableQALibrary} staff={staff} capabilities={capabilities} userId={userId} readOnly={readOnly} canManage={canManage} onAction={mutate} busy={busy || conflict} focusTarget={deliverableFocus} /></section><section className={styles.governance} aria-label="Project governance summary"><div><span className={styles.label}>Project Manager</span><strong className={styles.metaValue}>{name(governance.projectManagerId)}</strong><span className={styles.metaSub}>Delivery & accountable allocation</span></div><div><span className={styles.label}>Overseeing Senior Ecologist</span><strong className={styles.metaValue}>{name(governance.seniorEcologistId)}</strong><span className={styles.metaSub}>Technical oversight & competence</span></div><div><span className={styles.label}>Primary external contact</span><strong className={styles.metaValue}>{project.client_contact || "Not recorded"}</strong><span className={styles.metaSub}>Saved project contact</span></div><div><span className={styles.label}>QA template & authority</span><strong className={styles.metaValue}>{workspace.templateVersion}</strong><span className={styles.metaSub}>{list(workspace?.delegations).filter(item => item.acceptedAt && !item.revokedAt).length} accepted delegation records</span></div><div className={styles.integrations}>{[[project.sharepoint_label || "Project folder", project.sharepoint_link, FolderOpen], ["DASH record", project.dash_url || project.dashUrl, FileText], ["Teams channel", project.teams_url || project.teamsUrl, Users], ["Timesheet", project.timesheetUrl, Clock3]].map(([label, url, Icon]) => <span className={styles.integration} key={label}><Icon size={13} aria-hidden="true" />{url ? <RecordLink url={url}>{label} · Link only</RecordLink> : `${label} · Not linked`}</span>)}</div></section><section className={styles.summary} aria-label="QA summary">{[["Applicable completion", `${summary.percentage}%`, `${summary.accepted} / ${summary.total} applicable · ${summary.naApproved} N/A authorised`, CheckCircle2, ""], ["Mandatory outstanding", summary.mandatory, "Applicable acceptance required", ListChecks, "statPending"], ["Overdue tasks", summary.overdue, "Sydney project date", Clock3, "statAlert"], ["Pending reviews", summary.reviews, "Independent technical review", FileCheck2, "statActive"], ["Pending approvals", summary.approvals, "Named delegated decisions", ShieldCheck, "statPending"], ["Acknowledgements", summary.acknowledgements, "Current person / plan / activity", Users, "statPending"], ["Blocking issues", summary.blockers, "Major or critical; unverified", ShieldAlert, "statAlert"]].map(([label, value, hint, Icon, className]) => <div className={`${styles.stat} ${value === 0 ? "" : styles[className] || ""}`} key={label}><Icon className={styles.statIcon} size={16} aria-hidden="true" /><strong>{value}</strong><span>{label}</span><small>{hint}</small>{label === "Applicable completion" && <div className={styles.progress}><span style={{
+            load({ silent: true });
+          }}>Refresh</Button>}{workspace && <span className={styles.pill}>{readOnly ? "Read-only preview" : `Server workspace v${workspace.version}`}</span>}</div></div></header><div className={styles.body}>{!readOnly && !session?.access_token ? <section className={styles.card}><Empty title={auth.loading ? "Checking your session…" : "Sign-in required"} icon={LockKeyhole}>{auth.loading ? "The existing portal is checking your authenticated session." : "Sign in through the staff portal to view authorised project QA records. No illustrative records are shown in live mode."}</Empty>{!auth.loading && <div className={styles.actions}><a href="/" className={styles.button}>Return to portal sign-in</a></div>}</section> : <>{error && <div className={styles.error} role="alert"><strong>{error.code === "QA_SCHEMA_REQUIRED" ? "Project QA setup required" : conflict ? "Workspace changed — action not saved" : "Action could not be completed"}</strong><p>{error.code === "QA_SCHEMA_REQUIRED" ? "The QA database schema and atomic save service have not been applied. An authorised administrator must complete the project QA migration before live records can be loaded or saved." : error.message}</p>{error.code && <p>Error code: {error.code}</p>}{list(error.details).length > 0 && <ul className={styles.list}>{list(error.details).map((item, index) => <li key={index}>{text(item)}</li>)}</ul>}{conflict && <p>Your form has been retained. Inspect or copy your input, then close it and refresh the current server version before retrying.</p>}{!workspace && <Button icon={RefreshCw} onClick={load} disabled={loading}>Check again</Button>}</div>}{(pendingRefresh || childDirty) && <div className={styles.notice} role="status"><p>{pendingRefresh ? "A server refresh is pending. Your exact-version draft is retained; signing is paused until you reconcile." : "Local QA input is retained. Background reconciliation is deferred while you edit."}</p><Button disabled={busy} onClick={() => {
+  if (!window.confirm("Discard local QA drafts and load the current saved version?")) return;
+  setChildDirty(false); setAction(null); setDetail(null); setConflict(false);
+  editorState.current = {}; refreshDeferred.current = false; setDraftEpoch(previous => previous + 1);
+  pendingPayload.current = null; setPendingRefresh(false); load({ silent: true });
+}}>Discard local drafts and refresh</Button></div>}{loading && workspace && <p className={styles.notice} role="status">Refreshing saved QA records; the workspace remains open.</p>}{message && <p className={styles.success} role="status">{message}</p>}{loading && !workspace ? <section className={styles.card}><Empty title="Loading authorised QA records…">Project access, workspace versions and decision capabilities are being checked.</Empty></section> : workspace ? <><nav className={styles.tabs} aria-label="Project QA views">{TABS.map(([id, label, Icon]) => <button type="button" key={id} className={`${styles.tab} ${tab === id ? styles.activeTab : ""}`} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}><Icon size={14} aria-hidden="true" />{label}</button>)}</nav>{setupMode && <>{renderSetup}{renderRegulatory}</>}{!setupMode && tab === "dashboard" && <details className={styles.supplementary}><summary>Regulatory establishment references</summary>{renderRegulatory}</details>}<details className={styles.supplementary}><summary>Governance and project links</summary><section className={styles.governance} aria-label="Project governance summary"><div><span className={styles.label}>Project Manager</span><strong className={styles.metaValue}>{name(governance.projectManagerId)}</strong><span className={styles.metaSub}>Delivery & accountable allocation</span></div><div><span className={styles.label}>Overseeing Senior Ecologist</span><strong className={styles.metaValue}>{name(governance.seniorEcologistId)}</strong><span className={styles.metaSub}>Technical oversight & competence</span></div><div><span className={styles.label}>Primary external contact</span><strong className={styles.metaValue}>{project.client_contact || "Not recorded"}</strong><span className={styles.metaSub}>Saved project contact</span></div><div><span className={styles.label}>QA template & authority</span><strong className={styles.metaValue}>{workspace.templateVersion}</strong><span className={styles.metaSub}>{list(workspace?.delegations).filter(item => item.acceptedAt && !item.revokedAt).length} accepted delegation records</span></div><div className={styles.integrations}>{[[project.sharepoint_label || "Project folder", project.sharepoint_link, FolderOpen], ["DASH record", project.dash_url || project.dashUrl, FileText], ["Teams channel", project.teams_url || project.teamsUrl, Users], ["Timesheet", project.timesheetUrl, Clock3]].map(([label, url, Icon]) => <span className={styles.integration} key={label}><Icon size={13} aria-hidden="true" />{url ? <RecordLink url={url}>{label} · Link only</RecordLink> : `${label} · Not linked`}</span>)}</div></section></details><section className={styles.summary} aria-label="QA summary">{[["Applicable completion", `${summary.percentage}%`, `${summary.accepted} / ${summary.total} applicable · ${summary.naApproved} N/A authorised`, CheckCircle2, ""], ["Mandatory outstanding", summary.mandatory, "Applicable acceptance required", ListChecks, "statPending"], ["Overdue tasks", summary.overdue, "Sydney project date", Clock3, "statAlert"], ["Pending reviews", summary.reviews, "Independent technical review", FileCheck2, "statActive"], ["Pending approvals", summary.approvals, "Named delegated decisions", ShieldCheck, "statPending"], ["Acknowledgements", summary.acknowledgements, "Current person / plan / activity", Users, "statPending"], ["Blocking issues", summary.blockers, "Major or critical; unverified", ShieldAlert, "statAlert"]].map(([label, value, hint, Icon, className]) => <div className={`${styles.stat} ${value === 0 ? "" : styles[className] || ""}`} key={label}><Icon className={styles.statIcon} size={16} aria-hidden="true" /><strong>{value}</strong><span>{label}</span><small>{hint}</small>{label === "Applicable completion" && <div className={styles.progress}><span style={{
                   width: `${summary.percentage}%`
                 }} /></div>}</div>)}</section><div className={styles.panelHeading}><div><h2>Approval gates</h2><p>Approved is a recorded decision. Ready is a prerequisite assessment.</p></div><span className={styles.count}>{Object.keys(GATE_NAMES).filter(id => gateStatus(gateRecord(id)) === "approved").length} / 6 approved</span></div><section className={styles.gates} aria-label="Project approval gates">{Object.entries(GATE_NAMES).map(([id, title]) => {
               const gate = gateRecord(id);
@@ -853,16 +906,16 @@ export default function ProjectQADashboard({
               return <button type="button" key={id} className={`${styles.gate} ${status === "approved" ? styles.gateGreen : status === "ready" ? styles.gateBlue : styles.gateRed}`} onClick={() => openDetail({
                 kind: "gate",
                 id
-              })} aria-label={`Inspect ${id} ${title}, ${display(status)}`}><span className={styles.gateTop}><span className={styles.gateCode}>{id}</span>{status === "approved" ? <CheckCircle2 size={15} color="#3b7438" /> : <LockKeyhole size={14} color="#8a705c" />}</span><span className={styles.gateTitle}>{title}</span><Status value={status} /><small>{status === "approved" ? date(gate.approvedAt) : blockers.length ? `${blockers.length} blocker${blockers.length === 1 ? "" : "s"} · ${text(blockers[0])}` : "Inspect release prerequisites"}</small>{status !== "approved" && gate.status === "approved" && <small>Recorded approval · {date(gate.approvedAt || gate.approval?.at)} · not currently ready</small>}</button>;
-            })}</section><nav className={styles.tabs} aria-label="Project QA views">{TABS.map(([id, label, Icon]) => <button type="button" key={id} className={`${styles.tab} ${tab === id ? styles.activeTab : ""}`} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}><Icon size={14} aria-hidden="true" />{label}</button>)}</nav><div>{tab === "dashboard" ? <div className={styles.workspaceGrid}>{renderExplorer}{renderSidebar}</div> : tab === "stages" ? renderExplorer : tab === "reviews" ? <section className={styles.card}><div className={styles.panelHeading}><div><h2>Review & approval queue</h2><p>Independent technical reviews and delegated acceptance decisions.</p></div><select className={styles.select} aria-label="Queue type" value={queue} onChange={event => setQueue(event.target.value)}><option value="all">Reviews & approvals</option><option value="review">Review queue</option><option value="approval">Approval queue</option></select></div>{filters}{taskTable(filtered.filter(task => queue === "review" ? REVIEW.includes(task.status) : queue === "approval" ? ["awaiting_approval", "na_proposed"].includes(task.status) : [...REVIEW, "awaiting_approval", "na_proposed"].includes(task.status)))}</section> : tab === "fieldwork" ? renderPlans : tab === "evidence" ? <section className={styles.card}><div className={styles.panelHeading}><div><h2>Evidence & technical references</h2><p>Controlled links, evidence versions and methodology-linked authorities.</p></div></div>{tasks.some(task => task.evidence?.length) ? tasks.filter(task => task.evidence?.length).map(task => <details className={styles.taskSection} key={task.id}><summary><span className={styles.sectionSummary}><ChevronRight size={14} />{task.id} · {task.title}</span><span className={styles.count}>{task.evidence.length} records</span></summary>{renderEvidence(task.evidence)}<button type="button" className={styles.linkButton} onClick={() => openDetail({
+              })} aria-label={`Inspect ${id} ${title}, ${display(status)}`}><span className={styles.gateTop}><span className={styles.gateCode}>{id}</span>{status === "approved" ? <CheckCircle2 size={15} color="#b7e2ad" /> : <LockKeyhole size={14} color="#f1d29c" />}</span><span className={styles.gateTitle}>{title}</span><Status value={status} /><small>{status === "approved" ? date(gate.approvedAt) : blockers.length ? `${blockers.length} blocker${blockers.length === 1 ? "" : "s"} · ${text(blockers[0])}` : "Inspect release prerequisites"}</small>{status !== "approved" && gate.status === "approved" && <small>Recorded approval · {date(gate.approvedAt || gate.approval?.at)} · not currently ready</small>}</button>;
+            })}</section><section className={styles.card}><div className={styles.panelHeading}><div><h2>Deliverable QA overview</h2><p>{list(workspace.deliverableQA?.components).length} components · {list(workspace.deliverableQA?.outputs).length} outputs · {display(workspace.deliverableQA?.status || "not_started")}</p></div><Button onClick={() => setTab("deliverables")}>Open Deliverable QA</Button></div></section><section className={styles.card} hidden={tab !== "deliverables"}><div className={styles.panelHeading}><div><h2>Deliverable QA</h2><p>Shared project checks and separate acceptance for each output.</p></div>{!readOnly && <Button onClick={exportPDF} disabled={pdfBusy || busy || !session?.access_token} icon={FileText}>{pdfBusy ? "Generating PDF…" : "Download landscape PDF"}</Button>}</div>{data?.deliverableSourceCurrent === false && <p className={styles.notice} role="alert">Saved deliverables have changed. Generate and authorise a revised QA plan before further acceptance.</p>}<DeliverableQAWorkspace key={`${workspace.projectId}:${userId || "preview"}:${draftEpoch}`} workspace={workspace} deliverables={data?.deliverables || []} library={data?.deliverableQALibrary} staff={staff} capabilities={childDirty ? draftPermissions.current.capabilities : capabilities} userId={userId} readOnly={readOnly} canManage={childDirty ? draftPermissions.current.canManage : canManage} onAction={mutate} busy={busy || conflict || pendingRefresh || revalidating} onDirtyChange={setChildDirty} active={tab === "deliverables"} focusTarget={deliverableFocus} /></section><div>{tab === "dashboard" ? <div className={styles.workspaceGrid}><section className={styles.card}><div className={styles.panelHeading}><h2>Current project actions</h2><Button onClick={() => setTab("stages")}>Explore all 251 controls</Button></div>{actionTable(personalRows.slice(0, 8))}</section>{renderSidebar}</div> : tab === "deliverables" ? null : tab === "stages" ? renderExplorer : tab === "reviews" ? <section className={styles.card}><div className={styles.panelHeading}><div><h2>Review & approval queue</h2><p>Independent technical reviews and delegated acceptance decisions.</p></div><select className={styles.select} aria-label="Queue type" value={queue} onChange={event => setQueue(event.target.value)}><option value="all">Reviews & approvals</option><option value="review">Review queue</option><option value="approval">Approval queue</option></select></div>{filters}{actionTable(actionRows.filter(item => ["review", "approval"].includes(item.phase) && (queue === "all" || queue === item.phase) && matchesCurrentAction(item)))}</section> : tab === "fieldwork" ? renderPlans : tab === "evidence" ? <section className={styles.card}><div className={styles.panelHeading}><div><h2>Evidence & technical references</h2><p>Controlled links, evidence versions and methodology-linked authorities.</p></div></div>{tasks.some(task => task.evidence?.length) ? tasks.filter(task => task.evidence?.length).map(task => <details className={styles.taskSection} key={task.id}><summary><span className={styles.sectionSummary}><ChevronRight size={14} />{task.id} · {task.title}</span><span className={styles.count}>{task.evidence.length} records</span></summary>{renderEvidence(task.evidence)}<button type="button" className={styles.linkButton} onClick={() => openDetail({
                   kind: "task",
                   id: task.id
                 })}>Inspect task, decisions & accepted versions <ArrowRight size={13} /></button></details>) : <Empty title="No evidence references retained" icon={FolderOpen}>Allocated people can add controlled HTTPS references from task details. File upload and live document connectors are not configured.</Empty>}{list(workspace.plans).map(plan => <details className={styles.taskSection} key={plan.id}><summary><span className={styles.sectionSummary}><ChevronRight size={14} />{plan.title} · Methodology references</span><span className={styles.count}>v{plan.version}</span></summary>{renderEvidence(plan.evidence)}<button type="button" className={styles.linkButton} onClick={() => openDetail({
                   kind: "plan",
                   id: plan.id
-                })}>Inspect reference authority, clause & version <ArrowRight size={13} /></button></details>)}</section> : tab === "issues" ? renderIssues : tab === "audit" ? <section className={styles.card}><div className={styles.panelHeading}><div><h2>Retained audit history</h2><p>Authenticated actors, exact versions and server decision timestamps. The API returns the most recent 50 project events.</p></div></div>{renderAudit(audit)}</section> : renderDates()}</div></> : portfolio ? renderPortfolio() : !error && <section className={styles.card}><Empty title={readOnly ? "Preview workspace not supplied" : "No QA workspace loaded"}>Select an authorised project or refresh the portfolio.</Empty></section>}</>}</div>{(detail || action) && workspace && <div className={styles.overlay} onClick={event => {
+                })}>Inspect reference authority, clause & version <ArrowRight size={13} /></button></details>)}</section> : tab === "issues" ? renderIssues : tab === "audit" ? <section className={styles.card}><div className={styles.panelHeading}><div><h2>Retained audit history</h2><p>Authenticated actors, exact versions and server decision timestamps. The API returns the most recent 50 project events.</p></div></div>{renderAudit(audit)}</section> : renderDates()}</div></> : currentPortfolio ? renderPortfolio() : !error && <section className={styles.card}><Empty title={readOnly ? "Preview workspace not supplied" : "No QA workspace loaded"}>Select an authorised project or refresh the portfolio.</Empty></section>}</>}</div>{(detail || action) && workspace && <div className={styles.overlay} onClick={event => {
       if (event.target === event.currentTarget) closeDrawer();
-    }}><section className={styles.drawer} ref={drawerRef} role="dialog" aria-modal="true" aria-labelledby="qa-detail-title"><header className={styles.drawerHeader}><div><p className={styles.eyebrow}>{action ? "Authorised server action" : selectedTask ? `${selectedTask.id} · Stage ${selectedTask.stageId}` : "QA record inspection"}</p><h2 id="qa-detail-title">{detailTitle}</h2></div><button type="button" className={styles.iconButton} ref={closeRef} disabled={busy} onClick={closeDrawer} aria-label="Close QA detail"><X size={18} /></button></header><div className={styles.drawerBody}>{error && <div className={styles.error} role="alert"><strong>{conflict ? "Stale workspace — refresh required" : "Action not saved"}</strong><p>{error.message}</p>{error.code && <p>{error.code}</p>}{list(error.details).map((item, index) => <p key={index}>{text(item)}</p>)}{conflict && <p>Your form is retained. Copy any required input, close this drawer and refresh before retrying.</p>}</div>}{action ? <QAActionForm key={`${action.type}:${action.taskId || action.planId || action.gateId || action.issueId || ""}`} action={action} workspace={workspace} staff={staff} isAdmin={isAdmin} busy={busy || conflict} onSubmit={mutate} onCancel={() => setAction(null)} /> : selectedTask ? renderTaskDetail(selectedTask) : detail?.kind === "gate" ? renderGateDetail(gateRecord(detail.id)) : detail?.kind === "plan" ? renderPlanDetail(list(workspace.plans).find(plan => plan.id === detail.id) || {}) : detail?.kind === "governance" ? renderGovernance : <><p>{detail.record?.type}</p><p>{date(detail.record?.date, true)}</p><p className={styles.note}>Read-only source calendar record.</p></>}</div></section></div>}</article>;
+    }}><section className={styles.drawer} ref={drawerRef} role="dialog" aria-modal="true" aria-labelledby="qa-detail-title"><header className={styles.drawerHeader}><div><p className={styles.eyebrow}>{action ? "Authorised server action" : selectedTask ? `${selectedTask.id} · Stage ${selectedTask.stageId}` : "QA record inspection"}</p><h2 id="qa-detail-title">{detailTitle}</h2></div><button type="button" className={styles.iconButton} ref={closeRef} disabled={busy} onClick={closeDrawer} aria-label="Close QA detail"><X size={18} /></button></header><div className={styles.drawerBody}>{error && <div className={styles.error} role="alert"><strong>{conflict ? "Stale workspace — refresh required" : "Action not saved"}</strong><p>{error.message}</p>{error.code && <p>{error.code}</p>}{list(error.details).map((item, index) => <p key={index}>{text(item)}</p>)}{conflict && <p>Your form is retained. Copy any required input, close this drawer and refresh before retrying.</p>}</div>}{action ? <QAActionForm key={`${action.type}:${action.taskId || action.planId || action.gateId || action.issueId || ""}`} action={action} workspace={workspace} staff={staff} isAdmin={isAdmin} busy={busy || conflict || pendingRefresh || revalidating} onSubmit={mutate} onCancel={() => setAction(null)} /> : selectedTask ? renderTaskDetail(selectedTask) : detail?.kind === "gate" ? renderGateDetail(gateRecord(detail.id)) : detail?.kind === "plan" ? renderPlanDetail(list(workspace.plans).find(plan => plan.id === detail.id) || {}) : detail?.kind === "governance" ? renderGovernance : <><p>{detail.record?.type}</p><p>{date(detail.record?.date, true)}</p><p className={styles.note}>Read-only source calendar record.</p></>}</div></section></div>}</article>;
 }
 function QAActionForm({
   action,

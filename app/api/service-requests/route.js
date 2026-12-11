@@ -1,6 +1,6 @@
 import { requireSession, serverError } from "../../../lib/serverAuth";
 import { requirePortalResource } from "../../../lib/portalVisibility";
-import { compactAuditRecord, recordAudit } from "../../../lib/auditLog";
+import { auditFeedback, compactAuditRecord, recordAudit } from "../../../lib/auditLog";
 import { sendPortalEmail } from "../../../lib/transactionalEmail";
 import { resolveServiceRequestUsers, serviceRequestUserName } from "../../../lib/serviceRequestDirectory.mjs";
 import { serviceRequestPriority, validateServiceRequestSubmission } from "../../../lib/serviceRequestValidation.mjs";
@@ -46,21 +46,37 @@ async function verifyProjectScope(access, projectId) {
 export async function GET(request) {
   try {
     const access = await requireSession(request); if (access.error) return access.error;
-    const denied = await requirePortalResource(access, access.isAdmin ? "admin.service_requests" : "staff.service_requests"); if (denied) return denied;
-    let query = access.admin.from("service_requests").select(COLUMNS).order("updated_at", { ascending: false }); if (!access.isAdmin) query = query.eq("created_by", access.user.id);
+    const personalScope = new URL(request.url).searchParams.get("scope") === "mine" || !access.isAdmin;
+    const denied = await requirePortalResource(access, personalScope ? "staff.service_requests" : "admin.service_requests"); if (denied) return denied;
+    let query = access.admin.from("service_requests").select(COLUMNS).order("updated_at", { ascending: false }); if (personalScope) query = query.eq("created_by", access.user.id);
     const { data, error } = await query; if (error) return Response.json({ error: error.message }, { status: 400 });
     const rows = data || [];
+    // A service-queue copy is not an independent safety decision. Resolve only
+    // source statuses, and only under the source domain's own permission.
+    const sourceIds = [...new Set(rows.map((row) => row.details?.whs_form_id).filter(Boolean))];
+    const sourceById = new Map();
+    if (sourceIds.length) {
+      const whsDenied = await requirePortalResource(access, personalScope ? "staff.forms" : "admin.whs_monitoring");
+      if (!whsDenied) {
+        let sourceQuery = access.admin.from("whs_forms").select("id,status").in("id", sourceIds);
+        if (personalScope) sourceQuery = sourceQuery.eq("created_by", access.user.id);
+        const sourceResult = await sourceQuery;
+        if (!sourceResult.error) for (const source of sourceResult.data || []) sourceById.set(source.id, source);
+      }
+    }
     let emailById = new Map(); let nameById = new Map(); let staff = [];
     // Resolve the people referenced by authorised rows, even beyond the first
     // directory page, without exposing the wider directory to staff.
     const users = await resolveServiceRequestUsers(access.admin, rows);
     emailById = new Map(users.map((user) => [user.id, user.email]));
     nameById = new Map(users.map((user) => [user.id, serviceRequestUserName(user)]));
-    if (access.isAdmin) {
+    if (access.isAdmin && !personalScope) {
       staff = users.map((user) => ({ id: user.id, email: user.email || "", name: serviceRequestUserName(user) || "Staff member" })).sort((left, right) => left.name.localeCompare(right.name));
     }
-    const requests = rows.map((row) => ({ ...row, author: access.isAdmin ? emailById.get(row.created_by) || null : null, authorName: nameById.get(row.created_by) || null, decisionBy: row.reviewed_by ? nameById.get(row.reviewed_by) || "Administrator" : null }));
-    const pending = requests.filter((row) => ["submitted", "returned"].includes(row.status)).length;
+    const requests = rows.map((row) => ({ ...row, author: access.isAdmin && !personalScope ? emailById.get(row.created_by) || null : null, authorName: nameById.get(row.created_by) || null, decisionBy: row.reviewed_by ? nameById.get(row.reviewed_by) || "Administrator" : null,
+      ...(row.details?.whs_form_id ? { whsReview: { formId: row.details.whs_form_id, status: sourceById.get(row.details.whs_form_id)?.status || null, available: sourceById.has(row.details.whs_form_id), href: personalScope ? "/staff/forms" : "/?mode=whsmonitor" } } : {}),
+    }));
+    const pending = requests.filter((row) => !row.details?.whs_form_id && ["submitted", "returned"].includes(row.status)).length;
     return Response.json({ requests, staff, summary: { pending, total: requests.length } });
   } catch (error) { return serverError(error); }
 }
@@ -68,7 +84,8 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const access = await requireSession(request); if (access.error) return access.error;
-    const denied = await requirePortalResource(access, access.isAdmin ? "admin.service_requests" : "staff.service_requests"); if (denied) return denied;
+    const personalScope = new URL(request.url).searchParams.get("scope") === "mine" || !access.isAdmin;
+    const denied = await requirePortalResource(access, personalScope ? "staff.service_requests" : "admin.service_requests"); if (denied) return denied;
     const body = await request.json();
     if (!body || typeof body !== "object" || Array.isArray(body)) return Response.json({ error: "Provide a request object." }, { status: 400 });
     const requestType = String(body.request_type || "").trim(); const title = typeof body.title === "string" ? text(body.title, 280) : null; const submissionKey = text(body.submissionKey, 160);
@@ -79,20 +96,20 @@ export async function POST(request) {
     if (validationError) return Response.json({ error: validationError }, { status: 400 });
     const details = body.details;
     const priority = serviceRequestPriority(body.priority || details.priority || "normal");
-    const projectId = await verifyProjectScope(access, text(body.projectId, 100));
+    const projectId = await verifyProjectScope(personalScope ? { ...access, isAdmin: false } : access, text(body.projectId, 100));
     const values = { created_by: access.user.id, request_type: requestType, title, details, status: "submitted", submission_key: submissionKey, project_id: projectId, priority, due_date: date(body.dueDate || details.due_date || details.required_by), estimated_hours: number(body.estimatedHours ?? details.estimated_hours), attachments: Array.isArray(body.attachments) ? body.attachments.slice(0, 20) : [] };
     const { data, error } = await access.admin.from("service_requests").insert(values).select(COLUMNS).single();
     if (error) {
       if (error.code === "23505" && submissionKey) { const { data: prior } = await access.admin.from("service_requests").select(COLUMNS).eq("created_by", access.user.id).eq("submission_key", submissionKey).maybeSingle(); if (prior) return Response.json({ request: prior, replayed: true }); }
       return Response.json({ error: error.message }, { status: 400 });
     }
-    await recordAudit(access.admin, { actorId: access.user.id, action: "submitted", entityType: "service_request", entityId: data.id, projectId: data.project_id, resourceKey: access.isAdmin ? "admin.service_requests" : "staff.service_requests", afterData: compactAuditRecord(data, ["request_type", "title", "status", "priority", "project_id"]) });
+    const auditOutcome = await recordAudit(access.admin, { actorId: access.user.id, action: "submitted", entityType: "service_request", entityId: data.id, projectId: data.project_id, resourceKey: personalScope ? "staff.service_requests" : "admin.service_requests", afterData: compactAuditRecord(data, ["request_type", "title", "status", "priority", "project_id"]) });
     const warnings = [await notifyAdministrators(access.admin, data, access.user.email, request)].filter(Boolean);
     try {
       const receipt = await sendPortalEmail({ request, to: access.user.email, subject: "Service request received", heading: "Your service request has been received", body: `Your ${TYPE_LABELS[data.request_type] || "service request"} is awaiting administrator review: ${data.title}`, ctaLabel: "View your request", ctaPath: "/staff/service-requests" });
       if (!receipt?.sent) warnings.push("Your receipt email was not sent.");
     } catch (error) { warnings.push("Your receipt email could not be sent."); console.error("Could not send service request receipt", error); }
     const notificationWarning = warnings.length ? `Your request was saved. ${warnings.join(" ")} Track the request in the portal.` : null;
-    return Response.json({ request: data, ...(notificationWarning ? { notificationWarning } : {}) }, { status: 201 });
+    return Response.json({ request: data, ...auditFeedback(auditOutcome), ...(notificationWarning ? { notificationWarning } : {}) }, { status: 201 });
   } catch (error) { return serverError(error); }
 }

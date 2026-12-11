@@ -60,7 +60,9 @@ function route(file, access, denied = null) {
     [`${prefix}serverAuth`]: { requireSession: async () => access, serverError: () => Response.json({ error: "Mock server error" }, { status: 500 }) },
     [`${prefix}portalVisibility`]: { requirePortalResource: async (_access, resource) => { assert.ok(resource.includes("learning")); return denied; } },
     [`${prefix}learningModule`]: learning,
-    [`${prefix}auditLog`]: { recordAudit: async () => {}, compactAuditRecord: (row) => row },
+    [`${prefix}learningWorkflow`]: load("lib/learningWorkflow.js"),
+    [`${prefix}learningFiles`]: load("lib/learningFiles.js"),
+    [`${prefix}auditLog`]: load("lib/auditLog.js"),
   });
 }
 const request = (body) => ({ json: async () => body });
@@ -163,7 +165,7 @@ await check("LR-03 controlled-content edits require unlocked drafts; approval re
     }
   }
   const db = database((query) => ({ data: query.operation === "read" ? base : { ...base, ...query.payload }, error: null }));
-  const response = await route("app/api/ld/[nodeId]/route.js", { isAdmin: true, admin: db.admin, user: { id: "a" } }).PATCH(request({ title: "Draft revision" }), { params: { nodeId: "node" } });
+  const response = await route("app/api/ld/[nodeId]/route.js", { isAdmin: true, admin: db.admin, user: { id: "a" } }).PATCH(request({ title: "Draft revision", loadedUpdatedAt: base.updated_at }), { params: { nodeId: "node" } });
   assert.equal(response.status, 200); assert.equal((await response.json()).node.approval_status, "draft");
   const write = db.queries.find((query) => query.operation === "update");
   assert.ok(write.filters.some(([name, field, value]) => name === "eq" && field === "approval_status" && value === "draft"));
@@ -173,7 +175,7 @@ await check("LR-03 controlled-content edits require unlocked drafts; approval re
   for (const complete of [false, true]) {
     const current = { ...base, approval_status: "pending_review", module_content: complete ? ready : {} };
     const db = database((query) => ({ data: query.operation === "read" ? current : { ...current, ...query.payload }, error: null }));
-    const response = await route("app/api/ld/[nodeId]/route.js", { isAdmin: true, admin: db.admin, user: { id: "a" } }).PATCH(request({ action: "approve" }), { params: { nodeId: "node" } });
+    const response = await route("app/api/ld/[nodeId]/route.js", { isAdmin: true, admin: db.admin, user: { id: "a" } }).PATCH(request({ action: "approve", loadedUpdatedAt: current.updated_at }), { params: { nodeId: "node" } });
     assert.equal(response.status, complete ? 200 : 409);
   }
 });
@@ -265,14 +267,14 @@ await check("LR-06 saved assignment/transition survives returned and thrown noti
           if (failure === "thrown") throw new Error("Synthetic notification failure");
           return { error: failure ? { message: "Synthetic notification failure" } : null };
         }
-        if (query.table === "ld_nodes") return { data: { id: "node", title: "Synthetic", approval_status: "approved", locked: false, content_type: "learning_module" }, error: null };
+        if (query.table === "ld_nodes") return { data: { id: "node", title: "Synthetic", node_type: "item", visibility: "staff", approval_status: "approved", locked: false, content_type: "learning_module" }, error: null };
         return { data: { ...current, ...(query.payload || {}) }, error: null };
       });
       const api = route(file, { isAdmin: true, admin: db.admin, user: { id: "admin" } });
       const response = file.includes("[assignmentId]") ? await api.PATCH(request({ action: "assess", note: "Checked evidence" }), { params: { assignmentId: "assignment" } }) : await api.POST(request({ nodeId: "node", userId: "staff" }));
       const body = await response.json(); assert.equal(response.status, file.includes("[assignmentId]") ? 200 : 201); assert.ok(body.assignment);
       assert.equal(body.notificationSent, !failure); assert.equal(Boolean(body.notificationWarning), Boolean(failure));
-      assert.ok(db.queries.some((query) => ["update", "upsert"].includes(query.operation)));
+      assert.ok(db.queries.some((query) => ["update", "insert"].includes(query.operation)));
     }
   }
   assert.ok(!source("components/LearningAssignmentsPanel.js").includes("Learning assigned and notification sent"));

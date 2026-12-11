@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { createClient } from "@supabase/supabase-js";
+import { backupMetadataErrors, COVERAGE_KEYS } from "../../../../lib/monitoring.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,23 +40,21 @@ export async function POST(request) {
     if (!runId || !status) return Response.json({ error: "run_id and a valid status are required." }, { status: 400 });
 
     const now = new Date().toISOString();
-    const coverage = {
-      database_roles: true,
-      database_schema: true,
-      database_data: true,
-      storage_objects: false,
-      ...(body?.coverage && typeof body.coverage === "object" ? body.coverage : {}),
-    };
+    if (status === "succeeded") {
+      const fields = backupMetadataErrors(body);
+      if (fields.length) return Response.json({ error: "Successful backup reports require complete valid archive metadata.", code: "BACKUP_METADATA_INVALID", fields }, { status: 400 });
+    }
+    const coverage = Object.fromEntries(COVERAGE_KEYS.map((key) => [key, status === "succeeded" && body.coverage[key] === true]));
     const record = {
       run_id: runId,
       status,
       workflow_name: text(body?.workflow_name, 120) || "daily-private-database-backup",
       started_at: body?.started_at || now,
       finished_at: status === "running" ? null : (body?.finished_at || now),
-      archive_bytes: Number.isFinite(Number(body?.archive_bytes)) ? Math.max(0, Math.floor(Number(body.archive_bytes))) : null,
-      archive_sha256: text(body?.archive_sha256, 128) || null,
+      archive_bytes: status === "succeeded" ? body.archive_bytes : null,
+      archive_sha256: status === "succeeded" ? body.archive_sha256.toLowerCase() : null,
       coverage,
-      retention_days: Math.min(30, Math.max(1, Number(body?.retention_days) || 7)),
+      retention_days: Number.isInteger(body?.retention_days) && body.retention_days >= 1 && body.retention_days <= 30 ? body.retention_days : 1,
       error_summary: status === "failed" ? text(body?.error_summary, 800) || "Backup workflow reported a failure." : null,
       updated_at: now,
     };

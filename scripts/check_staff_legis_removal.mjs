@@ -243,14 +243,15 @@ await test("SOURCE ONLY: admin Regulatory Watch and saved latest/history UI rema
 await test("SOURCE ONLY: no automatic staff broadcast; saved report generation, result and Regulatory Watch feed retained", async () => {
   assert.doesNotMatch(jobSource, /\bnotifyAllStaff\b|\.from\(["']portal_events["']\)|legis_brief_ready/);
   assert.match(jobSource, /async function feedRegulatoryWatch\(/);
-  assert.match(jobSource, /await feedRegulatoryWatch\(admin, briefRow\.id, weekOf, result\.developments\)/);
-  assert.match(jobSource, /\.from\(["']regulatory_updates["']\)\.insert\(updateRows\)/);
-  assert.match(jobSource, /\.from\(["']compliance_register_items["']\)\.insert\(registerRows\)/);
+  assert.match(jobSource, /await reconcile\(briefRow\.id, result\.developments/);
+  assert.match(jobSource, /await feedRegulatoryWatch\(admin, briefId, weekOf, developments\)/);
+  assert.match(jobSource, /monitoring_legis_destination/);
+  assert.match(jobSource, /\["regulatory_updates", updateRows\], \["compliance_register_items", registerRows\]/);
   assert.match(jobSource, /existing\?\.status === ["']ready["']/);
   assert.match(jobSource, /await generateBrief\(weekOf, previousBrief\?\.watchlist, projectRoster\)/);
   assert.match(jobSource, /\.from\(["']monday_briefs["']\)\.upsert/);
   for (const field of ["summary", "developments", "actions_this_week", "watchlist", "status_matrix", "department_summaries"]) assert.match(jobSource, new RegExp(`${field}: result\\.`));
-  assert.match(jobSource, /return \{ ok: true, brief_id: briefRow\.id, developments_found:.*immediate_procedure_change: urgentCount, self_audit_passed:/);
+  assert.match(jobSource, /return \{ \.\.\.outcome, developments_found:.*immediate_procedure_change: urgentCount, self_audit_passed:/);
   assert.match(jobSource, /Response\.json\(await runLegisBrief\(\)\)/);
 });
 await test("SOURCE ONLY: weekly Legis cron cadence remains Sunday 22:00 UTC", async () => {

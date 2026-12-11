@@ -225,7 +225,19 @@ export default function WhsComplianceDashboard() {
     } catch (e) { setError(e.message); } finally { setClosingActionId(""); }
   };
 
-  if (error) return <div className={styles.root}><p className="wcd-error" role="alert"><AlertCircle size={15} /> {error}</p><button type="button" className={styles.retry} disabled={loading} onClick={load}>Retry compliance dashboard</button></div>;
+  const reconcileAudit = async (audit_id) => {
+    if (closingActionId) return;
+    setClosingActionId(audit_id);
+    try {
+      const res = await authFetch("PATCH", "/api/whs-audits", { audit_id, action: "reconcile" });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "Could not reconcile the saved audit.");
+      await load();
+      if (result.warning) setError(result.warning);
+    } catch (e) { setError(e.message); } finally { setClosingActionId(""); }
+  };
+
+  if (error && !data) return <div className={styles.root}><p className="wcd-error" role="alert"><AlertCircle size={15} /> {error}</p><button type="button" className={styles.retry} disabled={loading} onClick={load}>Retry compliance dashboard</button></div>;
   if (!data) return <p className="wcd-loading">Loading compliance dashboard…</p>;
 
   const maxForm = Math.max(1, ...Object.values(data.byForm));
@@ -233,6 +245,7 @@ export default function WhsComplianceDashboard() {
   return (
     <div className={`wcd ${styles.root}`}>
       <style>{WCD_DETAIL_CSS}</style>
+      {error ? <p className="wcd-error" role="alert"><AlertCircle size={15} /> {error}</p> : null}
       {data.partial ? <p className={styles.notice} role="status">Partial dataset: {data.partialSources.join(", ")}. Compliance figures and actions cover loaded records only; older records may be omitted.</p> : null}
       {/* Top metric row */}
       <div className="wcd-top">
@@ -323,6 +336,7 @@ export default function WhsComplianceDashboard() {
                   {currentAudit ? <span className={`wcd-audit-state ${currentAudit.corrective_status === "open" ? "open" : currentAudit.outcome}`}>{auditLabel}</span> : null}
                   <CompletedWhsPrintButton record={f} />
                   <button className="wcd-audit-btn" disabled={Boolean(currentAudit)} title={currentAudit ? "This submission already has a recorded audit." : "Audit this submission"} onClick={() => openAudit(f)}><ClipboardCheck size={13} /> {currentAudit ? "Audited" : "Audit"}</button>
+                  {currentAudit ? <button type="button" className="wcd-audit-btn" disabled={Boolean(closingActionId)} title="Synchronise form history from this saved audit without another decision or notification." onClick={() => reconcileAudit(currentAudit.id || currentAudit.audit_id)}>{closingActionId === (currentAudit.id || currentAudit.audit_id) ? "Reconciling…" : "Reconcile saved audit"}</button> : null}
                 </div>
               );
             })}

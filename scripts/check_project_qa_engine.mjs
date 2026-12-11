@@ -28,7 +28,7 @@ function acceptedFixture(state, stages) {
   }
   return state;
 }
-function acceptedGateFixture(state, gates) { for (const g of gates) { state.gates[g].status = 'approved'; state.gates[g].approval = { version: state.gates[g].version, actorId: APPROVER }; } return state; }
+function acceptedGateFixture(state, gates) { for (const g of gates) { state.gates[g].status = 'approved'; state.gates[g].approval = { version: state.gates[g].version, actorId: APPROVER, delegation: structuredClone(Object.values(state.delegations).find(d => d.delegateId === APPROVER)) }; } return state; }
 
 assert.equal(taskDefinitions.length, 251); assert.equal(new Set(taskDefinitions.map(t => t.id)).size, 251); assert.equal(GATES.length, 6);
 let state = setup();
@@ -46,7 +46,7 @@ starts = change(starts, taskAction(starts, '01.01', 'assign_task', { ownerId: OW
 deny(() => work(starts, taskAction(starts, '01.01', 'start_task')), 'QA_GATE_BLOCKED');
 const staleG0 = structuredClone(starts); staleG0.gates.G0.status = 'approved'; staleG0.gates.G0.approval = { version: staleG0.gates.G0.version - 1, actorId: APPROVER };
 deny(() => work(staleG0, taskAction(staleG0, '01.01', 'start_task')), 'QA_GATE_BLOCKED');
-starts.gates.G0.status = 'approved'; starts.gates.G0.approval = { version: starts.gates.G0.version, actorId: APPROVER };
+starts = acceptedFixture(acceptedGateFixture(starts, ['G0']), ['00']);
 starts = change(starts, taskAction(starts, '01.01', 'start_task'));
 assert.equal(starts.tasks['01.01'].status, 'in_progress', 'Stage 01 can start after current G0 acceptance.');
 let provisional = setup();

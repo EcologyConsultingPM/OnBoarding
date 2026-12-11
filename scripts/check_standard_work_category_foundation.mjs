@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
-// Offline only: evaluate the real route bodies with in-memory database doubles.
-// No network, migrations, or writes to stored project data.
+// Offline only: compile the shipped handlers and their actual delivery/QA/auth
+// and budget-generator imports. Only Supabase/Auth/RPC services use in-memory
+// fixtures; no network, live writes, or handler/domain-helper replacements.
 const root = new URL("../", import.meta.url);
 const read = (path) => readFile(new URL(path, root), "utf8");
 const sourceUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
@@ -53,6 +58,8 @@ const projectId = uuid(1), userId = uuid(2), activityId = uuid(3), sourceId = uu
 const copy = (value) => JSON.parse(JSON.stringify(value));
 function fixture(template) {
   return {
+    admin_emails: [{ email: "admin@ecologyconsulting.au" }],
+    project_qa_workspaces: [],
     projects: [{ id: projectId, name: "Offline fixture", status: "active", budget_hours: 24, budget_dollars: 2400, activities_approval_status: "draft" }],
     project_allocations: [{ project_id: projectId, staff_user_id: userId, active: true }],
     project_tracker_templates: template ? [{ id: uuid(6), project_id: projectId, locked: false, ...template }] : [],
@@ -62,14 +69,30 @@ function fixture(template) {
     project_activity_assignees: [], project_tracker_settings: [], portal_events: [], project_tracker_setting_events: [], project_approval_history: [],
   };
 }
-function database(seed) {
-  const tables = structuredClone(seed), writes = [];
+function database(seed, delivery = {}) {
+  const tables = structuredClone(seed), writes = [], rpcCalls = [], generationReads = [];
   let next = 100;
-  const admin = { from(table) {
-    const query = { operation: "select", filters: [], payload: null, head: false, limit: null };
-    const matches = (row) => query.filters.every(([op, key, value]) => op === "eq" ? row[key] === value : op === "neq" ? row[key] !== value : op === "in" ? value.includes(row[key]) : op === "is" ? (row[key] ?? null) === value : true);
+  const admin = {
+    async rpc(name, args) {
+      rpcCalls.push({ name, args: copy(args) });
+      assert.equal(name, "ec_reconcile_project_assignment_delivery");
+      assert.deepEqual(copy(args), { p_project_id: projectId, p_actor_id: userId });
+      if (delivery.throws) throw new Error("Synthetic assignment delivery transport failure");
+      return delivery.result || { data: null, error: { code: "PGRST202", message: "Offline prepared RPC is not installed" } };
+    },
+    from(table) {
+    const query = { operation: "select", filters: [], payload: null, head: false, limit: null, columns: "*" };
+    const matches = (row) => query.filters.every(([op, key, value]) => op === "eq" ? row[key] === value : op === "neq" ? row[key] !== value : op === "in" ? value.includes(row[key]) : op === "is" ? (row[key] ?? null) === value : op === "ilike" ? String(row[key]).toLowerCase() === String(value).toLowerCase() : true);
     const execute = (single = false) => {
       tables[table] ||= [];
+      // Deliberate external read snapshot for this non-financial category test:
+      // generator sees no activities to price and takes its shipped skip guard.
+      // Approval's own activity query still sees the retained historical rows.
+      // Neither the real generator nor stored budgets/activities are replaced.
+      if (table === "project_activities" && query.operation === "select" && query.columns === "id, task_category, budget_hours, staff_user_id") {
+        generationReads.push({ table, columns: query.columns });
+        return { data: [], count: 0, error: null };
+      }
       let rows = tables[table].filter(matches);
       if (query.operation !== "select") writes.push({ table, operation: query.operation, payload: copy(query.payload) });
       if (query.operation === "update") rows.forEach((row) => Object.assign(row, structuredClone(query.payload)));
@@ -90,10 +113,11 @@ function database(seed) {
       return { data: query.head ? null : single ? copy(rows[0] || null) : copy(rows), count: rows.length, error: null };
     };
     const builder = {
-      select(_columns, options) { query.head = Boolean(options?.head); return this; },
+      select(columns = "*", options) { query.columns = columns; query.head = Boolean(options?.head); return this; },
       eq(key, value) { query.filters.push(["eq", key, value]); return this; },
       neq(key, value) { query.filters.push(["neq", key, value]); return this; },
       is(key, value) { query.filters.push(["is", key, value]); return this; },
+      ilike(key, value) { query.filters.push(["ilike", key, value]); return this; },
       in(key, value) { query.filters.push(["in", key, value]); return this; },
       limit(value) { query.limit = value; return this; },
       order() { return this; },
@@ -106,20 +130,48 @@ function database(seed) {
     };
     return builder;
   } };
-  return { tables, writes, access: { admin, isAdmin: true, user: { id: userId } } };
+  return { tables, writes, rpcCalls, generationReads, access: { admin, isAdmin: true, user: { id: userId, email: "admin@ecologyconsulting.au", app_metadata: {} } } };
 }
+const require = createRequire(import.meta.url);
+const babel = require("next/dist/compiled/babel/core");
+const compiled = new Map();
 async function routes(path, db, names) {
-  let source = await read(path);
-  source = source.replace(/^import .*?;\s*$/gm, "").replace(/^export\s+/gm, "");
-  const context = { guardQAGate: async () => null, Response, URL, console, STANDARD_WORK_CATEGORIES: categories, requireSession: async () => db.access,
-    serverError: (error) => Response.json({ error: error.message }, { status: 500 }),
-    // Stub out the unrelated budget generator: tests must never touch budgets.
-    generateTrackerFromActivities: async () => ({ skipped: true }) };
-  vm.runInNewContext(`${source}\nglobalThis.handlers = { ${names.join(", ")} };`, context, { filename: path });
-  return context.handlers;
+  const modules = new Map(), base = fileURLToPath(root);
+  const context = vm.createContext({ Response, Request, URL, console, structuredClone,
+    process: { env: { NEXT_PUBLIC_SUPABASE_URL: "https://offline.invalid", NEXT_PUBLIC_SUPABASE_ANON_KEY: "offline-anon", SUPABASE_SERVICE_ROLE_KEY: "offline-service" } },
+    fetch: () => assert.fail("Offline category tests must not make network calls") });
+  function load(file) {
+    if (modules.has(file)) return modules.get(file).exports;
+    const module = { exports: {} }; modules.set(file, module);
+    if (file.endsWith(".json")) { module.exports = JSON.parse(readFileSync(file, "utf8")); return module.exports; }
+    if (!compiled.has(file)) compiled.set(file, babel.transformSync(readFileSync(file, "utf8"), {
+      presets: [["next/babel", { "preset-env": { modules: "commonjs", targets: { node: "current" } } }]],
+      filename: file, babelrc: false, configFile: false,
+    }).code);
+    const isolatedRequire = (specifier) => {
+      if (specifier === "@supabase/supabase-js") return { createClient: (url, key, options) => {
+        assert.equal(url, "https://offline.invalid"); assert.equal(options.auth.persistSession, false);
+        if (key === "offline-service") return db.access.admin;
+        assert.equal(key, "offline-anon");
+        return { auth: { getUser: async (token) => token === "offline-token" ? { data: { user: db.access.user }, error: null } : { data: null, error: { message: "Invalid token" } } } };
+      } };
+      if (specifier.startsWith("@babel/runtime/")) return require(`next/dist/compiled/${specifier}`);
+      assert.ok(specifier.startsWith("."), `Unexpected external dependency ${specifier}`);
+      const target = resolve(dirname(file), specifier);
+      const found = [target, `${target}.js`, `${target}.mjs`, `${target}.json`].find(candidate => existsSync(candidate));
+      assert.ok(found, `Unresolved actual import ${specifier} from ${file}`);
+      return load(found);
+    };
+    const execute = vm.runInContext(`(function(require,module,exports){\n${compiled.get(file)}\n})`, context, { filename: file });
+    execute(isolatedRequire, module, module.exports);
+    return module.exports;
+  }
+  const actual = load(resolve(base, path));
+  for (const name of names) assert.equal(typeof actual[name], "function", `Compiled handler ${name}`);
+  return actual;
 }
-const request = (body) => ({ json: async () => body });
-const get = () => ({ url: `https://example.test/?projectId=${projectId}` });
+const request = (body) => new Request("https://example.test/", { method: "POST", headers: { authorization: "Bearer offline-token", "content-type": "application/json" }, body: JSON.stringify(body) });
+const get = () => new Request(`https://example.test/?projectId=${projectId}`, { headers: { authorization: "Bearer offline-token" } });
 const assertBudgetAndHistoryUntouched = (before, db) => {
   for (const table of ["project_budget_sources", "project_budget_allocations", "project_activities"]) assert.deepEqual(db.tables[table], before[table], `${table} changed`);
   assert.ok(!db.writes.some(({ table }) => ["project_budget_sources", "project_budget_allocations", "project_activities"].includes(table)), "No historical activity or budget writes are permitted.");
@@ -162,9 +214,49 @@ for (const [existing, expectedCategories] of [[null, expected], [{ category_opti
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.deepEqual(db.tables.project_tracker_templates[0].category_options, expectedCategories);
+  assert.equal(db.rpcCalls.length, 1, "Approval must call the actual imported delivery helper exactly once.");
+  assert.equal(db.generationReads.length, 1, "Actual generator must use the isolated no-pricing activity read.");
+  assert.equal(body.notified, 0);
+  assert.match(body.event_warning, /migration.*awaiting activation/i, "Missing prepared RPC is a saved-approval warning, not a 500.");
   if (existing) assert.ok(!db.writes.some((write) => write.table === "project_tracker_templates" && Object.hasOwn(write.payload, "category_options")), "Approval must not replace existing template categories.");
   if (existing && !expectedCategories.length) assert.match(body.tracker_warning, /existing tracker template/);
   assertBudgetAndHistoryUntouched(before, db);
+}
+
+// Actual delivery helper outcomes remain connected to the compiled approval
+// handler. External RPC fixtures do not replace either function under test.
+for (const [delivery, warning, notified] of [
+  [{ result: { data: { success: true, notified: 2, reconciled: 2 }, error: null } }, null, 2],
+  [{ result: { data: null, error: { code: "TEST_DELIVERY", message: "Synthetic delivery unavailable" } } }, /Synthetic delivery unavailable/, 0],
+  [{ throws: true }, /transport failure/, 0],
+  [{ result: { data: { success: true, notified: "2" }, error: null } }, /receipt could not be verified/, 0],
+]) {
+  const before = fixture({ category_options: ["Historical", "Custom"] }), db = database(before, delivery);
+  const { POST } = await routes("app/api/projects/[projectId]/activities/approval/route.js", db, ["POST"]);
+  const response = await POST(request({ action: "administrator_override", reason: "Approved offline test" }), { params: { projectId } });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.success, true); assert.equal(body.notified, notified);
+  if (warning) assert.match(body.event_warning, warning); else assert.equal(body.event_warning, null);
+  assert.equal(db.tables.projects[0].activities_approval_status, "approved");
+  assert.equal(db.tables.project_approval_history.length, 1, "Saved approval history must not be replayed.");
+  assert.equal(db.rpcCalls.length, 1);
+  assert.equal(db.generationReads.length, 1);
+  assert.deepEqual(db.tables.project_tracker_templates[0].category_options, before.project_tracker_templates[0].category_options);
+  assertBudgetAndHistoryUntouched(before, db);
+}
+
+for (const invalidSession of [false, true]) {
+  const before = fixture(null);
+  if (!invalidSession) before.admin_emails = [];
+  const db = database(before);
+  const { POST } = await routes("app/api/projects/[projectId]/activities/approval/route.js", db, ["POST"]);
+  const deniedRequest = invalidSession
+    ? new Request("https://example.test/", { method: "POST", headers: { authorization: "Bearer invalid-token" }, body: JSON.stringify({ action: "administrator_override", reason: "Approved offline test" }) })
+    : request({ action: "administrator_override", reason: "Approved offline test" });
+  assert.equal((await POST(deniedRequest, { params: { projectId } })).status, invalidSession ? 401 : 403);
+  assert.equal(db.writes.length, 0); assert.equal(db.rpcCalls.length, 0); assert.equal(db.generationReads.length, 0);
+  assert.deepEqual(db.tables, before, "Unauthorised approval must leave every fixture table untouched.");
 }
 
 console.log("Standard work category foundation checks passed (offline).");

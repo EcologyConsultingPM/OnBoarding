@@ -39,6 +39,7 @@ export default function AdminLearningLibrary() {
   const [trail, setTrail] = useState([]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [savedWarning, setSavedWarning] = useState("");
   const [adding, setAdding] = useState(false);
   const [selectedModule, setSelectedModule] = useState(null);
   const [newNode, setNewNode] = useState({ title: "", kind: "learning_module", node_type: "folder", visibility: "staff" });
@@ -64,7 +65,7 @@ export default function AdminLearningLibrary() {
   }, [auth, parent, session?.access_token]);
 
   useEffect(() => { load(parent); }, [load, parent]);
-  const notify = (text) => { setMessage(text); setError(""); window.setTimeout(() => setMessage(""), 2600); };
+  const notify = (text, warning = "") => { setMessage(warning ? "" : text); setSavedWarning(warning ? `${text} ${warning}` : ""); setError(""); if (!warning) window.setTimeout(() => setMessage(""), 2600); };
 
   const create = async () => {
     if (!newNode.title.trim()) { setError("Enter a title."); return; }
@@ -92,7 +93,7 @@ export default function AdminLearningLibrary() {
 
   const act = async (node, action) => {
     try {
-      const response = await auth("PATCH", `/api/ld/${node.id}`, { action });
+      const response = await auth("PATCH", `/api/ld/${node.id}`, { action, loadedUpdatedAt: node.updated_at ?? null });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not update this learning item.");
       await load(parent);
@@ -104,7 +105,7 @@ export default function AdminLearningLibrary() {
 
   const toggleVisibility = async (node) => {
     try {
-      const response = await auth("PATCH", `/api/ld/${node.id}`, { visibility: node.visibility === "admin" ? "staff" : "admin" });
+      const response = await auth("PATCH", `/api/ld/${node.id}`, { visibility: node.visibility === "admin" ? "staff" : "admin", loadedUpdatedAt: node.updated_at ?? null });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not update visibility.");
       await load(parent);
@@ -118,7 +119,7 @@ export default function AdminLearningLibrary() {
     const title = window.prompt("Rename learning item:", node.title);
     if (!title?.trim()) return;
     try {
-      const response = await auth("PATCH", `/api/ld/${node.id}`, { title: title.trim() });
+      const response = await auth("PATCH", `/api/ld/${node.id}`, { title: title.trim(), loadedUpdatedAt: node.updated_at ?? null });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not rename this learning item.");
       await load(parent);
@@ -129,13 +130,14 @@ export default function AdminLearningLibrary() {
   };
 
   const remove = async (node) => {
-    if (!window.confirm(`Delete “${node.title}” and anything inside it? This cannot be undone.`)) return;
+    if (node.approval_status !== "draft" || node.locked !== false || node.archived_at || node.childCount) { setError("Only unused, unlocked drafts with no children can be deleted. Archive retained content instead."); return; }
+    if (!window.confirm(`Permanently delete the unused draft “${node.title}”? Referenced records cannot be deleted. This cannot be undone.`)) return;
     try {
-      const response = await auth("DELETE", `/api/ld/${node.id}`);
+      const response = await auth("DELETE", `/api/ld/${node.id}`, { loadedUpdatedAt: node.updated_at ?? null });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not delete this learning item.");
+      notify("Learning item deleted.", data.warning);
       await load(parent);
-      notify("Learning item deleted.");
     } catch (requestError) {
       setError(requestError.message || "Could not delete this learning item.");
     }
@@ -173,6 +175,7 @@ export default function AdminLearningLibrary() {
 
       {error ? <p className="ld-error"><AlertCircle size={15} /> {error}</p> : null}
       {message ? <p className="ld-success"><CheckCircle2 size={15} /> {message}</p> : null}
+      {savedWarning ? <p className="ld-error" role="status"><AlertCircle size={15} /> {savedWarning}</p> : null}
 
       <LearningAssignmentsPanel admin />
 
@@ -222,7 +225,7 @@ export default function AdminLearningLibrary() {
                 {node.approval_status === "approved" ? <button type="button" title="Archive" onClick={() => act(node, "archive")} className="ld-act"><Archive size={14} /></button> : null}
                 <button type="button" disabled={!editable} title={!editable ? "Visibility changes require an unlocked draft" : node.visibility === "admin" ? "Make staff-visible" : "Make admin-only"} onClick={() => toggleVisibility(node)} className="ld-act">{node.visibility === "admin" ? <EyeOff size={14} /> : <Eye size={14} />}</button>
                 <button type="button" disabled={!editable} title={editable ? "Rename" : "Renaming requires an unlocked draft"} onClick={() => rename(node)} className="ld-act">✎</button>
-                <button type="button" title="Delete" onClick={() => remove(node)} className="ld-act del"><Trash2 size={14} /></button>
+                {editable && !node.childCount ? <button type="button" title="Delete unused draft" onClick={() => remove(node)} className="ld-act del"><Trash2 size={14} /></button> : null}
               </div>
             </article>;
           }) : <p className="ld-empty">This folder is empty. Add a structured learning module or organisational folder to get started.</p>}

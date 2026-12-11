@@ -23,6 +23,7 @@ import { staffAllocationMatchesCategory as allocationMatchesCategory, staffBudge
 import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories";
 import { trackerCustomColumns, requiredTrackerCustomFieldErrors } from "../lib/projectTrackerCustomFields";
 import CustomField from "./StaffTrackerCustomField";
+import { signalProjectSourceChange } from "../lib/projectSourceSignals";
 
 const STATUS = {
   not_commenced: { label: "Not yet commenced", tone: "not-commenced" },
@@ -202,6 +203,8 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
   const [teamHistoryLimit, setTeamHistoryLimit] = useState(250);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [activityWarning, setActivityWarning] = useState(null);
+  const activityMutationRef = useRef(false);
 
   // Own imported history is reviewable even without an approved allocation or
   // locked tracker. This does not establish team-board access or new-entry rights.
@@ -502,13 +505,17 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
   };
 
   const saveActivityStatus = async (activity) => {
+    if (activityMutationRef.current) return;
+    const actorId = sessionUserId;
     const draft = draftFor(activity);
     if (draft.status === "paused_other" && !String(draft.note || "").trim()) {
       setError("Add a short reason before pausing an activity.");
       return;
     }
+    activityMutationRef.current = true;
     setActivitySavingId(activity.id);
     setError("");
+    setMessage("");
     try {
       const response = await fetch(`/api/my-activities?id=${activity.id}`, {
         method: "PATCH",
@@ -520,17 +527,33 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
         }),
       });
       const body = await response.json().catch(() => ({}));
+      if (boardScopeRef.current?.actorId !== actorId) return;
       if (!response.ok) throw new Error(body.error || "Could not update this work activity.");
+      if (!body.activity?.id || body.activity.id !== activity.id || !body.activity.status || body.saved === false || body.error) {
+        throw new Error("The saved work activity could not be confirmed. Refresh before trying again.");
+      }
       const updated = normaliseActivity(body.activity);
-      setAssignedActivities((current) => current.map((item) => item.id === updated.id ? updated : item));
+      const reconcile = (item) => item.id === updated.id ? { ...item, ...updated } : item;
+      setAssignedActivities((current) => current.map(reconcile));
+      setOwnActivitiesForSummary((current) => current?.map(reconcile) ?? current);
+      setBoard((current) => current?.actorId === actorId ? { ...current, data: { ...current.data, activities: (current.data.activities || []).map((item) => item.id === updated.id ? { ...item, ...body.activity, ...updated } : item) } } : current);
       setActivityDrafts((current) => ({ ...current, [activity.id]: { status: updated.status, progressPercent: String(updated.progressPercent), note: updated.pauseReason || "" } }));
-      await loadBoard(form.projectId);
-      setMessage(`Work activity updated to ${STATUS[updated.status]?.label || updated.status}. The delivery schedule and project progress have been refreshed.`);
-      setTimeout(() => setMessage(""), 4500);
+      const warnings = [body.history_warning || body.history_recorded === false ? "some or all status history could not be confirmed; do not repeat the activity change to recreate history" : "",
+        body.schedule_warning ? "the linked schedule could not be refreshed" : "",
+        body.event_warning ? "the portal notification could not be confirmed" : "",
+        body.notification_read_warning ? "the pending notification could not be marked read" : ""].filter(Boolean);
+      setActivityWarning({ actorId, text: warnings.length ? `Work activity saved, but: ${warnings.join(" · ")}.` : "" });
+      setMessage("Work activity saved.");
+      const projectId = updated.projectId || activity.projectId;
+      signalProjectSourceChange(projectId ? `/api/projects/${projectId}/activities` : "/api/my-activities");
+      // Re-read projections only; a missing history/delivery follow-up is never
+      // repaired by replaying this confirmed activity mutation.
+      void loadBoard(form.projectId);
     } catch (statusError) {
-      setError(statusError.message || "Could not update this work activity.");
+      if (boardScopeRef.current?.actorId === actorId) setError(statusError.message || "Could not update this work activity.");
     } finally {
-      setActivitySavingId("");
+      activityMutationRef.current = false;
+      if (boardScopeRef.current?.actorId === actorId) setActivitySavingId("");
     }
   };
 
@@ -553,6 +576,7 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
       {explicitProjectUnavailable ? <div className="st-notice" role="status"><AlertCircle size={17} /><span>The selected project's controlled tracker is unavailable to you. It may not be enabled or your assignment may have changed. No other project has been opened automatically. Choose another assigned project or <a href="/staff/projects">return to the project overview</a>.</span></div> : null}
       {error ? <div className="st-error" role="alert"><AlertCircle size={16} /> {error}</div> : null}
       {message ? <div className="st-success" role="status"><CheckCircle2 size={16} /> {message}</div> : null}
+      {activityWarning?.actorId === sessionUserId && activityWarning.text ? <div className="st-notice" role="status"><AlertCircle size={16} /> {activityWarning.text}</div> : null}
       {selected && boardError ? <div className="st-error" role="alert"><AlertCircle size={16} /><span>{boardError}</span><button type="button" className="st-edit-entry" onClick={() => loadBoard(form.projectId)}>Retry project board</button></div> : null}
 
       {!projects.length && !entryProjects.length && !historyProjects.length ? (
@@ -688,7 +712,7 @@ export default function StaffProjectTracker({ embedded = false, initialProjectId
 
                 {activeTab === "activities" ? (
                   <section className="st-section-card st-work-activities">
-                    <div className="st-section-head"><div><span className="st-kicker"><ListChecks size={13} /> Project delivery plan</span><h3>Work activities</h3><p>View all project activities and team assignments. You can update only work allocated to you; saved changes refresh project completion, the administrator’s Gantt chart and the linked schedule.</p></div></div>
+                    <div className="st-section-head"><div><span className="st-kicker"><ListChecks size={13} /> Project delivery plan</span><h3>Work activities</h3><p>View all project activities and team assignments. You can update only work allocated to you; status history, schedule and notification feedback is shown after saving.</p></div></div>
                     {boardLoading || boardError ? <p role="status">{boardLoading ? "Loading project activities…" : "Project activities are unavailable. Retry the project board above."}</p> : <>
                     {visibleProjectActivities.length ? <div className="st-work-list">{visibleProjectActivities.map((activity) => {
                       const draft = draftFor(activity);

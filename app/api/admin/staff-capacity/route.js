@@ -2,7 +2,7 @@ import { loadQADeadlineEvents } from "../../../../lib/qa/calendarServer";
 import { requireSession, serverError } from "../../../../lib/serverAuth";
 import { requirePortalResource } from "../../../../lib/portalVisibility";
 import { listDirectoryUsers } from "../../../../lib/staffDirectory";
-import { compactAuditRecord, recordAudit } from "../../../../lib/auditLog";
+import { auditFeedback, compactAuditRecord, recordAudit } from "../../../../lib/auditLog";
 import { resolveHoursInput, confirmedHours, selectWithHoursFlags } from "../../../../lib/workActivityHours";
 import { calendarDayPolicy, scheduledDaysInRange } from "../../../../lib/staffCalendarScheduling";
 import { PATCH as patchWorkActivity } from "../../projects/[projectId]/activities/[activityId]/route";
@@ -67,6 +67,26 @@ function workingDaysInRange(start, end, rangeStart, rangeEnd) {
     if (weekday !== 0 && weekday !== 6) days += 1;
   }
   return days;
+}
+
+function unavailableWorkdays(records, rangeStart, rangeEnd) {
+  const days = new Set();
+  for (const record of records) {
+    const start = asDate(record.startDate);
+    const end = asDate(record.endDate);
+    if (!start || !end) continue;
+    const from = Math.max(start.getTime(), asDate(rangeStart).getTime());
+    const to = Math.min(end.getTime(), asDate(rangeEnd).getTime());
+    for (let time = from; time <= to; time += DAY) {
+      const day = new Date(time);
+      if (![0, 6].includes(day.getUTCDay())) days.add(day.toISOString().slice(0, 10));
+    }
+  }
+  return days;
+}
+
+function approvedAbsence(record) {
+  return record.status === "approved" || (record.status === "closed" && record.decision_status === "approved");
 }
 
 function liveSource(record) {
@@ -167,12 +187,12 @@ export async function capacityData(access, rangeStart, rangeEnd) {
     listDirectoryUsers(access.admin, { activeOnly: true }),
     access.admin.from("staff_capacity_profiles").select("user_id, weekly_capacity_hours, notes, updated_at"),
     selectWithHoursFlags((columns) => access.admin.from("project_activities").select(columns).eq("is_active", true), "id, project_id, staff_user_id, task_category, title, detail, budget_hours, budget_hours_tbc, due_date, start_date, milestone, status, acceptance_status, progress_percent, schedule_item_id, is_active, updated_at"),
-    access.admin.from("service_requests").select("id, created_by, details, title, reviewed_at").eq("request_type", "leave").eq("status", "approved"),
+    access.admin.from("service_requests").select("id, created_by, details, title, reviewed_at, status, decision_status").eq("request_type", "leave").in("status", ["approved", "closed"]),
     // Approved training is time a person is unavailable for project work, just
     // as leave is. It was being approved and then vanishing from the capacity
     // picture entirely, so someone could be booked onto fieldwork on a day
     // their course had already been signed off.
-    access.admin.from("service_requests").select("id, created_by, details, title, reviewed_at").eq("request_type", "training").eq("status", "approved"),
+    access.admin.from("service_requests").select("id, created_by, details, title, reviewed_at, status, decision_status").eq("request_type", "training").in("status", ["approved", "closed"]),
     access.admin.from("project_schedule_items").select("id, project_id, title, detail, start_date, end_date, milestone, progress_percent, status, generated_from_activity_id, is_active, updated_at").eq("is_active", true),
     access.admin.from("projects").select("id, name, client_name, status, deleted_at, project_lead_user_id, overseeing_senior_ecologist_user_id").is("deleted_at", null).neq("status", "archived"),
     access.admin.from("remote_tasks").select("id, assigned_to, project, task, due_date, start_date, budget_hours, deliverable, resources, notes, status, accepted_at, completed_at, declined_at, withdrawn_at").is("completed_at", null).is("declined_at", null).is("withdrawn_at", null),
@@ -189,6 +209,7 @@ export async function capacityData(access, rangeStart, rangeEnd) {
     throw new Error(failures.error.message);
   }
   if (leavesResult.error) throw new Error(leavesResult.error.message);
+  if (trainingResult.error) throw new Error(trainingResult.error.message);
   if (projectsResult.error) throw new Error(projectsResult.error.message);
 
   const projectById = new Map((projectsResult.data || []).filter(liveSource).map((project) => [project.id, project]));
@@ -280,7 +301,7 @@ export async function capacityData(access, rangeStart, rangeEnd) {
   });
   const activities = capacityActivities.filter((activity) => activity.staff_user_id && projectById.has(activity.project_id));
   const tasks = (tasksResult.error ? [] : (tasksResult.data || [])).filter((task) => task.assigned_to && liveSource(task) && !task.completed_at && !task.declined_at && !task.withdrawn_at && task.status !== "declined" && task.status !== "completed");
-  const leaves = (leavesResult.data || []).map((record) => ({
+  const leaves = (leavesResult.data || []).filter(approvedAbsence).map((record) => ({
     ...record,
     startDate: dateOnly(record.details?.start_date),
     endDate: dateOnly(record.details?.end_date || record.details?.start_date),
@@ -288,7 +309,7 @@ export async function capacityData(access, rangeStart, rangeEnd) {
   // Training requests carry a preferred date rather than a range. Where an end
   // date or duration is recorded it is honoured; otherwise the course is
   // treated as a single day.
-  const training = (trainingResult?.data || []).map((record) => {
+  const training = (trainingResult?.data || []).filter(approvedAbsence).map((record) => {
     const start = dateOnly(record.details?.preferred_date || record.details?.start_date);
     const end = dateOnly(record.details?.end_date) || start;
     return { ...record, startDate: start, endDate: end };
@@ -341,10 +362,16 @@ export async function capacityData(access, rangeStart, rangeEnd) {
       return confirmedHours(task.budget_hours) == null && (!span || scheduledDaysInRange(span.start, span.end, rangeStart, rangeEnd, true) > 0);
     }).length;
     const personLeaves = leaves.filter((leave) => leave.created_by === person.id);
-    const leaveDays = personLeaves.reduce((sum, leave) => sum + workingDaysInRange(leave.startDate, leave.endDate, rangeStart, rangeEnd), 0);
+    const personTraining = training.filter((course) => course.created_by === person.id);
+    const leaveWorkdays = unavailableWorkdays(personLeaves, rangeStart, rangeEnd);
+    const trainingWorkdays = unavailableWorkdays(personTraining, rangeStart, rangeEnd);
+    const unavailableDays = new Set([...leaveWorkdays, ...trainingWorkdays]).size;
+    const leaveDays = leaveWorkdays.size;
     const leaveHours = leaveDays * (weeklyCapacityHours / 5);
+    const trainingHours = trainingWorkdays.size * (weeklyCapacityHours / 5);
+    const unavailableHours = unavailableDays * (weeklyCapacityHours / 5);
     const totalCapacityHours = Math.round(weeklyCapacityHours * rangeWeeks * 100) / 100;
-    const capacityPercent = totalCapacityHours > 0 ? Math.round(((combinedAllocatedHours + leaveHours) / totalCapacityHours) * 100) : null;
+    const capacityPercent = totalCapacityHours > 0 ? Math.round(((combinedAllocatedHours + unavailableHours) / totalCapacityHours) * 100) : null;
     const activeProjectIds = [...new Set(staffActivities.map((activity) => activity.project_id).filter(Boolean))];
     const upcomingActivities = staffActivities.filter((activity) => activity.due_date && activity.due_date >= today && activity.due_date <= rangeEnd && activity.status !== "completed");
     const upcomingTasks = staffTasks.filter((task) => task.due_date && task.due_date >= today && task.due_date <= rangeEnd);
@@ -358,7 +385,11 @@ export async function capacityData(access, rangeStart, rangeEnd) {
       allocatedHours: Math.round(combinedAllocatedHours * 100) / 100,
       leaveDays,
       leaveHours: Math.round(leaveHours * 100) / 100,
-      availableHours: Math.round(Math.max(0, totalCapacityHours - combinedAllocatedHours - leaveHours) * 100) / 100,
+      trainingDays: trainingWorkdays.size,
+      trainingHours: Math.round(trainingHours * 100) / 100,
+      unavailableDays,
+      unavailableHours: Math.round(unavailableHours * 100) / 100,
+      availableHours: Math.round(Math.max(0, totalCapacityHours - combinedAllocatedHours - unavailableHours) * 100) / 100,
       activeProjectCount: activeProjectIds.length,
       upcomingDueCount: upcomingActivities.length + upcomingTasks.length,
       status: onLeave ? "on_leave" : totalCapacityHours === 0 ? (combinedAllocatedHours > 0 ? "over_capacity" : "full") : capacityStatus(capacityPercent, false),
@@ -544,7 +575,7 @@ export async function POST(request) {
         .single();
       if (leaveError) return Response.json({ error: leaveError.message }, { status: 400 });
 
-      await recordAudit(access.admin, {
+      const auditOutcome = await recordAudit(access.admin, {
         actorId: access.user.id,
         action: "approved_leave_created_from_calendar",
         entityType: "service_request",
@@ -563,7 +594,7 @@ export async function POST(request) {
         source_table: "service_requests",
         source_id: leave.id,
       });
-      return Response.json({ leave, event_warning: eventError?.message || null }, { status: 201 });
+      return Response.json({ leave, event_warning: eventError?.message || null, ...auditFeedback(auditOutcome) }, { status: 201 });
     }
 
     // A project-wide Gantt row has no assignee until an administrator places it

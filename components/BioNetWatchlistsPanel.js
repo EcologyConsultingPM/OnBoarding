@@ -18,6 +18,7 @@ export default function BioNetWatchlistsPanel({ onBack }) {
     const response = await fetch("/api/bionet-watchlists", { method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token || ""}` }, body: body ? JSON.stringify(body) : undefined });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "BioNet Watch could not be updated.");
+    if (method !== "GET" && data.warning) setNotice(`${data.warning} (${data.warning_code})`);
     return data;
   }, [session?.access_token]);
 
@@ -36,9 +37,9 @@ export default function BioNetWatchlistsPanel({ onBack }) {
   const add = async () => {
     try {
       setBusy(true); setNotice(""); setError("");
-      await call("POST", form);
+      const result = await call("POST", form);
       setForm({ scientificName: "", commonName: "", profileUrl: "", note: "" });
-      setNotice("Species added to the watchlist."); await load();
+      setNotice(result.warning ? `${result.warning} (${result.warning_code})` : "Species added to the watchlist."); await load();
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   };
@@ -59,9 +60,9 @@ export default function BioNetWatchlistsPanel({ onBack }) {
     if (!note) { setError("Record an assessment note explaining your BioNet review decision."); return; }
     try {
       setBusy(true); setNotice(""); setError("");
-      await call("PATCH", { eventId: event.id, status, note });
+      const result = await call("PATCH", { eventId: event.id, status, note });
       setAssessmentNotes((current) => ({ ...current, [event.id]: "" }));
-      setNotice("BioNet change assessment recorded. Species requirements have not been changed automatically.");
+      setNotice(result.warning ? `${result.warning} (${result.warning_code})` : "BioNet change assessment recorded. Species requirements have not been changed automatically.");
       await load();
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }

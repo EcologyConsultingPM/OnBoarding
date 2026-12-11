@@ -189,19 +189,31 @@ export default function StaffForms() {
   const [pendingImageCount, setPendingImageCount] = useState(0);
   const imageUploads = useRef(null);
   if (!imageUploads.current) imageUploads.current = createFormImageUploadManager(setPendingImageCount);
+  const [historyState, setHistoryState] = useState({ loading: true, loaded: false, error: "" });
+  const [submissionWarning, setSubmissionWarning] = useState("");
+  const historyRequest = useRef(0);
+  const historyActor = useRef(session?.user?.id);
+  historyActor.current = session?.user?.id;
+  const submissionFeedback = submissionWarning ? <p className="sf-error" role="status"><AlertTriangle size={16} /> {submissionWarning}</p> : null;
 
   useEffect(() => () => imageUploads.current.cancelAll(false), []);
 
   const authFetch = useCallback(
-    (method, url, body) =>
-      fetch(url, {
+    async (method, url, body) => {
+      const response = await fetch(url, {
         method,
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${session.access_token}`,
         },
         body: body ? JSON.stringify(body) : undefined,
-      }),
+      });
+      if (method === "POST" && url === "/api/whs-forms" && response.ok) {
+        const saved = await response.clone().json().catch(() => ({}));
+        setSubmissionWarning(saved.notificationWarning || "");
+      }
+      return response;
+    },
     [session],
   );
 
@@ -219,25 +231,36 @@ export default function StaffForms() {
   }, [session?.access_token]);
 
   const loadHistory = useCallback(async () => {
-    try {
-      // `scope=mine` is intentional. Some staff are also administrators, but
-      // this is their personal history—not the administrative monitoring feed.
-      const [wRes, firstAidRes] = await Promise.all([
-        authFetch("GET", "/api/whs-forms?scope=mine"),
-        authFetch("GET", "/api/first-aid-kit-checks?scope=mine"),
-      ]);
-      const [wData, firstAidData] = await Promise.all([
-        wRes.json().catch(() => ({})),
-        firstAidRes.json().catch(() => ({})),
-      ]);
-      if (!wRes.ok) throw new Error(wData.error || "Could not load your WHS submission history.");
-      if (!firstAidRes.ok) throw new Error(firstAidData.error || "Could not load your first-aid check history.");
-      setWhsHistory(wData.forms || []);
-      setFirstAidHistory(firstAidData.checks || []);
-    } catch (e) {
-      setError(e.message || "Could not load your submission history.");
-    }
-  }, [authFetch]);
+    if (!session?.access_token) return;
+    const requestId = ++historyRequest.current;
+    const actorId = session?.user?.id;
+    setHistoryState((current) => ({ ...current, loading: true, error: "" }));
+    // Each source can recover independently; a failed source keeps its last
+    // loaded records. Never present a partial or failed read as empty history.
+    const results = await Promise.allSettled([
+      ["/api/whs-forms?scope=mine", "forms", "Could not load your WHS submission history."],
+      ["/api/first-aid-kit-checks?scope=mine", "checks", "Could not load your first-aid check history."],
+    ].map(async ([url, key, fallback]) => {
+      const response = await authFetch("GET", url);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !Array.isArray(data[key])) throw new Error(data.error || fallback);
+      return data[key];
+    }));
+    if (requestId !== historyRequest.current || actorId !== historyActor.current) return;
+    if (results[0].status === "fulfilled") setWhsHistory(results[0].value);
+    if (results[1].status === "fulfilled") setFirstAidHistory(results[1].value);
+    const failures = results.filter((result) => result.status === "rejected").map((result) => result.reason?.message || "Could not load your submission history.");
+    setHistoryState({ loading: false, loaded: failures.length === 0, error: failures.join(" ") });
+  }, [authFetch, session?.access_token, session?.user?.id]);
+
+  useEffect(() => {
+    historyRequest.current += 1;
+    setWhsHistory([]);
+    setFirstAidHistory([]);
+    setHistoryState({ loading: true, loaded: false, error: "" });
+    setSubmissionWarning("");
+    return () => { historyRequest.current += 1; };
+  }, [session?.user?.id]);
 
   useEffect(() => {
     if (session?.access_token) loadHistory();
@@ -320,9 +343,9 @@ export default function StaffForms() {
       await loadHistory();
       notify(
         activeKey === "injury_incident"
-          ? "Submitted - a copy has gone to admin for review."
+          ? "Submitted and retained in WHS history for review."
           : activeKey === "daily_risk_assessment"
-            ? "Daily Risk Assessment submitted, saved to your history and reported to administrators."
+            ? "Daily Risk Assessment submitted and saved to your history."
             : "Submitted and saved to your history.",
       );
     } catch (e) {
@@ -578,6 +601,10 @@ export default function StaffForms() {
         <button className="sf-back" onClick={() => setView("hub")}>
           <ChevronLeft size={15} /> Back to forms
         </button>
+        {submissionFeedback}
+        {historyState.error ? <div className="sf-error" role="alert"><p>{historyState.error}</p><button type="button" disabled={historyState.loading} onClick={loadHistory}>Retry submission history</button></div> : null}
+        {historyState.loading ? <p role="status">Loading submission history…</p> : null}
+        {all.length && (historyState.error || historyState.loading) ? <p role="status">Partial or previously loaded history is shown. Some records or statuses may be out of date.</p> : null}
         {all.length ? (
           <div className="sf-list">
             {all.map((r) => {
@@ -603,9 +630,9 @@ export default function StaffForms() {
               );
             })}
           </div>
-        ) : (
+        ) : historyState.loaded && !historyState.loading && !historyState.error ? (
           <p className="sf-empty">Nothing submitted yet.</p>
-        )}
+        ) : null}
       </div>
     );
   }
@@ -621,10 +648,10 @@ export default function StaffForms() {
 // ---------- Daily Risk Assessment & Toolbox Talk (bespoke form) ----------
  if (view === "form" && activeKey === "daily_risk_assessment") {
 	   return (
-	     <><BlankWhsFormPrint formKey={activeKey} /><DailyRiskAssessmentForm
-	       authFetch={authFetch}
-	       onBack={backToHub}
-	       onSubmitted={loadHistory}
+             <>{submissionFeedback}<BlankWhsFormPrint formKey={activeKey} /><DailyRiskAssessmentForm
+               authFetch={authFetch}
+               onBack={backToHub}
+               onSubmitted={loadHistory}
 	       onToast={notify}
 	     /></>
 	   );
@@ -632,21 +659,21 @@ export default function StaffForms() {
 
   if (view === "form" && activeKey === "ecological_field_swms") {
     return (
-      <EcologicalFieldSwmsForm
+      <>{submissionFeedback}<EcologicalFieldSwmsForm
         authFetch={authFetch}
         defaultName={session?.user?.user_metadata?.full_name || ""}
         userId={session?.user?.id || ""}
         onBack={backToHub}
         onSubmitted={loadHistory}
         onToast={notify}
-      />
+      /></>
     );
   }
 
  // ---------- Psychosocial Self Risk Assessment (bespoke form) ----------
   if (view === "form" && activeKey === "pre_mobilisation") {
     return (
-      <><BlankWhsFormPrint formKey={activeKey} /><PreMobilisationChecklistForm
+      <>{submissionFeedback}<BlankWhsFormPrint formKey={activeKey} /><PreMobilisationChecklistForm
         authFetch={authFetch}
         userId={session?.user?.id}
         onBack={backToHub}
@@ -681,7 +708,7 @@ export default function StaffForms() {
   // ---------- Office Risk Assessment (dedicated plain-language checklist) ----------
   if (view === "form" && activeKey === "office_risk_assessment") {
     return (
-      <><BlankWhsFormPrint formKey={activeKey} /><OfficeRiskAssessmentForm
+      <>{submissionFeedback}<BlankWhsFormPrint formKey={activeKey} /><OfficeRiskAssessmentForm
         authFetch={authFetch}
         userId={session?.user?.id}
         onBack={backToHub}
@@ -701,6 +728,7 @@ export default function StaffForms() {
     return (
       <div className={`sf sf-theme-${editorTheme}${activeKey === "site_erp" ? " sf-erp-form" : ""}${corporateWhs ? ` ${whsEditorStyles.root}` : ""}${isErp ? ` ${siteErpStyles.root}` : ""}`}>
         {corporateWhs ? <WhsCorporateHeader /> : null}
+        {submissionFeedback}
         <BlankWhsFormPrint formKey={activeKey} />
         <header className="sf-hero">
           <div className="sf-hero-topline">
@@ -802,6 +830,7 @@ export default function StaffForms() {
           appropriate administrator for review.
         </p>
       </header>
+      {submissionFeedback}
       {error ? (
         <p className="sf-error">
           <AlertCircle size={15} /> {error}

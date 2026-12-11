@@ -31,7 +31,8 @@ assert.match(staff, /<ServiceRequestOverview\s+request=\{request\}/, "Staff requ
 assert.match(staff, /Reason \(optional\)/, "A reason can be supplied without making it mandatory.");
 assert.match(overview, /<details className="service-request-extra">/, "The original supplementary details remain accessible.");
 assert.match(staff, /getRequestStaffName\(request, session\?\.user\)/, "Staff cards must resolve the requester for each request.");
-assert.match(listRoute, /if \(!access\.isAdmin\) query = query\.eq\("created_by", access\.user\.id\)/, "Staff request responses remain scoped to their own records.");
+assert.match(listRoute, /const personalScope = new URL\(request\.url\)\.searchParams\.get\("scope"\) === "mine" \|\| !access\.isAdmin/, "Staff and explicit personal audiences must share creator scope, including dual-role users.");
+assert.match(listRoute, /if \(personalScope\) query = query\.eq\("created_by", access\.user\.id\)/, "Personal request responses remain scoped to their own records.");
 assert.match(listRoute, /authorName: nameById\.get\(row\.created_by\)/, "The author name belongs to the record's creator.");
 
 const leave = {

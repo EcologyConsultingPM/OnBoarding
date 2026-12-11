@@ -138,8 +138,8 @@ function qaEffectHarness(helpers) {
   const changedIdentity = { projectId: 'project-a' };
   check(qaWorkspaceStateUpdate(blocked, { projectId: 'project-a', workspace: workspace('project-a', 0) }, changedIdentity).version === 0, 'a new identity does not inherit the previous session version floor');
   check(setupSource.includes('onWorkspaceChange={updateQaState}') && !setupSource.includes('onWorkspaceChange={setQaState}'), 'actual dashboard prop is wired to the same guarded updater as the GET effect');
-  check(setupSource.includes('key={`${projectId}:${qaIdentity.generation}`}'), 'actual dashboard key resets local workspace on project/session/access identity changes');
-  check(dashboardSource.includes('onWorkspaceChange({ projectId: selectedProjectId, workspace: loading || error ? null : workspace })'), 'actual dashboard callback explicitly clears loading/error workspaces');
+  check(setupSource.includes('key={qaMountKey}') && setupSource.includes('const qaMountKey = `${projectId}:${actorId || "signed-out"}:admin`;') && !setupSource.includes('key={`${projectId}:${qaIdentity.generation}`}'), 'actual dashboard mount follows project/actor/audience, retaining drafts on same-actor credential revalidation');
+  check(dashboardSource.includes('workspace: loading || error || pendingRefresh || revalidating ? null : workspace, summary: loading || error || pendingRefresh || revalidating ? null : data?.summary'), 'actual dashboard callback clears loading/error/pending assessment and carries server summary');
 
   const harness = qaEffectHarness({ qaConfigurationSummary, qaWorkspaceStateUpdate });
   let parent = harness.render();

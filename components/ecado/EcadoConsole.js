@@ -1,48 +1,45 @@
 "use client";
 
-/**
- * Ecado console — six commands, an open-escalation register, and a closure
- * dialogue that will not accept a blank reason. Markdown is rendered with a
- * minimal formatter so this has no new dependency.
- */
-
 import { useCallback, useMemo, useState } from "react";
 import { useAuth } from "../../lib/AuthProvider";
 
 const COMMANDS = [
-  { kind: "daily", label: "What requires attention today?", hint: "Daily operations brief" },
-  { kind: "weekly", label: "Weekly executive brief", hint: "Portfolio, compliance, resources, commercial" },
-  { kind: "program", label: "Review all active projects", hint: "Program review" },
-  { kind: "project", label: "Review a project", hint: "Project health review", needsProject: true },
-  { kind: "capacity", label: "Review staff capacity", hint: "Allocation, spare capacity, reallocation" },
-  { kind: "compliance", label: "Review compliance status", hint: "WHS, corrective actions, certifications" },
+  { kind: "daily", label: "What requires attention today?", hint: "Current facts and daily priorities" },
+  { kind: "weekly", label: "Weekly executive brief", hint: "Portfolio, deadlines, budgets and spend" },
+  { kind: "program", label: "Review all active projects", hint: "Current program and project position" },
+  { kind: "project", label: "Review a project", hint: "Exact current project ID or full name" },
+  { kind: "capacity", label: "Review staff capacity", hint: "Project workload, leave and training" },
+  { kind: "compliance", label: "Review compliance status", hint: "WHS, corrective actions and certifications" },
 ];
-
-const ICON = { critical: "\ud83d\udd34", high: "\ud83d\udfe0", medium: "\ud83d\udfe1", low: "\ud83d\udfe2" };
-
-function Markdown({ source }) {
-  const lines = source.split("\n");
-  return (
-    <>
-      {lines.map((line, i) => {
-        if (line.startsWith("### ")) return <h3 key={i}>{line.slice(4)}</h3>;
-        if (line.startsWith("## ")) return <h2 key={i}>{line.slice(3)}</h2>;
-        if (line.startsWith("# ")) return <h1 key={i}>{line.slice(2)}</h1>;
-        if (line.startsWith("---")) return <hr key={i} />;
-        if (!line.trim()) return <br key={i} />;
-        return (
-          <p key={i} className={line.startsWith("- ") || /^\d+\./.test(line) ? "ec-indent" : undefined}>
-            {inline(line)}
-          </p>
-        );
-      })}
-    </>
-  );
-}
+const LABEL = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 
 function inline(text) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((p, i) => (p.startsWith("**") && p.endsWith("**") ? <strong key={i}>{p.slice(2, -2)}</strong> : <span key={i}>{p}</span>));
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, index) => part.startsWith("**") && part.endsWith("**")
+    ? <strong key={index}>{part.slice(2, -2)}</strong> : part.startsWith("`") && part.endsWith("`")
+      ? <code key={index}>{part.slice(1, -1)}</code> : <span key={index}>{part}</span>);
+}
+
+export function Markdown({ source }) {
+  const lines = String(source || "").split("\n");
+  const blocks = [];
+  const cells = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim());
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (!line.trim()) continue;
+    if (line.startsWith("|") && /^\|[\s:|-]+\|$/.test(lines[index + 1]?.trim() || "")) {
+      const headings = cells(line);
+      const records = [];
+      index += 2;
+      while (index < lines.length && lines[index].startsWith("|")) records.push(cells(lines[index++]));
+      index -= 1;
+      blocks.push(<div className="ec-table-wrap" tabIndex={0} aria-label="Briefing table, scroll horizontally if needed" key={`table-${index}`}><table><thead><tr>{headings.map((heading, column) => <th key={column} scope="col">{inline(heading)}</th>)}</tr></thead><tbody>{records.map((record, row) => <tr key={row}>{record.map((cell, column) => <td key={column}>{inline(cell)}</td>)}</tr>)}</tbody></table></div>);
+    } else if (line.startsWith("### ")) blocks.push(<h3 key={index}>{line.slice(4)}</h3>);
+    else if (line.startsWith("## ")) blocks.push(<h2 key={index}>{line.slice(3)}</h2>);
+    else if (line.startsWith("# ")) blocks.push(<h1 key={index}>{line.slice(2)}</h1>);
+    else if (line === "---") blocks.push(<hr key={index} />);
+    else blocks.push(<p key={index} className={line.startsWith("- ") || /^\d+\./.test(line) ? "ec-indent" : undefined}>{inline(line)}</p>);
+  }
+  return <>{blocks}</>;
 }
 
 export default function EcadoConsole({ initialEscalations }) {
@@ -51,279 +48,143 @@ export default function EcadoConsole({ initialEscalations }) {
   const [brief, setBrief] = useState(null);
   const [loading, setLoading] = useState(null);
   const [error, setError] = useState(null);
+  const [registerWarning, setRegisterWarning] = useState(null);
+  const [closureWarning, setClosureWarning] = useState(null);
   const [projectRef, setProjectRef] = useState("");
   const [openEvidence, setOpenEvidence] = useState("");
   const [closing, setClosing] = useState(null);
+  const [closingBusy, setClosingBusy] = useState(false);
   const [reason, setReason] = useState("");
-
   const headers = useCallback(() => ({ "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token || ""}` }), [session?.access_token]);
 
   const run = useCallback(async (kind, refreshOnly = false) => {
-    if (kind === "project" && !projectRef.trim()) {
-      setError("Enter a project name first.");
-      return;
-    }
+    if (kind === "project" && !projectRef.trim()) { setError("Enter an exact current project ID or full name first."); return; }
     setLoading(refreshOnly ? "refresh" : kind);
     setError(null);
     try {
-      const res = await fetch("/api/ecado/brief", {
-        method: "POST",
-        headers: headers(),
-        // Refresh is intentionally deterministic and does not send email or
-        // narrate. It reads the live source tables, updates Ecado's own
-        // escalation register and reports exactly which feeds were collated;
-        // it never writes to operational project, staff or WHS records.
+      const response = await fetch("/api/ecado/brief", {
+        method: "POST", headers: headers(),
+        // Explicit click only: deterministic refresh; no email or background job.
         body: JSON.stringify({ kind, projectRef: projectRef.trim() || undefined, narrate: refreshOnly ? false : undefined }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Brief generation failed.");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Brief generation failed.");
       setBrief(data);
-      const escalationResponse = await fetch("/api/ecado/escalations/close", { headers: headers(), cache: "no-store" });
-      const escalationData = await escalationResponse.json().catch(() => ({}));
-      if (escalationResponse.ok) setEscalations(escalationData.escalations || []);
-    } catch (e) {
-      setError(e.message || "Brief generation failed.");
-    } finally {
-      setLoading(null);
-    }
+      try {
+        const registerResponse = await fetch("/api/ecado/escalations/close", { headers: headers(), cache: "no-store" });
+        const register = await registerResponse.json();
+        if (!registerResponse.ok || !Array.isArray(register.escalations)) throw new Error("Register read failed");
+        setEscalations(register.escalations);
+        setRegisterWarning(null);
+      } catch { setRegisterWarning("The escalation register could not be refreshed. The list below is the last successfully read list, not a current assurance."); }
+    } catch (failure) { setError(failure.message || "Brief generation failed."); }
+    finally { setLoading(null); }
   }, [projectRef, headers]);
 
   const submitClosure = useCallback(async () => {
-    if (!closing) return;
-    if (reason.trim().length < 10) {
-      setError("A closure reason of at least 10 characters is required. Record why, not just that.");
-      return;
-    }
-    const res = await fetch("/api/ecado/escalations/close", {
-      method: "POST",
-      headers: headers(),
-      body: JSON.stringify({ id: closing.id, reason: reason.trim() }),
-    });
-    if (res.ok) {
-      setEscalations((prev) => prev.filter((e) => e.id !== closing.id));
-      setClosing(null);
-      setReason("");
-      setError(null);
-    } else {
-      const data = await res.json().catch(() => ({}));
-      setError(data.error || "Closure failed.");
-    }
-  }, [closing, reason, headers]);
-
-  const openCritical = useMemo(() => escalations.filter((e) => e.rating === "critical").length, [escalations]);
+    if (!closing || closingBusy) return;
+    if (reason.trim().length < 10) { setError("A closure reason of at least 10 characters is required. Record why, not just that."); return; }
+    setClosingBusy(true);
+    try {
+      const response = await fetch("/api/ecado/escalations/close", { method: "POST", headers: headers(), body: JSON.stringify({ id: closing.id, reason: reason.trim() }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Closure failed.");
+      setEscalations((previous) => previous.filter((row) => row.id !== closing.id));
+      setClosureWarning(data.warning ? `Escalation closed. ${data.warning}` : null);
+      setClosing(null); setReason(""); setError(null);
+    } catch (failure) { setError(failure.message || "Closure failed."); }
+    finally { setClosingBusy(false); }
+  }, [closing, closingBusy, reason, headers]);
+  const openCritical = useMemo(() => escalations.filter((row) => row.rating === "critical").length, [escalations]);
 
   return (
     <div className="ec-console">
-      {/* Aligned to the Ecology Consulting admin style guide: Archivo body,
-          DM Serif Display headings, and the portal palette (deep green #173920
-          / #1f5a34, cream #fffdf8, sage #cdd8c6 / #e3e6d8, muted #7a877d,
-          clay #a5342a for alerts). Previously this console shipped a generic
-          slate/blue-grey palette with -apple-system type, so the hidden Ecado
-          domain looked like a different product to the rest of the portal. */}
       <style>{`
-        .ec-console { display: flex; flex-direction: column; gap: 26px; font-family: "Archivo", "Nunito Sans", system-ui, sans-serif; color: #23301f; }
-        .ec-section-title { margin: 0 0 10px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .12em; color: #7a877d; }
-        .ec-refresh { border: 1px solid #cdd8c6; border-radius: 14px; background: #f7f9f3; padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-        .ec-refresh strong { display: block; font-size: 13px; color: #173920; }
-        .ec-refresh span { display: block; margin-top: 3px; font-size: 11.5px; color: #5c6b58; line-height: 1.45; }
-        .ec-refresh button { flex: 0 0 auto; border: none; background: #1f5a34; color: #fffdf8; border-radius: 999px; padding: 9px 14px; font-size: 12px; font-weight: 800; cursor: pointer; font-family: inherit; }
-        .ec-refresh button:hover { background: #173920; }
-        .ec-refresh button:disabled { opacity: .5; cursor: not-allowed; }
-        .ec-source-summary { margin-top: 11px; border: 1px solid #e3e6d8; border-radius: 12px; background: #fffdf8; overflow: hidden; }
-        .ec-source-summary-head { padding: 10px 13px; display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid #e3e6d8; font-size: 11.5px; color: #5c6b58; }
-        .ec-source-summary-head strong { color: #173920; }
-        .ec-source-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); }
-        .ec-source { padding: 11px 13px; border-right: 1px solid #e3e6d8; border-bottom: 1px solid #e3e6d8; }
-        .ec-source strong { display: block; color: #173920; font-size: 12px; text-transform: capitalize; }
-        .ec-source code { display: block; margin-top: 2px; font-family: "IBM Plex Mono", monospace; font-size: 10.5px; color: #5c6b58; overflow-wrap: anywhere; }
-        .ec-source span { display: block; margin-top: 5px; font-size: 11px; line-height: 1.35; color: #5c6b58; }
-        .ec-source .ec-source-state { font-weight: 800; text-transform: uppercase; letter-spacing: .06em; font-size: 9.5px; }
-        .ec-source.current .ec-source-state { color: #2c6a34; }
-        .ec-source.no-records .ec-source-state { color: #7a877d; }
-        .ec-source.stale .ec-source-state, .ec-source.attention .ec-source-state { color: #a5342a; }
-        @media (max-width: 620px) { .ec-refresh { align-items: flex-start; flex-direction: column; } .ec-refresh button { width: 100%; } .ec-source { border-right: 0; } }
-        .ec-commands { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 9px; }
-        .ec-command { border: 1px solid #cdd8c6; background: #fffdf8; border-radius: 14px; padding: 13px 15px; text-align: left; cursor: pointer; font-family: inherit; transition: border-color .15s ease, box-shadow .15s ease; }
-        .ec-command:hover { border-color: #1f5a34; box-shadow: 0 2px 8px rgba(31,90,52,.10); }
-        .ec-command:disabled { opacity: .5; cursor: not-allowed; }
-        .ec-command strong { display: block; font-size: 13.5px; font-weight: 700; color: #173920; }
-        .ec-command span { display: block; font-size: 11.5px; color: #7a877d; margin-top: 3px; }
-        .ec-project-input { margin-top: 11px; width: 100%; border: 1px solid #cdd8c6; border-radius: 10px; padding: 10px 13px; font-size: 13px; box-sizing: border-box; font-family: inherit; background: #fffdf8; color: #23301f; }
-        .ec-project-input:focus { outline: 2px solid #1f5a34; outline-offset: 1px; border-color: #1f5a34; }
-        .ec-error { border: 1px solid #e6c3bd; background: #fbecea; border-radius: 10px; padding: 11px 15px; font-size: 13px; color: #a5342a; font-weight: 600; }
-        .ec-escalation { border: 1px solid #cdd8c6; background: #fffdf8; border-radius: 14px; padding: 13px 15px; margin-bottom: 9px; display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
-        .ec-escalation strong { font-size: 13.5px; color: #173920; font-weight: 700; }
-        .ec-escalation p { margin: 5px 0 0; font-size: 12px; color: #5c6b58; line-height: 1.5; }
-        .ec-close-btn { flex-shrink: 0; border: 1px solid #cdd8c6; background: #fff; border-radius: 999px; padding: 6px 13px; font-size: 11.5px; font-weight: 700; color: #2c6a34; cursor: pointer; }
-        .ec-close-btn:hover { border-color: #1f5a34; background: #f2f7f0; }
-        .ec-modal-bg { position: fixed; inset: 0; z-index: 200; background: rgba(18,33,26,.52); display: flex; align-items: center; justify-content: center; padding: 16px; }
-        .ec-modal { width: 100%; max-width: 480px; background: #fffdf8; border-radius: 18px; padding: 22px; box-shadow: 0 18px 48px rgba(18,33,26,.22); }
-        .ec-modal h3 { margin: 0 0 5px; font-family: "DM Serif Display", Georgia, serif; font-size: 19px; font-weight: 400; color: #173920; }
-        .ec-modal textarea { width: 100%; margin-top: 9px; border: 1px solid #cdd8c6; border-radius: 10px; padding: 9px 11px; font-size: 13px; box-sizing: border-box; font-family: inherit; background: #fff; color: #23301f; }
-        .ec-modal textarea:focus { outline: 2px solid #1f5a34; outline-offset: 1px; }
-        .ec-modal-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 16px; }
-        .ec-btn-secondary { border: 1px solid #cdd8c6; background: #fff; border-radius: 999px; padding: 8px 17px; font-size: 13px; font-weight: 700; color: #5c6b58; cursor: pointer; font-family: inherit; }
-        .ec-btn-primary { border: none; background: #1f5a34; color: #fffdf8; border-radius: 999px; padding: 8px 17px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
-        .ec-btn-primary:hover { background: #173920; }
-        .ec-btn-primary:disabled { opacity: .4; cursor: not-allowed; }
-        .ec-brief-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 11px; }
-        .ec-brief-head span { font-size: 12px; color: #5c6b58; }
-        .ec-brief-unnarrated { font-size: 11px; color: #a5342a; font-weight: 700; }
-        .ec-copy-btn { margin-left: auto; border: 1px solid #cdd8c6; background: #fff; border-radius: 999px; padding: 6px 13px; font-size: 11.5px; font-weight: 700; color: #2c6a34; cursor: pointer; }
-        .ec-brief-article { border: 1px solid #cdd8c6; background: #fffdf8; border-radius: 16px; padding: 20px 22px; font-size: 13.5px; line-height: 1.65; color: #23301f; }
-        .ec-brief-article h1, .ec-brief-article h2, .ec-brief-article h3 { font-family: "DM Serif Display", Georgia, serif; font-weight: 400; color: #173920; }
-        .ec-brief-article a { color: #2c6a34; }
-        .ec-indent { margin-left: 16px; }
-        .ec-escalation-body { min-width: 0; }
-        .ec-escalation-meta { color: #7a877d; }
-        .ec-evidence-toggle { margin-top: 9px; border: 1px solid #cdd8c6; background: #fff; border-radius: 999px; padding: 5px 12px; font-size: 11.5px; font-weight: 700; color: #2c6a34; cursor: pointer; font-family: inherit; }
-        .ec-evidence-toggle:hover { border-color: #1f5a34; background: #f2f7f0; }
-        .ec-evidence { margin-top: 11px; padding: 13px 15px; border: 1px solid #e3e6d8; border-left: 3px solid #1f5a34; border-radius: 0 12px 12px 0; background: #f7f9f3; }
-        .ec-evidence dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 18px; }
-        .ec-evidence dl > div { min-width: 0; }
-        .ec-evidence dt { font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #7a877d; }
-        .ec-evidence dd { margin: 2px 0 0; font-size: 12.5px; color: #23301f; overflow-wrap: anywhere; }
-        .ec-evidence code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; background: #eef1e8; padding: 1px 5px; border-radius: 4px; color: #173920; }
-        .ec-evidence-block { margin: 11px 0 0; display: block; font-size: 12.5px; line-height: 1.55; color: #23301f; }
-        .ec-evidence-block strong { display: block; font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #7a877d; margin-bottom: 2px; }
-        .ec-evidence-values { margin-top: 11px; }
-        .ec-evidence-values strong { display: block; font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #7a877d; margin-bottom: 5px; }
-        .ec-evidence-values ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
-        .ec-evidence-values li { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
-        .ec-evidence-values li span { color: #5c6b58; text-transform: capitalize; }
-        .ec-evidence-note { margin: 12px 0 0; font-size: 11px; color: #7a877d; line-height: 1.5; }
-        .ec-empty { font-size: 13px; color: #7a877d; }
+        .ec-console { display:flex; flex-direction:column; gap:26px; font-family:"Ecado Quicksand","Quicksand",sans-serif; font-size:14px; line-height:1.6; color:#23382b; }
+        .ec-console *, .ec-console *::before, .ec-console *::after { box-sizing:border-box; }
+        .ec-section-title { margin:0 0 12px; font-size:18px; font-weight:700; color:#173920; }
+        .ec-refresh { border:1px solid #cdd8c6; border-radius:8px; background:#f7f9f3; padding:16px; display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:16px; }
+        .ec-refresh strong, .ec-command strong { display:block; color:#173920; font-size:15px; font-weight:700; }
+        .ec-refresh span, .ec-command span { display:block; margin-top:4px; font-size:14px; color:#4c5d52; }
+        .ec-console button, .ec-console input, .ec-console textarea { font:inherit; }
+        .ec-console button { cursor:pointer; }
+        .ec-console button:disabled { cursor:not-allowed; opacity:.7; }
+        .ec-console button:focus-visible, .ec-console input:focus-visible, .ec-console textarea:focus-visible, .ec-table-wrap:focus-visible { outline:2px solid #1f5a34; outline-offset:3px; }
+        .ec-refresh button, .ec-btn-primary { flex-shrink:0; border:0; border-radius:6px; padding:10px 15px; background:#1f5a34; color:#fffdf8; font-weight:700; }
+        .ec-refresh button:hover, .ec-btn-primary:hover { background:#173920; }
+        .ec-commands { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:10px; }
+        .ec-command { border:1px solid #cdd8c6; background:#fffdf8; border-radius:8px; padding:16px; text-align:left; }
+        .ec-command:hover { border-color:#1f5a34; background:#f7f9f3; }
+        .ec-project-label { display:block; margin-top:18px; font-size:14px; font-weight:700; color:#173920; }
+        .ec-project-input, .ec-modal textarea { width:100%; border:1px solid #8a9d8e; border-radius:6px; padding:10px 12px; background:#fffdf8; color:#23382b; margin-top:6px; }
+        .ec-project-input::placeholder, .ec-modal textarea::placeholder { color:#526456; opacity:1; }
+        .ec-error, .ec-warning { border:1px solid #d0aaa2; background:#fbecea; border-radius:8px; padding:12px 16px; color:#8c3028; font-size:14px; }
+        .ec-warning p { margin:6px 0; }
+        .ec-source-summary { border:1px solid #cdd8c6; border-radius:8px; background:#fffdf8; overflow:hidden; margin-bottom:16px; }
+        .ec-source-summary-head { padding:12px 16px; display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px; border-bottom:1px solid #cdd8c6; color:#4c5d52; }
+        .ec-source-summary-head strong { color:#173920; }
+        .ec-source-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); }
+        .ec-source { padding:12px 16px; border-right:1px solid #e3e6d8; border-bottom:1px solid #e3e6d8; overflow-wrap:anywhere; }
+        .ec-source strong { display:block; color:#173920; text-transform:capitalize; }
+        .ec-source code { display:block; margin-top:4px; font-size:14px; color:#4c5d52; overflow-wrap:anywhere; }
+        .ec-source span { display:block; margin-top:5px; font-size:14px; color:#4c5d52; }
+        .ec-source .ec-source-state { font-weight:700; }
+        .ec-source.current .ec-source-state { color:#24532e; }
+        .ec-source.stale .ec-source-state, .ec-source.attention .ec-source-state { color:#8c3028; }
+        .ec-escalation { border:1px solid #cdd8c6; background:#fffdf8; border-radius:8px; padding:16px; margin-bottom:12px; display:flex; justify-content:space-between; gap:16px; align-items:flex-start; }
+        .ec-escalation-body { min-width:0; }
+        .ec-escalation strong { color:#173920; }
+        .ec-escalation p { margin:6px 0 0; font-size:14px; color:#4c5d52; }
+        .ec-close-btn, .ec-copy-btn, .ec-evidence-toggle, .ec-btn-secondary { flex-shrink:0; border:1px solid #8a9d8e; background:#fffdf8; border-radius:6px; padding:8px 12px; color:#24532e; font-weight:600; }
+        .ec-evidence-toggle { margin-top:12px; }
+        .ec-evidence { margin-top:12px; padding:16px; border:1px solid #cdd8c6; border-left:3px solid #1f5a34; background:#f7f9f3; }
+        .ec-evidence dl { margin:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px 18px; }
+        .ec-evidence dt { color:#4c5d52; font-weight:700; font-size:14px; }
+        .ec-evidence dd { margin:3px 0 0; color:#23382b; font-size:14px; overflow-wrap:anywhere; }
+        .ec-evidence code { font-size:14px; overflow-wrap:anywhere; }
+        .ec-evidence-block strong { display:block; margin-top:12px; }
+        .ec-evidence-values ul { margin:8px 0 0; padding-left:20px; }
+        .ec-evidence-values li { font-size:14px; overflow-wrap:anywhere; }
+        .ec-evidence-note { color:#4c5d52; font-size:14px; }
+        .ec-empty { color:#4c5d52; font-size:14px; }
+        .ec-modal-bg { position:fixed; inset:0; z-index:200; background:rgba(18,33,26,.52); display:flex; align-items:center; justify-content:center; padding:16px; }
+        .ec-modal { width:100%; max-width:500px; max-height:90vh; overflow:auto; background:#fffdf8; border-radius:10px; padding:24px; }
+        .ec-modal h3 { margin:0 0 8px; color:#173920; font-size:22px; font-weight:700; }
+        .ec-modal p { color:#4c5d52; font-size:14px; }
+        .ec-modal-actions { display:flex; justify-content:flex-end; gap:12px; margin-top:18px; }
+        .ec-brief-head { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:16px; color:#4c5d52; font-size:14px; }
+        .ec-brief-head .ec-copy-btn { margin-left:auto; }
+        .ec-brief-article { border:1px solid #cdd8c6; background:#fffdf8; border-radius:8px; padding:24px; font-size:14px; line-height:1.7; color:#23382b; overflow-wrap:anywhere; }
+        .ec-brief-article h1, .ec-brief-article h2, .ec-brief-article h3 { font-family:"Ecado Quicksand","Quicksand",sans-serif; font-weight:700; color:#173920; line-height:1.35; }
+        .ec-brief-article h1 { font-size:26px; margin:0 0 20px; }
+        .ec-brief-article h2 { font-size:22px; margin:28px 0 14px; }
+        .ec-brief-article h3 { font-size:18px; margin:24px 0 12px; }
+        .ec-indent { margin-left:16px; }
+        .ec-table-wrap { width:100%; overflow-x:auto; margin:16px 0; }
+        .ec-table-wrap table { border-collapse:collapse; width:100%; min-width:560px; font-size:14px; }
+        .ec-table-wrap th { text-align:left; background:#f0f4eb; color:#173920; font-weight:700; }
+        .ec-table-wrap th, .ec-table-wrap td { padding:10px 12px; border:1px solid #cdd8c6; vertical-align:top; }
+        .ec-console code { font-family:"IBM Plex Mono",monospace; }
+        @media(max-width:620px) { .ec-refresh { align-items:stretch; flex-direction:column; } .ec-refresh button { width:100%; } .ec-escalation { flex-direction:column; } .ec-source { border-right:0; } .ec-brief-article { padding:16px; } .ec-brief-article h1 { font-size:23px; } }
       `}</style>
-
       <section>
-        <h2 className="ec-section-title">Commands</h2>
-        <div className="ec-refresh">
-          <div>
-            <strong>Live data collation</strong>
-            <span>Read current project, delivery, capacity, WHS, regulatory, certification and quote records. This does not change source records.</span>
-          </div>
-          <button type="button" onClick={() => run("program", true)} disabled={loading !== null}>{loading === "refresh" ? "Collating…" : "Refresh & collate data"}</button>
-        </div>
-        {brief?.sources?.length ? (
-          <div className="ec-source-summary" aria-live="polite">
-            <div className="ec-source-summary-head"><strong>Latest source check</strong><span>{new Date(brief.generatedAt).toLocaleString("en-AU")}</span></div>
-            <div className="ec-source-grid">
-              {brief.sources.map((source) => <div key={source.feed} className={`ec-source ${source.state.replace("_", "-")}`}><strong>{source.feed.replace(/([A-Z])/g, " $1")}</strong><code>{source.table}</code><span className="ec-source-state">{source.state === "no_records" ? "Live · no records" : source.state}</span><span>{source.rowCount} record{source.rowCount === 1 ? "" : "s"}{source.dataCurrentTo ? ` · updated ${new Date(source.dataCurrentTo).toLocaleString("en-AU")}` : ""}</span>{source.state === "attention" || source.state === "stale" ? <span>{source.detail}</span> : null}</div>)}
-            </div>
-          </div>
-        ) : null}
-        <div className="ec-commands">
-          {COMMANDS.map((c) => (
-            <button key={c.kind} type="button" className="ec-command" onClick={() => run(c.kind)} disabled={loading !== null}>
-              <strong>{loading === c.kind ? "Working…" : c.label}</strong>
-              <span>{c.hint}</span>
-            </button>
-          ))}
-        </div>
-        <input className="ec-project-input" value={projectRef} onChange={(e) => setProjectRef(e.target.value)} placeholder="Project name for a project review" />
+        <h2 className="ec-section-title">On-request briefings</h2>
+        <div className="ec-refresh"><div><strong>Live data collation</strong><span>Read current portfolio, deadlines, budgets, recorded spend, staff leave/training and capacity, plus WHS and quote records. This does not change source records. Nothing runs until you request it.</span></div><button type="button" onClick={() => run("program", true)} disabled={loading !== null}>{loading === "refresh" ? "Collating…" : "Refresh & collate data"}</button></div>
+        {brief?.sources?.length ? <div className="ec-source-summary" aria-live="polite"><div className="ec-source-summary-head"><strong>Latest source check</strong><span>{new Date(brief.generatedAt).toLocaleString("en-AU")}</span></div><div className="ec-source-grid">{brief.sources.map((source) => <div key={source.feed} className={`ec-source ${source.state.replace("_", "-")}`}><strong>{source.feed.replace(/([A-Z])/g, " $1")}</strong><code>{source.table}</code><span className="ec-source-state">{source.state === "no_records" ? "Read successfully · no records" : source.state}</span><span>{source.rowCount} record{source.rowCount === 1 ? "" : "s"}{source.dataCurrentTo ? ` · latest recorded update ${new Date(source.dataCurrentTo).toLocaleString("en-AU")}` : " · update time unknown"}</span>{source.state === "attention" || source.state === "stale" ? <span>{source.detail}</span> : null}</div>)}</div></div> : null}
+        <div className="ec-commands">{COMMANDS.map((command) => <button key={command.kind} type="button" className="ec-command" onClick={() => run(command.kind)} disabled={loading !== null}><strong>{loading === command.kind ? "Working…" : command.label}</strong><span>{command.hint}</span></button>)}</div>
+        <label className="ec-project-label" htmlFor="ecado-project">Current project ID or exact full name</label><input id="ecado-project" className="ec-project-input" value={projectRef} onChange={(event) => setProjectRef(event.target.value)} placeholder="Required only for a project review" maxLength={280} />
       </section>
-
-      {error ? <div className="ec-error">{error}</div> : null}
-
-      <section>
-        <h2 className="ec-section-title">Open escalations ({escalations.length}{openCritical ? ` \u00b7 ${openCritical} critical` : ""})</h2>
-        {escalations.length === 0 ? (
-          <p className="ec-empty">No open escalations.</p>
-        ) : (
-          escalations.map((e) => (
-            <div key={e.id} className="ec-escalation">
-              <div className="ec-escalation-body">
-                <strong>{ICON[e.rating]} {e.title}</strong>
-                <p>{e.what_happened}</p>
-                <p className="ec-escalation-meta">Opened {new Date(e.opened_at).toLocaleDateString("en-AU")} \u00b7 {e.owner || "unassigned"}</p>
-
-                {/* Evidence drawer. Every field here was already computed and
-                    persisted with the escalation, then discarded at render —
-                    so a reader could see the conclusion but not what produced
-                    it. Explainability is the point of a finding: the rule that
-                    fired, the record it read, the severity history, and what
-                    is being asked of the reader. */}
-                <button
-                  type="button"
-                  className="ec-evidence-toggle"
-                  aria-expanded={openEvidence === e.id}
-                  onClick={() => setOpenEvidence(openEvidence === e.id ? "" : e.id)}
-                >
-                  {openEvidence === e.id ? "Hide" : "Why Ecado flagged this"}
-                </button>
-
-                {openEvidence === e.id ? (
-                  <div className="ec-evidence">
-                    <dl>
-                      <div><dt>Rule</dt><dd><code>{e.rule_id}</code></dd></div>
-                      <div><dt>Source record</dt><dd>{e.source_ref || `${e.source_type} ${e.source_id}`}</dd></div>
-                      <div><dt>Severity</dt><dd>{e.rating}{e.peak_rating && e.peak_rating !== e.rating ? ` (peaked at ${e.peak_rating})` : ""}</dd></div>
-                      <div><dt>Escalation level</dt><dd>{e.level} of 4</dd></div>
-                      <div><dt>First seen</dt><dd>{new Date(e.opened_at).toLocaleString("en-AU")}</dd></div>
-                      {e.last_seen_at ? <div><dt>Last confirmed</dt><dd>{new Date(e.last_seen_at).toLocaleString("en-AU")}</dd></div> : null}
-                      <div><dt>Owner</dt><dd>{e.owner || "Unassigned"}</dd></div>
-                    </dl>
-
-                    {e.why_it_matters ? (
-                      <p className="ec-evidence-block"><strong>Why it matters</strong><span>{e.why_it_matters}</span></p>
-                    ) : null}
-                    {e.what_next ? (
-                      <p className="ec-evidence-block"><strong>What next</strong><span>{e.what_next}</span></p>
-                    ) : null}
-
-                    {e.detail && Object.keys(e.detail).length ? (
-                      <div className="ec-evidence-values">
-                        <strong>Values read</strong>
-                        <ul>
-                          {Object.entries(e.detail).map(([key, value]) => (
-                            <li key={key}>
-                              <span>{key.replace(/([A-Z])/g, " $1").replace(/_/g, " ").toLowerCase()}</span>
-                              <code>{value === null || value === undefined ? "—" : String(value)}</code>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : null}
-
-                    <p className="ec-evidence-note">
-                      Determined by rule <code>{e.rule_id}</code> against the record above, not by the language model.
-                      Ecado does not approve, assign or change records.
-                    </p>
-                  </div>
-                ) : null}
-              </div>
-              <button type="button" className="ec-close-btn" onClick={() => { setClosing(e); setReason(""); }}>Close…</button>
-            </div>
-          ))
-        )}
+      {error ? <div className="ec-error" role="alert">{error}</div> : null}
+      {brief?.persistenceWarnings?.length ? <aside className="ec-warning" role="status"><strong>Persistence warning — generated does not mean saved</strong>{brief.persistenceWarnings.map((warning, index) => <p key={index}>{warning.message}</p>)}</aside> : null}
+      {registerWarning ? <p className="ec-warning" role="status">{registerWarning}</p> : null}
+      {closureWarning ? <p className="ec-warning" role="status">{closureWarning}</p> : null}
+      <section><h2 className="ec-section-title">Open escalations ({escalations.length}{openCritical ? ` · ${openCritical} critical` : ""})</h2>
+        {escalations.length === 0 ? <p className="ec-empty">No open escalations in the last successfully read register.</p> : escalations.map((row) => <div key={row.id} className="ec-escalation"><div className="ec-escalation-body"><strong>{LABEL[row.rating] || "Unrated"}: {row.title}</strong><p>{row.what_happened}</p><p>Opened {new Date(row.opened_at).toLocaleDateString("en-AU")} · {row.owner || "Unassigned"}</p>
+          <button type="button" className="ec-evidence-toggle" aria-expanded={openEvidence === row.id} onClick={() => setOpenEvidence(openEvidence === row.id ? "" : row.id)}>{openEvidence === row.id ? "Hide evidence" : "Why Ecado flagged this"}</button>
+          {openEvidence === row.id ? <div className="ec-evidence"><dl><div><dt>Rule</dt><dd><code>{row.rule_id}</code></dd></div><div><dt>Source record</dt><dd>{row.source_ref || `${row.source_type} ${row.source_id}`}</dd></div><div><dt>Severity</dt><dd>{row.rating}{row.peak_rating && row.peak_rating !== row.rating ? ` (peaked at ${row.peak_rating})` : ""}</dd></div><div><dt>Escalation level</dt><dd>{row.level} of 4</dd></div><div><dt>First seen</dt><dd>{new Date(row.opened_at).toLocaleString("en-AU")}</dd></div><div><dt>Owner</dt><dd>{row.owner || "Unassigned"}</dd></div></dl>{row.why_it_matters ? <p className="ec-evidence-block"><strong>Why it matters</strong>{row.why_it_matters}</p> : null}{row.what_next ? <p className="ec-evidence-block"><strong>What next</strong>{row.what_next}</p> : null}{row.detail && Object.keys(row.detail).length ? <div className="ec-evidence-values"><strong>Values read</strong><ul>{Object.entries(row.detail).map(([key, value]) => <li key={key}>{key.replace(/_/g, " ")}: <code>{value == null ? "Unknown" : String(value)}</code></li>)}</ul></div> : null}<p className="ec-evidence-note">Determined by rule <code>{row.rule_id}</code>, not the language model. Ecado does not approve, assign or change operational records.</p></div> : null}</div><button type="button" className="ec-close-btn" onClick={() => { setClosing(row); setReason(""); }}>Close escalation</button></div>)}
       </section>
-
-      {closing ? (
-        <div className="ec-modal-bg" onClick={() => setClosing(null)}>
-          <div className="ec-modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Close escalation</h3>
-            <p style={{ fontSize: 12, color: "#475569" }}>{closing.title}</p>
-            <p style={{ fontSize: 11.5, color: "#64748b", marginTop: 8 }}>Record what was actually done. This closure is attributed to you and retained with the record.</p>
-            <textarea rows={4} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Corrective action completed 8 Sep, verified on site, evidence attached to incident 214." />
-            <div className="ec-modal-actions">
-              <button type="button" className="ec-btn-secondary" onClick={() => setClosing(null)}>Cancel</button>
-              <button type="button" className="ec-btn-primary" onClick={submitClosure} disabled={reason.trim().length < 10}>Close with reason</button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {brief ? (
-        <section>
-          <div className="ec-brief-head">
-            <h2 className="ec-section-title" style={{ margin: 0 }}>Brief</h2>
-            {["critical", "high", "medium", "low"].map((r) => <span key={r}>{ICON[r]} {brief.counts?.[r] ?? 0}</span>)}
-            {!brief.narrated ? <span className="ec-brief-unnarrated">rule engine output only</span> : null}
-            <button type="button" className="ec-copy-btn" onClick={() => navigator.clipboard.writeText(brief.markdown)}>Copy markdown</button>
-          </div>
-          <article className="ec-brief-article"><Markdown source={brief.markdown} /></article>
-        </section>
-      ) : null}
+      {closing ? <div className="ec-modal-bg"><div className="ec-modal" role="dialog" aria-modal="true" aria-labelledby="ecado-closure-heading"><h3 id="ecado-closure-heading">Close escalation</h3><p>{closing.title}</p><p>Record what was actually done. This human closure is attributed to you and retained with the Ecado record.</p><label htmlFor="ecado-closure-reason">Closure reason</label><textarea id="ecado-closure-reason" rows={4} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Record the action, verification and supporting evidence." /><div className="ec-modal-actions"><button type="button" className="ec-btn-secondary" disabled={closingBusy} onClick={() => setClosing(null)}>Cancel</button><button type="button" className="ec-btn-primary" onClick={submitClosure} disabled={closingBusy || reason.trim().length < 10}>{closingBusy ? "Saving closure…" : "Close with reason"}</button></div></div></div> : null}
+      {brief ? <section><div className="ec-brief-head"><h2 className="ec-section-title" style={{ margin: 0 }}>Requested brief</h2>{["critical", "high", "medium", "low"].map((rating) => <span key={rating}>{LABEL[rating]}: {brief.counts?.[rating] ?? 0}</span>)}<span>{brief.narrated ? "With advisory narration" : "Deterministic facts and findings"}</span><span>{brief.briefSaved ? "Brief saved" : "Brief not saved"} · {brief.auditSaved ? "Audit saved" : "Audit not saved"}</span><button type="button" className="ec-copy-btn" onClick={() => navigator.clipboard.writeText(brief.markdown).catch(() => setError("Could not copy the brief. Select and copy its text instead."))}>Copy markdown</button></div><article className="ec-brief-article"><Markdown source={brief.markdown} /></article></section> : null}
     </div>
   );
 }

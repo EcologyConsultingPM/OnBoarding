@@ -30,6 +30,13 @@ export async function POST(request) {
   const result = await closeEscalation(id, viewer.email, reason ?? "");
   if (!result.ok) return Response.json({ error: result.error }, { status: 400 });
 
-  await auditEcado(viewer.email, "escalation.close", { id, reason });
-  return Response.json({ ok: true });
+  const auditOutcome = await auditEcado(viewer.email, "escalation.close", { id, reason });
+  return Response.json({
+    ok: true,
+    audit: { recorded: auditOutcome.saved === true },
+    ...(auditOutcome.saved === false ? {
+      warning: "The escalation was closed, but its audit record could not be saved. Ask an administrator to review the missing closure evidence; do not repeat the saved closure.",
+      warning_code: "AUDIT_WRITE_FAILED",
+    } : {}),
+  });
 }

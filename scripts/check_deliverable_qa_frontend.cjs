@@ -196,7 +196,7 @@ async function main() {
 
   const css = fs.readFileSync(path.join(base, 'components/DeliverableQAWorkspace.module.css'), 'utf8');
   require('postcss').parse(css);
-  check(['#244638', '#E9EFEA', '#25312D', '#4197D0', '#A87C4F'].every(colour => css.includes(colour)) && css.includes('Quicksand'), 'corporate palette and Quicksand font are retained');
+  check(['--qa-surface', '--qa-elevated', '--qa-text', '--qa-green', '--qa-blue', '--qa-earth'].every(token => css.includes(token)) && css.includes('Quicksand'), 'paired dark corporate palette and Quicksand font are retained');
   check(css.includes('overflow-x: auto') && css.includes('@container deliverable-qa') && css.includes('minmax(0, 1fr)') && css.includes('overflow-wrap: anywhere'), 'responsive grid, local table overflow and long-record wrapping are explicit');
   check(css.includes(':focus-visible') && css.includes('min-height: 44px') && css.includes('prefers-reduced-motion'), 'labelled controls have visible focus, readable touch targets and reduced-motion support');
   const source = fs.readFileSync(path.join(base, 'components/DeliverableQAWorkspace.js'), 'utf8');

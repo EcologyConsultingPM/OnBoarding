@@ -70,7 +70,7 @@ function database(tables, errors = {}) {
 async function main() {
   const engineURL = pathToFileURL(path.join(root, 'lib/qa/engine.mjs')).href;
   const engine = await import(engineURL);
-  const server = await import(dataUrl(read('lib/qa/server.js').replace("'./engine.mjs'", JSON.stringify(engineURL))));
+  const server = await import(dataUrl(read('lib/qa/server.js').replace("'./engine.mjs'", JSON.stringify(engineURL)).replace("'./configuration.mjs'", JSON.stringify(pathToFileURL(path.join(root, 'lib/qa/configuration.mjs')).href))));
   const team = [OWNER, REVIEWER, APPROVER, ADMIN, FIELD];
   const actor = who => ({ id: who, isAdmin: who === ADMIN, projectMemberIds: team, activeUserIds: team });
   let privateState = engine.createQAWorkspace(PROJECT);
@@ -109,6 +109,8 @@ async function main() {
   sourceState.governance = { ...privateState.governance };
   for (const definition of engine.taskDefinitions.filter(item => item.stageId === '00')) Object.assign(sourceState.tasks[definition.id], { status: 'closed', ownerId: OWNER, reviewerId: REVIEWER });
   Object.assign(sourceState.gates.G0, { status: 'approved', ownerId: OWNER, reviewerId: REVIEWER, approverId: APPROVER, approvedAt: NOW, approval: { version: sourceState.gates.G0.version, actorId: APPROVER, at: NOW } });
+  const gateDelegation = { id: 'test-gate-delegation', projectId: PROJECT, delegateId: APPROVER, scopes: ['gate:G0'], acceptedAt: NOW, effectiveFrom: '2026-01-01T00:00:00Z', expiresAt: EXPIRY, revokedAt: null };
+  sourceState.delegations[gateDelegation.id] = gateDelegation; sourceState.gates.G0.approval.delegation = gateDelegation;
   const delegation = { id: 'test-plan-delegation', projectId: PROJECT, delegateId: REVIEWER, scopes: ['qa-plan'], acceptedAt: NOW, effectiveFrom: '2026-01-01T00:00:00Z', expiresAt: EXPIRY, revokedAt: null };
   sourceState.delegations[delegation.id] = delegation;
   sourceState.deliverableQA = { version: 1, status: 'authorised', triggerDecisions: {}, components: {}, outputs: {}, deliverables: [], history: [], sourceDeliverables: [{ id: DELIVERABLE, type: 'MEMO', title: savedDeliverable.title, dueDate: savedDeliverable.due_date }], authorisation: { version: 1, actorId: REVIEWER, at: NOW, delegation } };
@@ -261,7 +263,7 @@ async function main() {
   await assert.rejects(server.qaCommitAction({ user: { id: ADMIN }, admin: migrationDB.admin }, { ...context, actor: actor(ADMIN) }, 'admin', { expectedVersion: migrationState.version, action: { type: 'generate_deliverable_qa', mappings: [{ id: DELIVERABLE, type: 'MEMO' }], triggerDecisions: {}, reason: 'Synthetic migration regression' } }), error => error.code === 'QA_DELIVERABLE_SCHEMA_REQUIRED' && error.status === 503);
   check(true, 'PQA-008: recognised older-RPC action rejection reports reviewed deliverable migration required');
   require('postcss').parse(read('components/DeliverableQAWorkspace.module.css'));
-  check(read('components/DeliverableQAWorkspace.module.css').includes('.commentContext') && ['#244638', '#E9EFEA', '#4197D0', '#A87C4F', 'Quicksand'].every(token => read('components/DeliverableQAWorkspace.module.css').includes(token)), 'PQA-004: comment context CSS parses and retains corporate Quicksand/green/sage/blue/earth');
+  check(read('components/DeliverableQAWorkspace.module.css').includes('.commentContext') && ['--qa-surface', '--qa-text', '--qa-green', '--qa-blue', '--qa-earth', 'Quicksand'].every(token => read('components/DeliverableQAWorkspace.module.css').includes(token)), 'PQA-004: comment context CSS parses and retains corporate Quicksand and paired dark/green/blue/earth tokens');
   console.log(`All ${checks} focused QA audit checks passed. Pure in-memory engine, stubbed reads, compiled SSR/callbacks and simulated focus only; no browser, credentials or live writes.`);
 }
 main().catch(error => { console.error(error.stack); process.exitCode = 1; });

@@ -154,7 +154,8 @@ export default function AdminRegulatoryWatch({ onToast }) {
       setUpdates((current) => current.map((item) => item.id === update.id ? body.update : item));
       setOpenId("");
       setDrafts((current) => { const next = { ...current }; delete next[update.id]; return next; });
-      onToast?.(notifyStaff ? "Assessed update published to staff noticeboard." : "Regulatory review saved.");
+      onToast?.(body.warning || (notifyStaff ? "Assessed update published to staff noticeboard." : "Regulatory review saved."));
+      if (body.warning) setError(`${body.warning} (${body.warning_code})`);
     } catch (err) {
       setError(err.message || "Could not save review.");
     }

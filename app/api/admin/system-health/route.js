@@ -1,3 +1,4 @@
+import { backupCoverageStatus, EXPECTED_SERVICES, projectServiceHealth } from "../../../../lib/monitoring.mjs";
 import { requireSession } from "../../../../lib/serverAuth";
 import { requirePortalResource } from "../../../../lib/portalVisibility";
 
@@ -5,26 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function coverageStatus(run, now = Date.now()) {
-  const coverage = run?.coverage && typeof run.coverage === "object" ? run.coverage : {};
-  const completed = Date.parse(run?.finished_at || "");
-  const started = Date.parse(run?.started_at || "");
-  // There is no upload/retained-until field in the reported metadata. Starting
-  // retention at the earlier run timestamp avoids extending it past upload.
-  const retainedFrom = Number.isFinite(started) ? Math.min(started, completed) : completed;
-  const retentionDays = run?.retention_days == null ? 1 : Number(run.retention_days);
-  const validRetention = Number.isInteger(retentionDays) && retentionDays >= 1 && retentionDays <= 30;
-  const expiry = validRetention ? retainedFrom + retentionDays * 24 * 60 * 60 * 1000 : NaN;
-  const expired = run?.status === "succeeded" && Number.isFinite(expiry) && now >= expiry;
-  const fresh = Number.isFinite(completed) && completed <= now && now - completed <= 30 * 60 * 60 * 1000 && validRetention && now < expiry;
-  const succeeded = run?.status === "succeeded";
-  return {
-    database: succeeded && fresh && coverage.database_roles === true && coverage.database_schema === true && coverage.database_data === true,
-    storage: succeeded && fresh && coverage.storage_objects === true,
-    fresh,
-    stale: (succeeded && !fresh) || (run?.status === "running" && Number.isFinite(started) && now - started > 30 * 60 * 60 * 1000),
-    expired,
-    expires_at: Number.isFinite(expiry) ? new Date(expiry).toISOString() : null,
-  };
+  return backupCoverageStatus(run, now);
 }
 const reply = (body, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
 
@@ -35,14 +17,21 @@ export async function GET(request) {
   try {
     const denied = await requirePortalResource(access, "admin.portal_management");
     if (denied) return denied;
-    const [backupsResult, healthResult] = await Promise.all([
-      // Production backup_runs is keyed by run_id; no id column is required.
-      access.admin.from("backup_runs").select("run_id, status, workflow_name, started_at, finished_at, archive_bytes, coverage, retention_days, error_summary").order("started_at", { ascending: false }).limit(12),
-      access.admin.from("system_health_runs").select("id, service_key, status, summary, details, checked_at").order("checked_at", { ascending: false }).limit(30),
+    const [backupsResult, serviceResults] = await Promise.all([
+      access.admin.from("backup_runs").select("run_id, status, workflow_name, started_at, finished_at, archive_bytes, archive_sha256, coverage, retention_days, error_summary").order("started_at", { ascending: false }).limit(12),
+      Promise.all(EXPECTED_SERVICES.map(async (service) => {
+        const columns = "id, service_key, status, summary, details, checked_at";
+        const [latest, success] = await Promise.all([
+          access.admin.from("system_health_runs").select(columns).eq("service_key", service.key).order("checked_at", { ascending: false }).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+          access.admin.from("system_health_runs").select(columns).eq("service_key", service.key).eq("status", "healthy").order("checked_at", { ascending: false }).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+        ]);
+        if (latest.error || success.error) throw new Error("HEALTH_QUERY_FAILED");
+        return projectServiceHealth(service, latest.data, success.data);
+      })),
     ]);
-    if (backupsResult.error || healthResult.error) throw new Error("HEALTH_QUERY_FAILED");
+    if (backupsResult.error) throw new Error("HEALTH_QUERY_FAILED");
     const backups = backupsResult.data || [];
-    const healthRuns = healthResult.data || [];
+    const healthRuns = serviceResults.map((service) => service.latest_run).filter(Boolean);
     const latestBackup = backups[0] || null;
     return reply({
       latest_backup: latestBackup,
@@ -60,7 +49,8 @@ export async function GET(request) {
       },
       backups,
       health_runs: healthRuns,
-      recent_issues: healthRuns.filter((run) => run.status !== "healthy").slice(0, 10),
+      services: serviceResults,
+      recent_issues: serviceResults.filter((service) => service.state !== "healthy"),
       generated_at: new Date().toISOString(),
     });
   } catch {

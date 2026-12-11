@@ -6,6 +6,8 @@ import { useAuth } from "../lib/AuthProvider";
 import useUnsavedGuard from "../lib/useUnsavedGuard";
 import { calendarDayPolicy, eventFallsOnWorkDay, isNonWorkingDay } from "../lib/staffCalendarScheduling";
 import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories";
+import { SERVICE_REQUEST_TYPES } from "../lib/serviceRequestTypes";
+import { validateServiceRequestSubmission } from "../lib/serviceRequestValidation.mjs";
 
 const STATUS = {
   available: { label: "Available", color: "#469b69" },
@@ -122,6 +124,7 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [savedWarning, setSavedWarning] = useState("");
   const lastReturnRefreshRef = useRef(0);
   const requestSequenceRef = useRef(0);
   const activeRequestRef = useRef(null);
@@ -157,15 +160,19 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
   const [claimRequest, setClaimRequest] = useState(null); // staff: the event being confirmed for a service request
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimMessage, setClaimMessage] = useState("");
+  const [claimDetails, setClaimDetails] = useState({});
+  const claimInitialRef = useRef(null);
+  const claimSubmitted = claimMessage.startsWith("Submitted");
+  const claimDirty = Boolean(claimRequest && !claimSubmitted && JSON.stringify(claimDetails) !== JSON.stringify(claimInitialRef.current));
 
   const calendarEditDirty = Boolean(
     (unassignedModal || manualTaskModal) &&
     JSON.stringify(unassignedModal || manualTaskModal) !== JSON.stringify(modalInitialRef.current),
   );
-  useUnsavedGuard(capacityDirty || calendarEditDirty, "A calendar or capacity change has not been saved.");
+  useUnsavedGuard(capacityDirty || calendarEditDirty || claimDirty, "A calendar, capacity or service request change has not been saved.");
   // Keep even a clean open editor's context stable. In-flight GETs also consult
   // this ref before applying a response, so opening/typing cannot be clobbered.
-  const refreshBlocked = Boolean(editing || unassignedModal || manualTaskModal || saving || modalBusy);
+  const refreshBlocked = Boolean(editing || unassignedModal || manualTaskModal || saving || modalBusy || claimRequest || claimBusy);
   refreshBlockedRef.current = refreshBlocked;
 
   const period = useMemo(
@@ -441,6 +448,8 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || (isLeave ? "Could not create the approved leave entry." : "Could not create the manual assignment."));
+      const warnings = [payload.warning, payload.event_warning ? "Its portal notification could not be confirmed. Do not repeat the saved calendar item to send it again." : "", payload.notificationWarning].filter(Boolean).join(" ");
+      setSavedWarning(warnings ? `${isLeave ? "Approved leave entry created." : "Manual assignment created."} ${warnings}` : "");
       setManualTaskModal(null);
       await load();
     } catch (saveError) {
@@ -544,30 +553,58 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
   const openClaimRequest = (event) => {
     if (mode !== "staff") return;
     if (!["activity", "field_survey"].includes(event.type) || !event.projectId) return;
+    // Budgeted/displayed calendar hours are not this person's estimated effort.
+    // Its end date may also be a start-date fallback, not a completion deadline.
+    const initial = {
+      project_related: "Yes",
+      project: event.projectName || "",
+      category: event.taskCategory || "",
+      estimated_hours: "",
+      due_date: "",
+      priority: "",
+      preferred_assignee: session?.user?.email || "",
+      task_details: event.detail || "",
+    };
+    claimInitialRef.current = initial;
+    setClaimDetails(initial);
     setClaimMessage("");
     setClaimRequest(event);
   };
+  const closeClaimRequest = () => {
+    if (claimBusy) return;
+    if (claimDirty && !window.confirm("Discard the unsent service request details?")) return;
+    setClaimRequest(null);
+    setClaimDetails({});
+    claimInitialRef.current = null;
+    setClaimMessage("");
+  };
   const submitClaimRequest = async () => {
-    if (!claimRequest) return;
+    if (!claimRequest || claimBusy || claimSubmitted) return;
+    const requestBody = {
+      request_type: "task",
+      title: `Take on: ${claimRequest.title}`,
+      projectId: claimRequest.projectId,
+      details: {
+        ...claimDetails,
+        project_related: "Yes",
+        source: "capacity_calendar_unassigned",
+        note: `Unassigned work seen on the workload calendar${claimRequest.projectName ? ` for ${claimRequest.projectName}` : ""}: "${claimRequest.title}". Requesting this be assigned to me.`,
+      },
+    };
+    const validationError = validateServiceRequestSubmission(requestBody);
+    if (validationError) { setClaimMessage(validationError); return; }
+    setClaimMessage("");
     setClaimBusy(true);
     try {
-      const response = await fetch("/api/service-requests", {
+      const response = await fetch("/api/service-requests?scope=mine", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
-        body: JSON.stringify({
-          request_type: "task",
-          title: `Take on: ${claimRequest.title}`,
-          projectId: claimRequest.projectId,
-          details: {
-            source: "capacity_calendar_unassigned",
-            note: `Unassigned work seen on the workload calendar for ${claimRequest.projectName}: "${claimRequest.title}". Requesting this be assigned to me.`,
-          },
-        }),
+        body: JSON.stringify(requestBody),
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Could not submit the service request.");
-      setClaimMessage(`Submitted — a service request has been raised to take on "${claimRequest.title}".`);
-      setTimeout(() => { setClaimRequest(null); setClaimMessage(""); }, 2500);
+      const warnings = [payload.warning, payload.notificationWarning].filter(Boolean).join(" ");
+      setClaimMessage(`Submitted — a service request has been raised to take on "${claimRequest.title}". It is awaiting review, not assigned.${warnings ? ` ${warnings}` : ""}`);
     } catch (claimError) {
       setClaimMessage(claimError.message || "Could not submit the service request.");
     } finally {
@@ -624,6 +661,7 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
       <style>{`
         .scp-modal-backdrop { position: fixed; inset: 0; background: rgba(8,17,13,.55); display: flex; align-items: center; justify-content: center; z-index: 200; padding: 20px; }
         .scp-modal { background: #fdfbf6; border-radius: 14px; padding: 22px; width: 100%; max-width: 560px; box-shadow: 0 30px 60px -20px rgba(6,18,12,.5); }
+        .scp-claim-modal { max-height: calc(100dvh - 40px); overflow-y: auto; }
         .scp-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
         .scp-modal-head span { font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: #6b755f; }
         .scp-modal-head h3 { margin: 4px 0 0; font-family: 'Newsreader', Georgia, serif; font-weight: 600; font-size: 19px; color: #12211a; }
@@ -684,6 +722,7 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
       </header>
 
       {error ? <p className="scp-error"><AlertTriangle size={15} /> {error}</p> : null}
+      {savedWarning ? <p className="scp-error" role="status"><AlertTriangle size={15} /> {savedWarning}</p> : null}
       {loading ? <p className="scp-loading"><Loader2 className="spin" size={16} /> Calculating capacity…</p> : null}
       {!loading && data?.ready === false ? <p className="scp-error"><AlertTriangle size={15} /> {data.message}</p> : null}
       {lastRefreshed ? <p className="scp-refresh-status" aria-live="polite" style={{ fontSize: "11px", color: "#a9c4a9", margin: "0 0 10px" }}>Last refreshed {lastRefreshed.toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}{refreshPending ? " · Updates pending — save or close the editor to refresh." : ""}</p> : null}
@@ -853,19 +892,34 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
               ) : null}
 
               {claimRequest ? (
-                <div className="scp-modal-backdrop" role="dialog" aria-label="Request unassigned work" onClick={() => !claimBusy && setClaimRequest(null)}>
-                  <div className="scp-modal" onClick={(event) => event.stopPropagation()}>
+                <div className="scp-modal-backdrop" role="dialog" aria-modal="true" aria-label="Request unassigned work" onClick={closeClaimRequest}>
+                  <div className="scp-modal scp-claim-modal" onClick={(event) => event.stopPropagation()}>
                     <div className="scp-modal-head">
                       <div>
                         <span>{claimRequest.projectName}</span>
                         <h3>{claimRequest.title}</h3>
                       </div>
-                      <button type="button" onClick={() => !claimBusy && setClaimRequest(null)}><X size={16} /></button>
+                      <button type="button" aria-label="Close service request" disabled={claimBusy} onClick={closeClaimRequest}><X size={16} /></button>
                     </div>
-                    <p>This work isn't assigned to anyone yet. Submit a service request asking to take it on — an administrator will review it.</p>
-                    {claimMessage ? <p className={claimMessage.startsWith("Submitted") ? "scp-success" : "scp-error"}>{claimMessage.startsWith("Submitted") ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />} {claimMessage}</p> : null}
+                    <p>This work isn't assigned to anyone yet. Submit a service request asking to take it on — an administrator will review it. {SERVICE_REQUEST_TYPES.task.hint} Add your estimated hours and priority; calendar budgets do not estimate your effort. Required fields are marked *.</p>
+                    {claimMessage ? <p className={claimSubmitted ? "scp-success" : "scp-error"} role={claimSubmitted ? "status" : "alert"}>{claimSubmitted ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />} {claimMessage}</p> : null}
+                    {SERVICE_REQUEST_TYPES.task.fields.map((field) => (
+                      <label className="scp-modal-field" key={field.id}>
+                        <span>{field.label}{field.required ? " *" : ""}</span>
+                        {field.type === "textarea" ? (
+                          <textarea name={field.id} rows={4} required={field.required} disabled={claimBusy || claimSubmitted} value={claimDetails[field.id] ?? ""} placeholder={field.placeholder || ""} onChange={(event) => setClaimDetails((current) => ({ ...current, [field.id]: event.target.value }))} />
+                        ) : field.type === "select" ? (
+                          <select name={field.id} required={field.required} disabled={claimBusy || claimSubmitted || field.id === "project_related"} value={claimDetails[field.id] ?? ""} onChange={(event) => setClaimDetails((current) => ({ ...current, [field.id]: event.target.value }))}>
+                            <option value="">Select…</option>
+                            {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                          </select>
+                        ) : (
+                          <input name={field.id} type={field.type || "text"} step={field.step} min={field.type === "number" ? "0" : undefined} required={field.required} disabled={claimBusy || claimSubmitted} readOnly={field.id === "project" && Boolean(claimRequest.projectName)} value={claimDetails[field.id] ?? ""} onChange={(event) => setClaimDetails((current) => ({ ...current, [field.id]: event.target.value }))} />
+                        )}
+                      </label>
+                    ))}
                     <div className="scp-modal-actions">
-                      <button type="button" className="scp-modal-save" disabled={claimBusy || claimMessage.startsWith("Submitted")} onClick={submitClaimRequest}>
+                      <button type="button" className="scp-modal-save" disabled={claimBusy || claimSubmitted} onClick={submitClaimRequest}>
                         {claimBusy ? <Loader2 size={14} className="spin" /> : <Send size={14} />} {claimBusy ? "Submitting…" : "Submit service request"}
                       </button>
                     </div>

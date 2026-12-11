@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import vm from "node:vm";
+import { backupCoverageStatus } from "../lib/monitoring.mjs";
 
 const workflow = await readFile(new URL("../.github/workflows/private-daily-database-backup.yml", import.meta.url), "utf8");
 const healthRoute = await readFile(new URL("../app/api/admin/system-health/route.js", import.meta.url), "utf8");
@@ -82,10 +83,10 @@ await select(direct, "invalid-explicit-override", false); // Fail closed rather 
 
 const coverageMatch = healthRoute.match(/function coverageStatus\(run, now = Date\.now\(\)\) \{[\s\S]*?\n\}/);
 assert.ok(coverageMatch);
-const coverageStatus = vm.runInNewContext(`(${coverageMatch[0]})`);
+const coverageStatus = vm.runInNewContext(`(${coverageMatch[0]})`, { backupCoverageStatus });
 const covered = { database_roles: true, database_schema: true, database_data: true, storage_objects: false };
 const now = Date.now();
-const fresh = { status: "succeeded", finished_at: new Date(now - 3600000).toISOString(), coverage: covered };
+const fresh = { status: "succeeded", started_at: new Date(now - 3600000).toISOString(), archive_bytes: 1000, archive_sha256: "a".repeat(64), retention_days: 1, finished_at: new Date(now - 3600000).toISOString(), coverage: covered };
 assert.equal(coverageStatus(fresh, now).database, true);
 assert.equal(coverageStatus(fresh, now).storage, false);
 assert.equal(coverageStatus({ ...fresh, finished_at: new Date(now - 31 * 3600000).toISOString() }, now).database, false, "Stale archives cannot display current coverage.");

@@ -1,0 +1,46 @@
+@font-face {
+  font-family: ECQuicksand;
+  src: url("/fonts/Quicksand-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: ECQuicksand;
+  src: url("/fonts/Quicksand-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: ECQuicksand;
+  src: url("/fonts/Quicksand-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-display: swap;
+}
+/* Additional class specificity defeats the legacy report's font assignments,
+   independently of stylesheet import order. Colours/layout/print stay intact. */
+.root:global(.phr) {
+  font-family: ECQuicksand, Quicksand, "Helvetica Neue", sans-serif;
+  font-size: 14px;
+}
+.root:global(.phr) :global(.phr-hero h1),
+.root:global(.phr) :global(.phr-table-title h2),
+.root:global(.phr) :global(.phr-side h2),
+.root:global(.phr) :global(.phr-sum-value),
+.root:global(.phr) :global(.apt-export-dialog h3),
+.root:global(.phr) :global(button),
+.root:global(.phr) :global(select),
+.root:global(.phr) :global(input),
+.root:global(.phr) :global(.phr-hero span) {
+  font-family: ECQuicksand, Quicksand, "Helvetica Neue", sans-serif !important;
+}
+.root:global(.phr) :global(.apt-format-options button span) {
+  font-family: ECQuicksand, Quicksand, "Helvetica Neue", sans-serif !important;
+}
+.root :global(.phr-freshness) {
+  color: #405847;
+  margin: 0;
+  line-height: 1.6;
+}
+.root :global(.phr-freshness button) {
+  margin-left: 12px;
+}

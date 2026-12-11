@@ -3579,6 +3579,17 @@ function AdminHome({ onNavigate }) {
       photo: "everlastings.png",
     },
     {
+      eyebrow: "Commercial control",
+      title: "Quote Pipeline",
+      desc: "Track enquiry, proposal, review and award stages without leaving the control centre.",
+      accent: "#d87955",
+      accent2: "#34150d",
+      Icon: FileText,
+      mode: "quotepipeline",
+      resourceKey: "admin.quote_pipeline",
+      photo: "rosella.png",
+    },
+    {
       eyebrow: "Project control",
       title: "Projects & Operations",
       desc: "Project setup, allocations, schedules, client records and the portfolio health report.",
@@ -3588,6 +3599,28 @@ function AdminHome({ onNavigate }) {
       mode: "adminprojects",
       resourceKey: "admin.projects",
       photo: "palm-cockatoo.png",
+    },
+    {
+      eyebrow: "Safety & governance",
+      title: "WHS & Compliance",
+      desc: "WHS monitoring, controlled governance, drafts, toolbox talks and incident oversight.",
+      accent: "#9cbf5a",
+      accent2: "#203615",
+      Icon: ShieldCheck,
+      mode: "whsmonitor",
+      resourceKey: "admin.whs",
+      photo: "wedgetail-eagle.jpg",
+    },
+    {
+      eyebrow: "People & equipment records",
+      title: "Internal Registers",
+      desc: "Staff training, qualifications and certificate expiry oversight. Asset & Equipment register coming soon.",
+      accent: "#9cbf5a",
+      accent2: "#203615",
+      Icon: ClipboardList,
+      mode: "internalregisters",
+      resourceKey: "admin.internal_registers",
+      photo: "everlastings.png",
     },
     {
       eyebrow: "Delivery planning",
@@ -3601,40 +3634,26 @@ function AdminHome({ onNavigate }) {
       photo: "kangaroo.png",
     },
     {
-      eyebrow: "Commercial control",
-      title: "Quote Pipeline",
-      desc: "Track enquiry, proposal, review and award stages without leaving the control centre.",
-      accent: "#d87955",
-      accent2: "#34150d",
-      Icon: FileText,
-      mode: "quotepipeline",
-      resourceKey: "admin.quote_pipeline",
-      photo: "rosella.png",
+      eyebrow: "Service desk",
+      title: "Service Requests",
+      desc: "Review and action staff leave, training and equipment requests.",
+      accent: "#8fbfdd",
+      accent2: "#16232c",
+      Icon: Send,
+      mode: "servicerequests",
+      resourceKey: "admin.service_requests",
+      photo: "kookaburra.png",
     },
     {
-      // Renamed to match what the domain now actually owns. The quotes
-      // register was retired to Quote Pipeline and issue intake moved to
-      // Service Requests; task briefs are the substance of this domain.
-      eyebrow: "Task briefs",
-      title: "Task Briefs & Remote Coordination",
-      desc: "Assign, accept, review and complete task briefs, with remote-work and client coordination context.",
-      accent: "#d789a6",
-      accent2: "#321322",
+      eyebrow: "Portal stewardship",
+      title: "Portal Management",
+      desc: "Staff access, roles, development progress and controlled onboarding assignments.",
+      accent: "#e7c979",
+      accent2: "#3a2c0c",
       Icon: Users2,
-      mode: "remoteops",
-      resourceKey: "admin.remote_operations",
-      photo: "bottlebrush.png",
-    },
-    {
-      eyebrow: "Safety & governance",
-      title: "WHS & Compliance",
-      desc: "WHS monitoring, controlled governance, drafts, toolbox talks and incident oversight.",
-      accent: "#9cbf5a",
-      accent2: "#203615",
-      Icon: ShieldCheck,
-      mode: "whsmonitor",
-      resourceKey: "admin.whs",
-      photo: "wedgetail-eagle.jpg",
+      mode: "portalmgmt",
+      resourceKey: "admin.portal_management",
+      photo: "koala.png",
     },
     {
       eyebrow: "Official change alert",
@@ -3649,28 +3668,6 @@ function AdminHome({ onNavigate }) {
       regulatoryOpen,
     },
     {
-      eyebrow: "Learning library",
-      title: "Learning & Development",
-      desc: "Core training modules, decision aids, manager tools and governance — with review and approval.",
-      accent: "#d789a6",
-      accent2: "#321322",
-      Icon: BookOpen,
-      mode: "ldlibrary",
-      resourceKey: "admin.learning",
-      photo: "lorikeet.png",
-    },
-    {
-      eyebrow: "People & equipment records",
-      title: "Internal Registers",
-      desc: "Staff training, qualifications and certificate expiry oversight. Asset & Equipment register coming soon.",
-      accent: "#9cbf5a",
-      accent2: "#203615",
-      Icon: ClipboardList,
-      mode: "internalregisters",
-      resourceKey: "admin.internal_registers",
-      photo: "everlastings.png",
-    },
-    {
       eyebrow: "Species reference",
       title: "Species Profiles & Survey Requirements",
       desc: "Threatened flora and fauna reference, field-photo verification and survey timing standards.",
@@ -3682,26 +3679,15 @@ function AdminHome({ onNavigate }) {
       photo: "wattle.png",
     },
     {
-      eyebrow: "Portal stewardship",
-      title: "Portal Management",
-      desc: "Staff access, roles, development progress and controlled onboarding assignments.",
-      accent: "#e7c979",
-      accent2: "#3a2c0c",
-      Icon: Users2,
-      mode: "portalmgmt",
-      resourceKey: "admin.portal_management",
-      photo: "koala.png",
-    },
-    {
-      eyebrow: "Service desk",
-      title: "Service Requests",
-      desc: "Review and action staff leave, training and equipment requests.",
-      accent: "#8fbfdd",
-      accent2: "#16232c",
-      Icon: Send,
-      mode: "servicerequests",
-      resourceKey: "admin.service_requests",
-      photo: "kookaburra.png",
+      eyebrow: "Learning library",
+      title: "Learning & Development",
+      desc: "Core training modules, decision aids, manager tools and governance — with review and approval.",
+      accent: "#d789a6",
+      accent2: "#321322",
+      Icon: BookOpen,
+      mode: "ldlibrary",
+      resourceKey: "admin.learning",
+      photo: "lorikeet.png",
     },
   ];
 
@@ -3710,9 +3696,9 @@ function AdminHome({ onNavigate }) {
   // (/admin/ecado), not an internal view switch.
   if (ecadoViewer) {
     domains.push({
-      eyebrow: "Restricted · PPMO",
+      eyebrow: "Project Manager briefing",
       title: "Ecado",
-      desc: "Program & project management oversight — monitors, advises and prioritises. Visible only to granted viewers.",
+      desc: "On-request Project Manager briefs: portfolio, deadlines, budgets, spend, staff leave and workload. Restricted to granted viewers.",
       accent: "#c9962a",
       accent2: "#2a1c08",
       Icon: ShieldCheck,
@@ -3738,15 +3724,17 @@ function AdminHome({ onNavigate }) {
         fontFamily: FONT,
       }}
     >
-      {/* 2-column tall tiles — icon badge + accent glow + diagonal pattern,
-          so each domain reads distinctly even without a background photo. */}
+      {/* Source order is row-major: three desktop columns, one on smaller screens.
+          Retired Task Brief navigation is omitted; legacy records/routes remain. */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(2, minmax(0,1fr))",
+          gridTemplateColumns: "repeat(3, minmax(0,1fr))",
+          gridAutoFlow: "row",
           gap: 16,
         }}
         className="admin-tile-grid"
+        aria-label="Admin portal areas"
       >
         {domains.filter((domain) => canSeeDomain(domain.resourceKey)).map(
           ({
@@ -3763,14 +3751,14 @@ function AdminHome({ onNavigate }) {
             resourceKey,
             regulatoryOpen: domainRegulatoryOpen,
           }) => (
-            <div key={title} className="admin-domain-card-shell">
+            <div key={title} className="admin-domain-card-shell" data-domain={mode || "ecado"}>
             <a
-              href="#"
+              href={href || "#"}
               onClick={(e) => {
+                if (href && !soon) return;
                 e.preventDefault();
                 if (soon) return;
-                if (href) window.location.href = href;
-                else onNavigate(mode);
+                onNavigate(mode);
               }}
               className="ec-row domain-tile"
               style={{
@@ -4770,7 +4758,23 @@ export default function OnboardingWorkbook() {
   const [projectSetupTargetId, setProjectSetupTargetId] = useState(initialProjectLocation.id || null);
   const [projectCloseOutTarget, setProjectCloseOutTarget] = useState({ id: initialProjectLocation.id, name: initialProjectLocation.name });
   const [projectQaTargetId, setProjectQaTargetId] = useState(initialProjectLocation.id || null);
-  const [qaVisibility, setQaVisibility] = useState("loading");
+  const qaActorKey = inAdminPortal && session?.user?.id ? `${session.user.id}:admin` : "";
+  const qaToken = session?.access_token || "";
+  const [qaAccess, setQaAccess] = useState({ actor: "", token: "", status: "loading" });
+  const qaRequestRef = useRef(null);
+  if (!qaRequestRef.current || qaRequestRef.current.actor !== qaActorKey || qaRequestRef.current.token !== qaToken || qaRequestRef.current.mode !== mode) {
+    qaRequestRef.current = { actor: qaActorKey, token: qaToken, mode };
+  }
+  const qaRequestIdentity = qaRequestRef.current;
+  const qaVisibility = !qaActorKey || !qaToken ? "hidden"
+    : qaAccess.actor === qaActorKey && qaAccess.token === qaToken ? qaAccess.status : "loading";
+  const qaMountKey = `${qaActorKey}:${projectQaTargetId || "portfolio"}`;
+  const qaMountRef = useRef({ key: "", authorised: false });
+  if (qaMountRef.current.key !== qaMountKey || !qaActorKey || !qaToken || qaVisibility === "hidden") {
+    qaMountRef.current = { key: qaMountKey, authorised: false };
+  }
+  if (qaVisibility === "visible") qaMountRef.current.authorised = true;
+  const qaMounted = qaMountRef.current.authorised;
   const [portfolioVisibility, setPortfolioVisibility] = useState("loading");
   const [managementAccess, setManagementAccess] = useState({ token: "", status: "loading" });
   const managementVisibility = managementAccess.token === session?.access_token ? managementAccess.status : "loading";
@@ -4791,18 +4795,22 @@ export default function OnboardingWorkbook() {
   }, [inAdminPortal, mode, session?.access_token]);
 
   useEffect(() => {
-    if (!inAdminPortal || mode !== "adminprojects" || !session?.access_token) return;
+    if (!qaActorKey || mode !== "adminprojects" || !qaToken) return;
     const controller = new AbortController();
-    setQaVisibility("loading");
+    let disposed = false;
+    const current = () => !disposed && !controller.signal.aborted && qaRequestRef.current === qaRequestIdentity;
+    const update = (status) => { if (current()) setQaAccess({ actor: qaActorKey, token: qaToken, status }); };
+    update("loading");
     fetch("/api/portal-visibility?scope=me&resources=admin.projects.qa", {
-      headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store", signal: controller.signal,
+      headers: { Authorization: `Bearer ${qaToken}` }, cache: "no-store", signal: controller.signal,
     }).then((response) => {
+      if ([401, 403, 404].includes(response.status)) { update("hidden"); return null; }
       if (!response.ok) throw new Error("Could not check QA visibility.");
       return response.json();
-    }).then((body) => setQaVisibility(body.visibility?.["admin.projects.qa"] === true ? "visible" : "hidden"))
-      .catch((error) => { if (error.name !== "AbortError") setQaVisibility("error"); });
-    return () => controller.abort();
-  }, [inAdminPortal, mode, session?.access_token]);
+    }).then((body) => { if (body) update(body.visibility?.["admin.projects.qa"] === true ? "visible" : "hidden"); })
+      .catch((error) => { if (error.name !== "AbortError") update("error"); });
+    return () => { disposed = true; controller.abort(); };
+  }, [qaActorKey, qaToken, mode, qaRequestIdentity]);
 
   useEffect(() => {
     if (!inAdminPortal || mode !== "adminprojects" || !session?.access_token) return;
@@ -5474,12 +5482,18 @@ export default function OnboardingWorkbook() {
                   } : null}
                 />
               )}
-              {projectsSubview === "qa" && (qaVisibility === "visible" ? (
+              {projectsSubview === "qa" && <>
+                <div hidden={qaVisibility !== "visible"} inert={qaVisibility !== "visible" ? "" : undefined}>
+                {qaMounted ? (
                 <ProjectQADashboard
+                  key={qaMountKey}
                   projectId={projectQaTargetId}
                   onBack={() => setProjectQaTargetId(null)}
                 />
-              ) : <p role="status">{qaVisibility === "loading" ? "Checking QA access…" : qaVisibility === "error" ? "Could not check QA access. Please refresh." : "You do not have access to Internal QA."}</p>)}
+                ) : null}
+                </div>
+                {qaVisibility !== "visible" ? <p role="status">{qaVisibility === "loading" ? "Checking QA access…" : qaVisibility === "error" ? "Could not check QA access. Please refresh." : "You do not have access to Internal QA."}</p> : null}
+              </>}
               {projectsSubview === "portfolio" && portfolioVisibility !== "visible" && (
                 <p role="status">
                   {portfolioVisibility === "loading" ? "Checking portfolio visibility…" : portfolioVisibility === "error" ? "Could not check portfolio visibility. Please refresh or contact an administrator." : "You do not have access to this portal area. Please email the Project Manager if you need access."}
