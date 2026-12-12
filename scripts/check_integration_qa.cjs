@@ -65,7 +65,7 @@ async function main() {
   assert(componentRow); componentRow.props.onClick(); navigation.render();
   const focused = navigation.nodes(n => n.type === 'DeliverableQAWorkspace')[0];
   assert.equal(focused.props.active, true); assert.equal(focused.props.focusTarget.kind, 'component'); assert.equal(focused.props.focusTarget.id, 'C-queue');
-  navigation.click('Stage explorer');
+  navigation.click('Stages & checks');
   for (const taskId of ['00.01.01', '08.01', '10.07']) {
     const search = navigation.nodes(n => n.type === 'input' && n.props.placeholder === 'Search requirements, IDs or people')[0];
     assert(search); search.props.onChange({ target: { value: taskId } }); navigation.render();

@@ -39,11 +39,33 @@ try {
       assert(data.documentWidth<=width+1,`${route} ${width}: page overflow ${data.documentWidth}`);
       assert(data.synthetic,`${route}: clearly synthetic`);
       assert(data.heading.every(h=>h.font.includes('Quicksand')),`${route}: corporate headings`);
+      if(route==='/qa-preview') {
+        const process=await run(`(()=>({tabs:[...document.querySelectorAll('[aria-label="Project QA views"] > button')].map(e=>e.textContent.trim()),stages:document.querySelectorAll('[data-qa-stage]').length,next:document.querySelector('[aria-label="Next required action"]')?.textContent,more:document.querySelector('[aria-label="More QA tools"]')?.options.length,overviewVisible:document.querySelector('[aria-label="QA overview"]')?.getClientRects().length>0}))()`);
+        assert.deepEqual(process.tabs,['Overview','Stages & checks','Deliverable QA','Reviews & approvals']);
+        assert.equal(process.stages,11); assert.equal(process.more,6);
+        assert(process.next.includes('Next required action')); assert(process.overviewVisible);
+        evidence.push({route,width,process});
+      }
       evidence.push({route,...data});
       if(out&&[375,1440].includes(width)){const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(join(out,`${route.slice(1)}-${width}.png`),Buffer.from(shot.data,'base64'));}
     }
     if(route==='/qa-preview') {
-      await run("[...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='Stage explorer').click()");
+      for(const label of ['Stages & checks','Deliverable QA','Reviews & approvals']) {
+        await run(`[...document.querySelectorAll('[aria-label="Project QA views"] > button')].find(e=>e.textContent.trim()===${JSON.stringify(label)}).click()`);
+        await wait(`document.querySelector('[aria-label="QA overview"]').hidden`);
+        assert(await run(`document.querySelector('[aria-label="QA overview"]').getClientRects().length===0`),'Overview panels not repeated');
+      }
+      for(const value of ['fieldwork','evidence','issues','audit','dates']) {
+        await run(`(()=>{const e=document.querySelector('[aria-label="More QA tools"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await wait(`document.querySelector('[aria-label="More QA tools"]').value===${JSON.stringify(value)}`);
+        assert(await run(`document.querySelector('[aria-label="QA overview"]').getClientRects().length===0`),'Secondary view has no repeated overview');
+      }
+      await run("[...document.querySelectorAll('[aria-label=\"Project QA views\"] > button')].find(e=>e.textContent.trim()==='Overview').click()");
+      await wait(`!document.querySelector('[aria-label="QA overview"]').hidden`);
+      await run("document.querySelector('[data-qa-stage=\"08\"]').click()");
+      await wait("document.querySelector('[aria-label=\"Selected stage outcome\"]')?.textContent.includes('G3')");
+      assert(await run("[...document.querySelectorAll('h2')].some(e=>e.getClientRects().length&&e.textContent.includes('BAM-C'))"),'Stage08 process opens correct checks');
+      await run("[...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='Stages & checks').click()");
       for(const taskId of ['00.01.01','08.01','10.07']) {
         await run(`(()=>{document.querySelector('[aria-label="Close QA detail"]')?.click();const e=document.querySelector('input[placeholder="Search requirements, IDs or people"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(taskId)});e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
         await wait(`document.querySelector('[role="dialog"]')?.textContent.includes(${JSON.stringify(taskId)})`);
