@@ -14,7 +14,10 @@ const results = [];
 function check(id, message, detail) { results.push({ id, message, detail }); console.log(id + ': ' + message + (detail ? ' — ' + JSON.stringify(detail) : '')); }
 async function compile(file, expose) {
   const code = (await swc.transform(read(file), { filename: file, jsc: { parser: { syntax: 'ecmascript', jsx: true }, target: 'es2022', transform: { react: { runtime: 'classic', pragma: 'createElement' } } }, module: { type: 'es6' } })).code;
-  return code.replace(/^import[\s\S]*?;\n/gm, '').replace(/^export default /gm, '').replace(/^export /gm, '') + '\nglobalThis.Component = ' + expose + ';';
+  const projection = file === 'components/ProjectQADashboard.js'
+    ? `const { qaStageProcess, qaGatePresentation } = (() => { ${read('lib/qa/process.mjs').replace(/^export /gm, '')}; return { qaStageProcess, qaGatePresentation }; })();\n`
+    : '';
+  return projection + code.replace(/^import[\s\S]*?;\n/gm, '').replace(/^export default /gm, '').replace(/^export /gm, '') + '\nglobalThis.Component = ' + expose + ';';
 }
 function eventTarget() {
   const map = new Map();

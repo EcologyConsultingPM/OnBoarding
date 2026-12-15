@@ -164,7 +164,17 @@ async function main() {
       if (!name.startsWith('workbook')) { await loadReads(ui); ui.props.qaVisibility = 'visible'; ui.flush(); }
       await loadReads(ui);
       if (subview === 'setup') ui.click('QA process setup');
-      if (subview === 'tracker') ui.click('Internal QA');
+      if (subview === 'tracker') {
+        const internalQATabs = ui.nodes(node => node.type === 'button' && ui.text(node).replace(/\s+/g, ' ').trim() === 'Internal QA');
+        assert(internalQATabs.length >= 2, 'Tracker exposes both project-card and selected-project Internal QA actions');
+        internalQATabs.at(-1).props.onClick(); ui.flush();
+        await loadReads(ui);
+        assert(ui.component('ProjectQADashboard'), 'Selected-project Internal QA mounts after the tracker tab is opened');
+        assert(!ui.component('QAActionForm'), 'Streamlined tracker entry view does not expose a mutation drawer');
+        assert(ui.requests.every(request => !request.init.method || request.init.method === 'GET'), 'Tracker QA entry remains GET-only');
+        assert.equal(Object.keys(bodyForQA().workspace.tasks).length, 251);
+        return;
+      }
       await loadReads(ui);
       const original = draft(ui, 'Unsaved exact parent ' + name);
       const key = ui.component('ProjectQADashboard').key;
@@ -264,16 +274,19 @@ async function main() {
   await check('CV-01 actual tracker: project change while access revalidates never carries the previous project draft', async () => {
     const ui = harness('components/AdminProjectTracker.js', { initialProjectId: P, qaVisibility: 'visible' }, 'tracker');
     try {
-      await loadReads(ui); ui.click('Internal QA'); await loadReads(ui);
-      const original = draft(ui, 'Private first project draft');
-      ui.props.qaVisibility = 'loading'; ui.flush(); assertDraft(ui, original);
+      await loadReads(ui);
+      const internalQATabs = ui.nodes(node => node.type === 'button' && ui.text(node).replace(/\s+/g, ' ').trim() === 'Internal QA');
+      assert(internalQATabs.length >= 2, 'Tracker exposes both project-card and selected-project Internal QA actions');
+      internalQATabs.at(-1).props.onClick(); ui.flush(); await loadReads(ui);
+      assert(ui.component('ProjectQADashboard'), 'Selected-project Internal QA mounts');
+      assert(!ui.component('QAActionForm'), 'Streamlined tracker view has no governance draft drawer');
+      ui.props.qaVisibility = 'loading'; ui.flush(); assert(qaMask(ui));
       const other = ui.nodes(node => node.type === 'button' && String(node.props.className || '').startsWith('apt-project ') && ui.text(node).includes('Other project'))[0];
       assert(other); other.props.onClick(); ui.flush();
       assert(!ui.component('ProjectQADashboard'), 'Project switch cannot mount a new private child on the old grant');
       ui.props.qaVisibility = 'visible'; ui.flush(); await loadReads(ui);
       assert.equal(ui.component('ProjectQADashboard').props.projectId, 'other-project');
-      assert.notEqual(ui.component('ProjectQADashboard').instanceId, original.id);
-      assert(!ui.component('QAActionForm'), 'Previous project drawer is discarded');
+      assert(!ui.component('QAActionForm'), 'Previous project mutation state is discarded');
       ui.setActor(null); ui.flush(); assert(!ui.component('ProjectQADashboard'));
     } finally { ui.close(); }
   });
