@@ -318,3 +318,44 @@
 .staffRegulatory .linkButton { color: var(--staff-green); white-space: nowrap; }
 @media (max-width: 1050px) { .staffOverview { grid-template-columns: 190px minmax(0, 1fr); } .staffMain { padding: 24px; } .staffStageGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .staffOverview { display: block; } .staffRail { padding: 14px; gap: 14px; } .staffRailProject { display: none; } .staffRail nav { display: flex; overflow-x: auto; } .staffRail nav button { flex: 0 0 auto; width: auto; } .staffRailLink { display: none; } .staffMain { padding: 18px 14px 28px; } .staffHeader { flex-direction: column; } .staffHero { grid-template-columns: 1fr; gap: 13px; } .staffHeroMeta { text-align: left; display: flex; justify-content: space-between; } .staffMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .staffContentGrid, .staffBottomGrid, .staffRegulatory { grid-template-columns: 1fr; } .staffStageGrid { grid-template-columns: 1fr; } }
+
+.staffStageStatus { display: grid; justify-items: end; gap: 9px; color: var(--staff-muted); }
+.staffStageStatus .status { font-size: 9px; padding: 3px 6px; }
+.staffStageActive { border-color: var(--qa-earth); background: var(--qa-amber-bg); }
+.staffStageActive .staffStageNo { color: var(--qa-earth); }
+.staffStageBlocked { opacity: .78; }
+.staffStageBlocked .staffStageNo { color: var(--qa-red); }
+.staffStageComplete .staffStageNo { color: var(--qa-green); }
+
+.portfolioQaCard { padding: 20px; }
+.portfolioQaLegend { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 4px 0 14px; color: var(--qa-muted); font-size: 11px; }
+.portfolioQaLegend span { display: inline-flex; align-items: center; gap: 6px; }
+.portfolioQaDot { width: 8px; height: 8px; border-radius: 50%; background: var(--qa-green); }
+.portfolioQaDotAmber { background: var(--qa-earth); }
+.portfolioQaDotRed { background: var(--qa-red); }
+.portfolioQaRows { overflow-x: auto; border: 1px solid var(--qa-border); border-radius: 9px; }
+.portfolioQaHeader, .portfolioQaRow { display: grid; grid-template-columns: minmax(190px, 1.35fr) minmax(190px, 1.2fr) minmax(145px, .85fr) minmax(210px, 1.35fr) minmax(145px, .75fr); gap: 14px; align-items: center; min-width: 980px; }
+.portfolioQaHeader { padding: 10px 14px; background: var(--qa-hover); color: var(--qa-muted); font-size: 10px; text-transform: uppercase; letter-spacing: .07em; font-weight: 700; }
+.portfolioQaRow { padding: 15px 14px; border-top: 1px solid var(--qa-border); background: var(--qa-elevated); }
+.portfolioQaRowGreen { border-left: 3px solid var(--qa-green); }
+.portfolioQaRowAmber { border-left: 3px solid var(--qa-earth); }
+.portfolioQaRowRed { border-left: 3px solid var(--qa-red); }
+.portfolioQaProject, .portfolioQaStage, .portfolioQaStatus, .portfolioQaPeople, .portfolioQaAction { min-width: 0; }
+.portfolioQaProject strong, .portfolioQaStage strong { display: block; color: var(--qa-text); font-size: 13px; }
+.portfolioQaProject small, .portfolioQaStage span, .portfolioQaStage small, .portfolioQaStatus small, .portfolioQaPeople small, .portfolioQaWarning { display: block; margin-top: 4px; color: var(--qa-muted); font-size: 10px; overflow-wrap: anywhere; }
+.portfolioQaStage span { color: var(--qa-text); font-weight: 600; }
+.portfolioQaPeople { display: grid; gap: 5px; }
+.portfolioQaPeople span { display: flex; align-items: flex-start; gap: 5px; color: var(--qa-text); font-size: 11px; }
+.portfolioQaPeople svg { flex: 0 0 auto; color: var(--qa-green); margin-top: 2px; }
+.portfolioQaUnassigned { color: var(--qa-earth) !important; }
+.portfolioQaAction { display: grid; justify-items: start; gap: 5px; }
+.portfolioQaAction .button { white-space: nowrap; }
+.portfolioQaWarning { color: var(--qa-earth); }
+@media (max-width: 760px) {
+  .portfolioQaCard { padding: 14px; }
+  .portfolioQaRows { overflow: visible; border: 0; }
+  .portfolioQaHeader { display: none; }
+  .portfolioQaRow { display: grid; grid-template-columns: 1fr 1fr; min-width: 0; gap: 12px; padding: 15px 0; border: 0; border-top: 1px solid var(--qa-border); }
+  .portfolioQaProject, .portfolioQaAction { grid-column: 1 / -1; }
+  .portfolioQaAction { grid-template-columns: auto 1fr; align-items: center; }
+}

@@ -5413,7 +5413,7 @@ export default function OnboardingWorkbook() {
                   className={"admin-subtab" + (projectsSubview === "qa" ? " sel" : "")}
                   onClick={() => { setProjectQaTargetId(null); setProjectsSubview("qa"); }}
                 >
-                  <ClipboardCheck size={13} /> Internal QA
+                  <ClipboardCheck size={13} /> Portfolio QA status
                 </button>}
                 {portfolioVisibility === "visible" && <button
                   role="tab"
@@ -5488,6 +5488,7 @@ export default function OnboardingWorkbook() {
                 <ProjectQADashboard
                   key={qaMountKey}
                   projectId={projectQaTargetId}
+                  portfolioMode={!projectQaTargetId}
                   onBack={() => setProjectQaTargetId(null)}
                 />
                 ) : null}
