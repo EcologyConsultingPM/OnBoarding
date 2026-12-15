@@ -9,6 +9,144 @@ import { qaConfigurationSummary, qaCurrentActions } from "../lib/qa/configuratio
 import { ESTABLISHMENT_REGULATORY_TASK, REGULATORY_CONSIDERATIONS, ANIMAL_ETHICS_EVIDENCE } from "../lib/qa/regulatory.mjs";
 import styles from "./ProjectQADashboard.module.css";
 import DeliverableQAWorkspace from "./DeliverableQAWorkspace";
+
+const accepted = ["approved", "closed"];
+const labels = {
+  assigned: "Assigned",
+  in_progress: "In progress",
+  submitted: "Submitted for review",
+  resubmitted: "Resubmitted",
+  review_in_progress: "Review in progress",
+  amendments_required: "Amendments required",
+  awaiting_approval: "Awaiting approval",
+  approved: "Approved",
+  closed: "Closed",
+  na_proposed: "N/A proposed",
+  na_approved: "N/A authorised",
+  not_started: "Not started",
+};
+
+const staffList = value => Array.isArray(value) ? value : value && typeof value === "object" ? Object.values(value) : [];
+const statusLabel = value => labels[value] || String(value || "Not recorded").replaceAll("_", " ");
+const staffIsAccepted = task => accepted.includes(task?.status);
+
+function SmallStatus({ value }) {
+  const tone = ["approved", "closed", "na_approved"].includes(value)
+    ? "green"
+    : ["blocked", "amendments_required", "critical", "major"].includes(value)
+      ? "red"
+      : ["awaiting_approval", "na_proposed", "pending"].includes(value)
+        ? "amber"
+        : ["assigned", "in_progress", "submitted", "resubmitted", "review_in_progress"].includes(value)
+          ? "blue"
+          : "";
+  return <span className={`${styles.status} ${styles[tone] || ""}`}>{statusLabel(value)}</span>;
+}
+
+function Metric({ icon: Icon, value, label, hint, alert }) {
+  return <div className={`${styles.staffMetric} ${alert ? styles.staffMetricAlert : ""}`}>
+    <Icon size={17} aria-hidden="true" />
+    <strong>{value}</strong>
+    <span>{label}</span>
+    <small>{hint}</small>
+  </div>;
+}
+
+function StaffQAOverview({
+  project,
+  workspace,
+  tasks,
+  summary,
+  personalRows,
+  events,
+  issues,
+  today,
+  loading,
+  procedureBusy,
+  onRefresh,
+  onDownloadProcedure,
+  onOpenAction,
+  onOpenDate,
+  onOpenGovernance,
+  regulatoryRoles,
+  onSetTab,
+  onSetStage,
+}) {
+  const nextActions = staffList(personalRows).slice(0, 6);
+  const nextDates = staffList(events).filter(event => event.date && !staffIsAccepted(event)).slice(0, 4);
+  const openIssues = staffList(issues).filter(issue => !issue.verifiedAt);
+  const stageRows = catalogue.stages.map(stage => {
+    const stageTasks = tasks.filter(task => task.stageId === stage.id);
+    const applicable = stageTasks.filter(task => task.status !== "na_approved");
+    const complete = applicable.filter(isAccepted).length;
+    return { ...stage, total: applicable.length, complete, percent: applicable.length ? Math.round(complete / applicable.length * 100) : 0 };
+  });
+  const firstName = project?.name || "Selected project";
+
+  return <div className={styles.staffOverview}>
+    <aside className={styles.staffRail} aria-label="Project QA navigation">
+      <div className={styles.staffRailBrand}><img src="/ec-qa-logo.png" alt="Ecology Consulting" /><span>Internal QA</span></div>
+      <div className={styles.staffRailProject}><span>PROJECT</span><strong>{firstName}</strong><small>{project?.project_number || project?.projectNumber || "Project number not recorded"}</small></div>
+      <nav>
+        <button type="button" className={styles.staffRailActive}><ClipboardCheck size={16} />Overview</button>
+        <button type="button" onClick={() => onSetTab("stages")}><FileCheck2 size={16} />QA stages</button>
+        <button type="button" onClick={() => onSetTab("reviews")}><Users size={16} />Reviews & approvals{summary.reviews + summary.approvals > 0 && <b>{summary.reviews + summary.approvals}</b>}</button>
+        <button type="button" onClick={() => onSetTab("fieldwork")}><CheckCircle2 size={16} />Fieldwork readiness</button>
+        <button type="button" onClick={() => onSetTab("dates")}><CalendarDays size={16} />QA dates</button>
+        <button type="button" onClick={() => onSetTab("audit")}><FileText size={16} />Audit history</button>
+      </nav>
+      <button type="button" className={styles.staffRailLink} onClick={onOpenGovernance}><Users size={15} />Governance & delegations<ArrowRight size={13} /></button>
+    </aside>
+
+    <main className={styles.staffMain}>
+      <header className={styles.staffHeader}>
+        <div><p className={styles.eyebrow}>Staff workspace / Project QA</p><h1>{firstName}</h1><p>Independent review, named authority and retained decisions in one place.</p></div>
+        <div className={styles.actions}><button type="button" className={styles.button} onClick={onDownloadProcedure} disabled={procedureBusy}><FileText size={14} />{procedureBusy ? "Downloading…" : "QA procedure"}</button><button type="button" className={styles.button} onClick={onRefresh} disabled={loading}><RefreshCw size={14} />Refresh</button></div>
+      </header>
+
+      <section className={styles.staffHero} aria-label="Project QA completion">
+        <div><span className={styles.eyebrow}>QA completion</span><strong>{summary.percentage}%</strong><p>{summary.accepted} of {summary.total} applicable controls accepted · {summary.naApproved} authorised N/A</p></div>
+        <div className={styles.staffProgress}><span style={{ width: `${Math.min(100, Math.max(0, summary.percentage))}%` }} /></div>
+        <div className={styles.staffHeroMeta}><span>Workspace v{workspace?.version || "—"}</span><span>Last saved server-side</span></div>
+      </section>
+
+      <section className={styles.staffMetrics} aria-label="QA summary">
+        <Metric icon={ClipboardCheck} value={summary.mandatory} label="Mandatory outstanding" hint="Acceptance still required" alert={summary.mandatory > 0} />
+        <Metric icon={Clock3} value={summary.overdue} label="Overdue tasks" hint={`As at ${today}`} alert={summary.overdue > 0} />
+        <Metric icon={FileCheck2} value={summary.reviews} label="Pending reviews" hint="Independent technical review" />
+        <Metric icon={ShieldAlert} value={summary.blockers} label="Blocking issues" hint="Major or critical, unverified" alert={summary.blockers > 0} />
+      </section>
+
+      <div className={styles.staffContentGrid}>
+        <section className={styles.staffPanel}>
+          <div className={styles.panelHeading}><div><h2>Your next actions</h2><p>Only current, permission-checked actions for your signed-in identity.</p></div><button type="button" className={styles.linkButton} onClick={() => onSetTab("reviews")}>View all <ArrowRight size={13} /></button></div>
+          {nextActions.length ? <div className={styles.staffActionList}>{nextActions.map(item => <button type="button" className={styles.staffAction} key={`${item.kind}:${item.id}:${item.version}`} onClick={() => onOpenAction(item)}><span className={styles.staffActionIcon}><FileCheck2 size={15} /></span><span><strong>{item.title}</strong><small>{item.kind} · {item.id} · {statusLabel(item.phase)}</small></span><span className={styles.staffActionEnd}><SmallStatus value={item.status} /><ArrowRight size={14} /></span></button>)}</div> : <div className={styles.staffEmpty}>No current personal QA actions for your signed-in identity.</div>}
+        </section>
+
+        <section className={styles.staffPanel}>
+          <div className={styles.panelHeading}><div><h2>Upcoming QA dates</h2><p>Project deadlines and decision dates.</p></div><button type="button" className={styles.linkButton} onClick={() => onSetTab("dates")}>Calendar <ArrowRight size={13} /></button></div>
+          {nextDates.length ? <div className={styles.staffDateList}>{nextDates.map(event => <button type="button" className={styles.staffDate} key={event.id} onClick={() => onOpenDate(event)}><span className={styles.staffDateBadge}>{new Date(event.date).getUTCDate()}</span><span><strong>{event.title}</strong><small>{event.type} · {event.person || "Project milestone"}</small></span><span className={styles.staffDateWhen}>{new Intl.DateTimeFormat("en-AU", { month: "short", timeZone: "UTC" }).format(new Date(event.date))}</span></button>)}</div> : <div className={styles.staffEmpty}>No upcoming QA dates have been recorded.</div>}
+        </section>
+      </div>
+
+      <section className={styles.staffPanel}>
+        <div className={styles.panelHeading}><div><h2>Project lifecycle</h2><p>Open a stage to inspect controls, evidence and assigned decision roles.</p></div><button type="button" className={styles.linkButton} onClick={() => onSetTab("stages")}>Stage explorer <ArrowRight size={13} /></button></div>
+        <div className={styles.staffStageGrid}>{stageRows.map(stage => <button type="button" className={styles.staffStage} key={stage.id} onClick={() => onSetStage(stage.id)}><span className={styles.staffStageNo}>{stage.id}</span><span><strong>{stage.title}</strong><small>{stage.complete} / {stage.total} applicable accepted</small><span className={styles.staffStageBar}><i style={{ width: `${stage.percent}%` }} /></span></span><ArrowRight size={15} /></button>)}</div>
+      </section>
+
+      <section className={styles.staffBottomGrid}>
+        <section className={styles.staffPanel}><div className={styles.panelHeading}><div><h2>Deliverable QA</h2><p>{staffList(workspace?.deliverableQA?.components).length} components · {staffList(workspace?.deliverableQA?.outputs).length} outputs</p></div><button type="button" className={styles.linkButton} onClick={() => onSetTab("deliverables")}>Open QA <ArrowRight size={13} /></button></div><div className={styles.staffCallout}><CheckCircle2 size={18} /><span><strong>{statusLabel(workspace?.deliverableQA?.status || "not_started")}</strong><small>Shared project checks and separate acceptance for each output.</small></span></div></section>
+        <section className={styles.staffPanel}><div className={styles.panelHeading}><div><h2>Issues & changes</h2><p>Resolution and independent verification remain separate events.</p></div><button type="button" className={styles.linkButton} onClick={() => onSetTab("issues")}>View issues <ArrowRight size={13} /></button></div><div className={`${styles.staffCallout} ${openIssues.length ? styles.staffCalloutAlert : ""}`}><ShieldAlert size={18} /><span><strong>{openIssues.length ? `${openIssues.length} issue${openIssues.length === 1 ? "" : "s"} requiring attention` : "No open QA issues"}</strong><small>{openIssues.length ? "Open major issues block affected and downstream gates." : "No unverified issue records are currently blocking the workspace."}</small></span></div></section>
+      </section>
+      <section className={styles.staffRegulatory} aria-label="Regulatory watch">
+        <div><p className={styles.eyebrow}>Regulatory watch</p><h2>Animal Research Authority conditions</h2><p>Only the approved application and current ARA scope may be used. Survey locations, methods, other participants and subcontractors must be notified before work commences where required by the Secretary&apos;s ACEC.</p></div>
+        <div className={styles.staffRegulatoryMeta}><span><strong>Principal Investigator</strong>{regulatoryRoles?.principalInvestigator || "Not recorded"}</span><span><strong>Overseeing Senior Ecologists</strong>{regulatoryRoles?.seniorEcologists || "Not recorded"}</span><span><strong>Accredited Assessors</strong>{regulatoryRoles?.assessors || "Not recorded"}</span></div>
+        <button type="button" className={styles.linkButton} onClick={() => onSetStage("00")}>Inspect Stage 00 controls <ArrowRight size={13} /></button>
+      </section>
+    </main>
+  </div>;
+}
+
 const DEFINITIONS = catalogue.stages.flatMap(stage => stage.sections.flatMap(section => section.tasks.map(task => ({
   ...task,
   stageId: stage.id,
@@ -882,7 +1020,9 @@ export default function ProjectQADashboard({
     <p className={styles.note}>Configuration saved means named governance has been retained, not that every activity is allocated or approved. Each form saves its own audited change. Continue does not save an open form or approve G0; project activation still requires the server-checked commencement gate.</p>
     <div className={styles.actions}><Button icon={Users} onClick={() => openDetail({ kind: "governance" })}>Configure governance &amp; delegations</Button><Button icon={ListChecks} onClick={() => setTab("stages")}>Allocate QA activities</Button><Button icon={ShieldCheck} onClick={() => openDetail({ kind: "gate", id: "G0" })}>Configure commencement gate</Button></div>
   </section>;
+  const renderStaffOverview = workspace && staffMode && !embedded && !setupMode && !detail && !action ? <StaffQAOverview project={project} workspace={workspace} tasks={tasks} summary={summary} personalRows={personalRows} events={events} issues={workspace.issues} today={today} loading={loading} procedureBusy={procedureBusy} regulatoryRoles={{ principalInvestigator: name(governance.assessorId), seniorEcologists: [governance.seniorEcologistId, ...(list(governance.delegatingAuthorityIds) || [])].filter(Boolean).map(name).join(", "), assessors: [governance.assessorId].filter(Boolean).map(name).join(", ") }} onRefresh={() => load({ silent: true })} onDownloadProcedure={downloadProcedure} onOpenAction={openCurrentAction} onOpenDate={openEvent} onOpenGovernance={() => openDetail({ kind: "governance" })} onSetTab={setTab} onSetStage={id => { setStageId(id); setTab("stages"); }} /> : null;
   const detailTitle = action?.title || (selectedTask ? selectedTask.title : detail?.kind === "gate" ? `${detail.id} · ${GATE_NAMES[detail.id]}` : detail?.kind === "plan" ? workspace?.plans?.[detail.id]?.title || "Controlled plan" : detail?.kind === "governance" ? "Governance & delegated authority" : detail?.record?.title || "QA record");
+  if (renderStaffOverview) return <article className={`${styles.root} ${styles.staffRoot}`} data-qa-context="staff-overview" aria-busy={loading || busy}><div className={styles.body}>{error && <div className={styles.error} role="alert"><strong>Action could not be completed</strong><p>{error.message}</p></div>}{(pendingRefresh || childDirty) && <div className={styles.notice} role="status"><p>{pendingRefresh ? "A server refresh is pending. Your exact-version draft is retained; signing is paused until you reconcile." : "Local QA input is retained. Background reconciliation is deferred while you edit."}</p></div>}{message && <p className={styles.success} role="status">{message}</p>}{renderStaffOverview}</div></article>;
   return <article className={`${styles.root} ${embedded ? styles.embedded : ""}`} data-qa-context={setupMode ? "setup" : embedded ? "tracker" : "standalone"} aria-busy={loading || busy}>{readOnly && <div className={styles.previewBanner}>Design preview · illustrative data · no live project changes</div>}<header className={styles.header}><div className={styles.topline}><img src="/ec-qa-logo.png" className={styles.logo} alt="Ecology Consulting" /><div className={styles.breadcrumb}><span>{embedded ? setupMode ? "Initiate & plan · Step 6" : "Project Tracker" : "Project Operations"}</span><ChevronRight size={12} /><strong>{staffMode && !workspace ? "My QA tasks" : "Internal QA"}</strong></div></div><div className={styles.headingRow}><div><p className={styles.eyebrow}><ShieldCheck size={14} />Project quality assurance</p><Heading>{setupMode ? "QA process setup" : embedded ? "Internal QA" : workspace ? project.name || "Project Internal QA" : staffMode ? "My QA tasks" : "Project QA overview"}</Heading>{embedded && <p className={styles.embeddedProject}>{project.name || "Selected project"}</p>}<p className={styles.subtitle}>{workspace ? <><span className={styles.projectNumber}>{project.project_number || project.projectNumber || project.number || "Number not recorded"}</span>{project.client_name || project.clientName || project.client || "Client not recorded"} · {workspace.projectType} · Template {workspace.templateVersion}</> : "Independent review. Named authority. A retained record of every decision."}</p></div><div className={styles.actions}>{onBack && <Button icon={ArrowLeft} onClick={onBack}>Back</Button>}{!projectId && selectedProjectId && !readOnly && <Button icon={ArrowLeft} disabled={busy} onClick={() => {
             setSelectedProjectId(null);
             setDetail(null);
