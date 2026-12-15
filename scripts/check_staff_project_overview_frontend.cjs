@@ -150,6 +150,19 @@ check(
   overrun.includes("-7.5 h") && overrun.includes("-$1,250.00"),
   "negative remaining hours and budgets stay negative",
 );
+check(
+  overview.financialTone(20, 100) === "healthy" &&
+    overview.financialTone(10, 100) === "watch" &&
+    overview.financialTone(-1, 100) === "over" &&
+    overview.financialTone(null, 100) === "unavailable",
+  "budget and hours thresholds classify healthy, near-limit, overrun and unavailable values",
+);
+check(
+  overrun.includes('data-financial-tone="over"') &&
+    overrun.includes("10% or less remaining") &&
+    overrun.includes("Over budget"),
+  "financial status colours are labelled in the project overview",
+);
 const absent = markup(overview.ProjectBrief, {
   project: data.details["illustrative-restoration"],
   visibility: data.visibility,

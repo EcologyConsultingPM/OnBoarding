@@ -68,6 +68,14 @@ const label = (value) =>
   STATUS_LABELS[value] || String(value || "Not recorded").replaceAll("_", " ");
 const percent = (value) =>
   number(value) === null ? null : Math.max(0, Math.min(100, Number(value)));
+export function financialTone(remaining, budget) {
+  const balance = number(remaining);
+  const baseline = number(budget);
+  if (balance === null || baseline === null) return "unavailable";
+  if (balance < 0) return "over";
+  if (baseline === 0 || balance / baseline <= 0.1) return "watch";
+  return "healthy";
+}
 
 export function formatOverviewHours(value) {
   const amount = number(value);
@@ -200,6 +208,14 @@ function QASummary({ qa }) {
 }
 export function ProjectBrief({ project, visibility }) {
   const financials = project.financials;
+  const hoursTone = financialTone(
+    financials?.remainingHours,
+    financials?.budgetHours,
+  );
+  const budgetTone = financialTone(
+    financials?.remainingBudget,
+    financials?.budget,
+  );
   return (
     <>
       <section className={styles.section}>
@@ -247,23 +263,15 @@ export function ProjectBrief({ project, visibility }) {
             <Wallet size={19} />
           </div>
           <div className={styles.metrics}>
-            <div>
+            <div className={`${styles.financialMetric} ${styles[hoursTone]}`} data-financial-tone={hoursTone}>
               <span>Hours remaining</span>
-              <strong
-                className={
-                  number(financials?.remainingHours) < 0 ? styles.negative : ""
-                }
-              >
+              <strong>
                 {formatOverviewHours(financials?.remainingHours)}
               </strong>
             </div>
-            <div>
+            <div className={`${styles.financialMetric} ${styles[budgetTone]}`} data-financial-tone={budgetTone}>
               <span>Budget remaining</span>
-              <strong
-                className={
-                  number(financials?.remainingBudget) < 0 ? styles.negative : ""
-                }
-              >
+              <strong>
                 {formatOverviewBudget(financials?.remainingBudget)}
               </strong>
             </div>
@@ -283,6 +291,11 @@ export function ProjectBrief({ project, visibility }) {
               <span>Recorded spend</span>
               <strong>{formatOverviewBudget(financials?.actualSpend)}</strong>
             </div>
+          </div>
+          <div className={styles.budgetLegend} role="note" aria-label="Budget status colours">
+            <span className={`${styles.legendItem} ${styles.healthy}`}>On track</span>
+            <span className={`${styles.legendItem} ${styles.watch}`}>10% or less remaining</span>
+            <span className={`${styles.legendItem} ${styles.over}`}>Over budget</span>
           </div>
           <p className={styles.note}>
             Project totals, not your personal allocation. A negative balance
@@ -897,19 +910,25 @@ export default function StaffProjectOverview({ previewData = null }) {
                   <ChevronRight size={15} />
                 </div>
                 <strong>{item.name}</strong>
-                <span className={styles.client}>
+                    <span className={styles.client}>
                   {item.clientName || "Client not recorded"}
                 </span>
                 {visibility.tracker ? (
                   <div className={styles.cardBalances}>
-                    <span>
+                    <span
+                      className={`${styles.financialBalance} ${styles[financialTone(item.financials?.remainingHours, item.financials?.budgetHours)]}`}
+                      data-financial-tone={financialTone(item.financials?.remainingHours, item.financials?.budgetHours)}
+                    >
                       <Clock3 size={12} />
                       {formatOverviewHours(
                         item.financials?.remainingHours,
                       )}{" "}
                       left
                     </span>
-                    <span>
+                    <span
+                      className={`${styles.financialBalance} ${styles[financialTone(item.financials?.remainingBudget, item.financials?.budget)]}`}
+                      data-financial-tone={financialTone(item.financials?.remainingBudget, item.financials?.budget)}
+                    >
                       {formatOverviewBudget(item.financials?.remainingBudget)}{" "}
                       left
                     </span>
