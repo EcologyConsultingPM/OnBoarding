@@ -1065,3 +1065,230 @@
 .root .lockedNote { color: #704a22; font-size: 14px; line-height: 1.6; }
 .root .iconButton { min-width: 44px; min-height: 44px; }
 .root .pagination button { min-height: 44px; padding: 6px; }
+
+/* Dark Ecology Consulting workspace: keep My Projects aligned with the project QA dashboard. */
+.root {
+  --green: #b7e2ad;
+  --teal: #b4dcfa;
+  --blue: #b4dcfa;
+  --earth: #f1d29c;
+  --ink: #f1f6ef;
+  --muted: #c5d4c9;
+  --line: #527661;
+  width: min(calc(100% - 48px), 1490px);
+  max-width: none;
+  margin: 24px auto 60px;
+  padding: 22px 24px 38px;
+  color: var(--ink);
+  background: linear-gradient(145deg, #071f16, #103721 58%, #0b2d1e);
+  border: 1px solid rgba(183, 226, 173, 0.22);
+  border-radius: 18px;
+  box-shadow: 0 24px 60px rgba(0, 16, 10, 0.38);
+}
+.root .hero {
+  margin: 0 0 18px;
+  padding: 20px 22px 24px;
+  border: 1px solid rgba(183, 226, 173, 0.2);
+  border-radius: 13px;
+  background: linear-gradient(120deg, rgba(4, 30, 19, 0.92), rgba(22, 73, 48, 0.78));
+}
+.root .brandline,
+.root .hero p,
+.root .directoryHint,
+.root .client,
+.root .viewOnly,
+.root .pagination,
+.root .note,
+.root .loading,
+.root .empty,
+.root .detailFooter,
+.root .facts dt,
+.root .metrics span,
+.root .progress > div:first-child,
+.root .smallStats,
+.root .scheduleMeta,
+.root .schedule li > div > span,
+.root .stageList small,
+.root .tableWrap small,
+.root .team div > span {
+  color: var(--muted);
+}
+.root .hero h1,
+.root .detailHeader h2,
+.root .section h3,
+.root .directoryHead h2,
+.root .team strong,
+.root .tableWrap td > strong,
+.root .stageList strong,
+.root .metrics strong,
+.root .smallStats strong {
+  color: var(--ink);
+}
+.root .brandline img { filter: none; }
+.root .brandline i { background: var(--green); }
+.root .secondaryButton,
+.root .heroActions :global(.workspace-nav__home),
+.root .heroActions :global(.workspace-nav__button) {
+  color: var(--ink);
+  background: rgba(23, 62, 45, 0.9);
+  border-color: rgba(183, 226, 173, 0.38);
+}
+.root .secondaryButton:hover,
+.root .heroActions :global(.workspace-nav__home):hover,
+.root .heroActions :global(.workspace-nav__button):hover {
+  color: var(--ink);
+  background: var(--hover, #234b38);
+}
+.root .previewBanner {
+  color: var(--blue);
+  background: rgba(65, 151, 208, 0.12);
+  border-color: rgba(180, 220, 250, 0.35);
+}
+.root .previewBanner a { color: var(--blue); }
+.root .accessNote {
+  margin-bottom: 18px;
+  color: var(--muted);
+  background: rgba(183, 226, 173, 0.08);
+  border-left-color: var(--green);
+}
+.root .workspace { gap: 16px; }
+.root .directory,
+.root .detail {
+  background: #0d2b1d;
+  border-color: rgba(183, 226, 173, 0.24);
+  box-shadow: 0 16px 38px rgba(0, 15, 9, 0.28);
+}
+.root .directory { padding: 18px 14px 12px; }
+.root .directoryHead h2 > span {
+  color: var(--green);
+  background: rgba(183, 226, 173, 0.13);
+}
+.root .iconButton,
+.root .search {
+  color: var(--muted);
+  background: #103721;
+  border-color: rgba(183, 226, 173, 0.25);
+}
+.root .search input { color: var(--ink); }
+.root .search:focus-within,
+.root button:focus-visible,
+.root a:focus-visible,
+.root input:focus-visible { outline-color: var(--green); }
+.root .projectCard {
+  color: var(--ink);
+  background: #103721;
+  border-color: rgba(183, 226, 173, 0.2);
+}
+.root .projectCard:hover:not(:disabled) {
+  background: #173e2d;
+  border-color: rgba(183, 226, 173, 0.46);
+}
+.root .projectCard.selected {
+  background: #234b38;
+  border-color: var(--green);
+  box-shadow: inset 3px 0 var(--green);
+}
+.root .member,
+.root .textLink,
+.root .pagination button,
+.root .sectionTitle > svg,
+.root .gates > div > strong { color: var(--green); }
+.root .readLabel { color: var(--muted); }
+.root .cardBalances {
+  color: var(--muted);
+  border-top-color: rgba(183, 226, 173, 0.22);
+}
+.root .cardQA { color: var(--muted); }
+.root .detailHeader {
+  background: #103721;
+  border-bottom-color: rgba(183, 226, 173, 0.22);
+}
+.root .detailBadges { gap: 10px; }
+.root .badge.green,
+.root .badge.blue,
+.root .badge.earth {
+  border: 1px solid transparent;
+}
+.root .badge.green { color: var(--green); background: rgba(183, 226, 173, 0.13); border-color: rgba(183, 226, 173, 0.3); }
+.root .badge.blue { color: var(--blue); background: rgba(180, 220, 250, 0.12); border-color: rgba(180, 220, 250, 0.28); }
+.root .badge.earth { color: var(--earth); background: rgba(241, 210, 156, 0.13); border-color: rgba(241, 210, 156, 0.3); }
+.root .tabs { border-bottom-color: rgba(183, 226, 173, 0.22); }
+.root .tabs > button { color: var(--muted); }
+.root .tabs > button.activeTab { color: var(--green); border-color: var(--green); }
+.root .tabs button > span { color: var(--green); background: rgba(183, 226, 173, 0.13); }
+.root .panel { background: #0d2b1d; }
+.root .section + .section { border-top-color: rgba(183, 226, 173, 0.22); }
+.root .description { color: var(--muted); }
+.root .facts > div { border-bottom-color: rgba(183, 226, 173, 0.18); }
+.root .metrics {
+  background: rgba(183, 226, 173, 0.25);
+  border-color: rgba(183, 226, 173, 0.25);
+}
+.root .metrics > div { background: #103721; }
+.root .metrics > div:nth-child(-n + 2) { background: #173e2d; }
+.root .metrics .financialMetric { border-left: 3px solid transparent; }
+.root .metrics .financialMetric.healthy { border-left-color: var(--green); background: rgba(183, 226, 173, 0.12); }
+.root .metrics .financialMetric.watch { border-left-color: var(--earth); background: rgba(241, 210, 156, 0.13); }
+.root .metrics .financialMetric.over { border-left-color: #ffc6ba; background: rgba(255, 198, 186, 0.13); }
+.root .metrics .financialMetric.unavailable { border-left-color: var(--muted); }
+.root .metrics .financialMetric.healthy strong,
+.root .financialBalance.healthy { color: var(--green); }
+.root .metrics .financialMetric.watch strong,
+.root .financialBalance.watch { color: var(--earth); }
+.root .metrics .financialMetric.over strong,
+.root .financialBalance.over { color: #ffc6ba; }
+.root .metrics .financialMetric.unavailable strong,
+.root .financialBalance.unavailable { color: var(--muted); }
+.root .financialBalance {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+}
+.root .budgetLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.root .legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.root .legendItem::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: currentColor;
+}
+.root .legendItem.healthy { color: var(--green); }
+.root .legendItem.watch { color: var(--earth); }
+.root .legendItem.over { color: #ffc6ba; }
+.root .warning {
+  color: var(--earth);
+  background: rgba(241, 210, 156, 0.13);
+  border: 1px solid rgba(241, 210, 156, 0.24);
+}
+.root .track { background: #234b38; }
+.root .track > span { background: var(--green); }
+.root .gates > div,
+.root .team li,
+.root .tableWrap,
+.root .tableWrap td { border-color: rgba(183, 226, 173, 0.22); }
+.root .avatar { color: var(--green); background: rgba(183, 226, 173, 0.13); }
+.root .you { color: var(--green); background: rgba(183, 226, 173, 0.13); }
+.root .tableWrap th { color: var(--muted); background: #173e2d; }
+.root .schedule li:not(:last-child):before { background: #527661; }
+.root .scheduleDot { border-color: var(--green); background: #103721; }
+.root .scheduleDot.milestone { background: #234b38; }
+.root .stageList { border-top-color: rgba(183, 226, 173, 0.22); }
+.root .stageList > div { border-bottom-color: rgba(183, 226, 173, 0.16); }
+.root .detailFooter { background: #071f16; border-top-color: rgba(183, 226, 173, 0.2); }
+.root .empty { background: rgba(183, 226, 173, 0.06); border-color: rgba(183, 226, 173, 0.28); }
+.root .error { color: #ffc6ba; background: rgba(255, 198, 186, 0.12); border-color: rgba(255, 198, 186, 0.28); }
+.root .lockedNote { color: var(--earth); }
