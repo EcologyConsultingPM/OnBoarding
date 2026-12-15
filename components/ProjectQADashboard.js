@@ -6,10 +6,154 @@ import { PROJECT_SOURCES_CHANGED, signalProjectSourceChange } from "../lib/proje
 import { useAuth } from "../lib/AuthProvider";
 import catalogue from "../lib/qa/catalogue.json";
 import { qaConfigurationSummary, qaCurrentActions } from "../lib/qa/configuration.mjs";
-import { qaStageProcess, qaGatePresentation } from "../lib/qa/process.mjs";
 import { ESTABLISHMENT_REGULATORY_TASK, REGULATORY_CONSIDERATIONS, ANIMAL_ETHICS_EVIDENCE } from "../lib/qa/regulatory.mjs";
 import styles from "./ProjectQADashboard.module.css";
 import DeliverableQAWorkspace from "./DeliverableQAWorkspace";
+
+const accepted = ["approved", "closed"];
+const labels = {
+  assigned: "Assigned",
+  in_progress: "In progress",
+  submitted: "Submitted for review",
+  resubmitted: "Resubmitted",
+  review_in_progress: "Review in progress",
+  amendments_required: "Amendments required",
+  awaiting_approval: "Awaiting approval",
+  approved: "Approved",
+  closed: "Closed",
+  na_proposed: "N/A proposed",
+  na_approved: "N/A authorised",
+  not_started: "Not started",
+  active: "Active",
+  blocked: "Blocked",
+  complete: "Complete",
+};
+
+const staffList = value => Array.isArray(value) ? value : value && typeof value === "object" ? Object.values(value) : [];
+const statusLabel = value => labels[value] || String(value || "Not recorded").replaceAll("_", " ");
+const staffIsAccepted = task => accepted.includes(task?.status);
+
+function SmallStatus({ value }) {
+  const tone = ["approved", "closed", "na_approved", "complete"].includes(value)
+    ? "green"
+    : ["blocked", "amendments_required", "critical", "major"].includes(value)
+      ? "red"
+      : ["awaiting_approval", "na_proposed", "pending"].includes(value)
+        ? "amber"
+    : ["assigned", "in_progress", "submitted", "resubmitted", "review_in_progress", "active"].includes(value)
+          ? "blue"
+          : "";
+  return <span className={`${styles.status} ${styles[tone] || ""}`}>{statusLabel(value)}</span>;
+}
+
+function Metric({ icon: Icon, value, label, hint, alert }) {
+  return <div className={`${styles.staffMetric} ${alert ? styles.staffMetricAlert : ""}`}>
+    <Icon size={17} aria-hidden="true" />
+    <strong>{value}</strong>
+    <span>{label}</span>
+    <small>{hint}</small>
+  </div>;
+}
+
+function StaffQAOverview({
+  project,
+  workspace,
+  tasks,
+  summary,
+  personalRows,
+  events,
+  issues,
+  today,
+  loading,
+  procedureBusy,
+  onRefresh,
+  onDownloadProcedure,
+  onOpenAction,
+  onOpenDate,
+  onOpenGovernance,
+  regulatoryRoles,
+  onSetTab,
+  onSetStage,
+}) {
+  const nextActions = staffList(personalRows).slice(0, 6);
+  const nextDates = staffList(events).filter(event => event.date && !staffIsAccepted(event)).slice(0, 4);
+  const openIssues = staffList(issues).filter(issue => !issue.verifiedAt);
+  const stageRows = catalogue.stages.map(stage => {
+    const stageTasks = tasks.filter(task => task.stageId === stage.id);
+    const applicable = stageTasks.filter(task => task.status !== "na_approved");
+    const complete = applicable.filter(isAccepted).length;
+    return { ...stage, total: applicable.length, complete, percent: applicable.length ? Math.round(complete / applicable.length * 100) : 0 };
+  });
+  const activeStageIndex = stageRows.findIndex(stage => stage.total > stage.complete);
+  stageRows.forEach((stage, index) => {
+    stage.status = stage.total > 0 && stage.complete === stage.total ? "complete" : activeStageIndex === -1 || index === activeStageIndex ? "active" : "blocked";
+  });
+  const firstName = project?.name || "Selected project";
+
+  return <div className={styles.staffOverview}>
+    <aside className={styles.staffRail} aria-label="Project QA navigation">
+      <div className={styles.staffRailBrand}><img src="/ec-qa-logo.png" alt="Ecology Consulting" /><span>Internal QA</span></div>
+      <div className={styles.staffRailProject}><span>PROJECT</span><strong>{firstName}</strong><small>{project?.project_number || project?.projectNumber || "Project number not recorded"}</small></div>
+      <nav>
+        <button type="button" className={styles.staffRailActive}><ClipboardCheck size={16} />Overview</button>
+        <button type="button" onClick={() => onSetTab("stages")}><FileCheck2 size={16} />QA stages</button>
+        <button type="button" onClick={() => onSetTab("reviews")}><Users size={16} />Reviews & approvals{summary.reviews + summary.approvals > 0 && <b>{summary.reviews + summary.approvals}</b>}</button>
+        <button type="button" onClick={() => onSetTab("fieldwork")}><CheckCircle2 size={16} />Fieldwork readiness</button>
+        <button type="button" onClick={() => onSetTab("dates")}><CalendarDays size={16} />QA dates</button>
+        <button type="button" onClick={() => onSetTab("audit")}><FileText size={16} />Audit history</button>
+      </nav>
+      <button type="button" className={styles.staffRailLink} onClick={onOpenGovernance}><Users size={15} />Governance & delegations<ArrowRight size={13} /></button>
+    </aside>
+
+    <main className={styles.staffMain}>
+      <header className={styles.staffHeader}>
+        <div><p className={styles.eyebrow}>Staff workspace / Project QA</p><h1>{firstName}</h1><p>Independent review, named authority and retained decisions in one place.</p></div>
+        <div className={styles.actions}><button type="button" className={styles.button} onClick={onDownloadProcedure} disabled={procedureBusy}><FileText size={14} />{procedureBusy ? "Downloading…" : "QA procedure"}</button><button type="button" className={styles.button} onClick={onRefresh} disabled={loading}><RefreshCw size={14} />Refresh</button></div>
+      </header>
+
+      <section className={styles.staffHero} aria-label="Project QA completion">
+        <div><span className={styles.eyebrow}>QA completion</span><strong>{summary.percentage}%</strong><p>{summary.accepted} of {summary.total} applicable controls accepted · {summary.naApproved} authorised N/A</p></div>
+        <div className={styles.staffProgress}><span style={{ width: `${Math.min(100, Math.max(0, summary.percentage))}%` }} /></div>
+        <div className={styles.staffHeroMeta}><span>Workspace v{workspace?.version || "—"}</span><span>Last saved server-side</span></div>
+      </section>
+
+      <section className={styles.staffMetrics} aria-label="QA summary">
+        <Metric icon={ClipboardCheck} value={summary.mandatory} label="Mandatory outstanding" hint="Acceptance still required" alert={summary.mandatory > 0} />
+        <Metric icon={Clock3} value={summary.overdue} label="Overdue tasks" hint={`As at ${today}`} alert={summary.overdue > 0} />
+        <Metric icon={FileCheck2} value={summary.reviews} label="Pending reviews" hint="Independent technical review" />
+        <Metric icon={ShieldAlert} value={summary.blockers} label="Blocking issues" hint="Major or critical, unverified" alert={summary.blockers > 0} />
+      </section>
+
+      <div className={styles.staffContentGrid}>
+        <section className={styles.staffPanel}>
+          <div className={styles.panelHeading}><div><h2>Your next actions</h2><p>Only current, permission-checked actions for your signed-in identity.</p></div><button type="button" className={styles.linkButton} onClick={() => onSetTab("reviews")}>View all <ArrowRight size={13} /></button></div>
+          {nextActions.length ? <div className={styles.staffActionList}>{nextActions.map(item => <button type="button" className={styles.staffAction} key={`${item.kind}:${item.id}:${item.version}`} onClick={() => onOpenAction(item)}><span className={styles.staffActionIcon}><FileCheck2 size={15} /></span><span><strong>{item.title}</strong><small>{item.kind} · {item.id} · {statusLabel(item.phase)}</small></span><span className={styles.staffActionEnd}><SmallStatus value={item.status} /><ArrowRight size={14} /></span></button>)}</div> : <div className={styles.staffEmpty}>No current personal QA actions for your signed-in identity.</div>}
+        </section>
+
+        <section className={styles.staffPanel}>
+          <div className={styles.panelHeading}><div><h2>Upcoming QA dates</h2><p>Project deadlines and decision dates.</p></div><button type="button" className={styles.linkButton} onClick={() => onSetTab("dates")}>Calendar <ArrowRight size={13} /></button></div>
+          {nextDates.length ? <div className={styles.staffDateList}>{nextDates.map(event => <button type="button" className={styles.staffDate} key={event.id} onClick={() => onOpenDate(event)}><span className={styles.staffDateBadge}>{new Date(event.date).getUTCDate()}</span><span><strong>{event.title}</strong><small>{event.type} · {event.person || "Project milestone"}</small></span><span className={styles.staffDateWhen}>{new Intl.DateTimeFormat("en-AU", { month: "short", timeZone: "UTC" }).format(new Date(event.date))}</span></button>)}</div> : <div className={styles.staffEmpty}>No upcoming QA dates have been recorded.</div>}
+        </section>
+      </div>
+
+      <section className={styles.staffPanel}>
+        <div className={styles.panelHeading}><div><h2>Project lifecycle</h2><p>Open a stage to inspect controls, evidence and assigned decision roles.</p></div><button type="button" className={styles.linkButton} onClick={() => onSetTab("stages")}>Stage explorer <ArrowRight size={13} /></button></div>
+        <div className={styles.staffStageGrid}>{stageRows.map(stage => <button type="button" className={`${styles.staffStage} ${styles[`staffStage${stage.status[0].toUpperCase()}${stage.status.slice(1)}`]}`} key={stage.id} onClick={() => onSetStage(stage.id)}><span className={styles.staffStageNo}>{stage.id}</span><span><strong>{stage.title}</strong><small>{stage.complete} / {stage.total} applicable accepted</small><span className={styles.staffStageBar}><i style={{ width: `${stage.percent}%` }} /></span></span><span className={styles.staffStageStatus}><SmallStatus value={stage.status} /><ArrowRight size={15} /></span></button>)}</div>
+      </section>
+
+      <section className={styles.staffBottomGrid}>
+        <section className={styles.staffPanel}><div className={styles.panelHeading}><div><h2>Deliverable QA</h2><p>{staffList(workspace?.deliverableQA?.components).length} components · {staffList(workspace?.deliverableQA?.outputs).length} outputs</p></div><button type="button" className={styles.linkButton} onClick={() => onSetTab("deliverables")}>Open QA <ArrowRight size={13} /></button></div><div className={styles.staffCallout}><CheckCircle2 size={18} /><span><strong>{statusLabel(workspace?.deliverableQA?.status || "not_started")}</strong><small>Shared project checks and separate acceptance for each output.</small></span></div></section>
+        <section className={styles.staffPanel}><div className={styles.panelHeading}><div><h2>Issues & changes</h2><p>Resolution and independent verification remain separate events.</p></div><button type="button" className={styles.linkButton} onClick={() => onSetTab("issues")}>View issues <ArrowRight size={13} /></button></div><div className={`${styles.staffCallout} ${openIssues.length ? styles.staffCalloutAlert : ""}`}><ShieldAlert size={18} /><span><strong>{openIssues.length ? `${openIssues.length} issue${openIssues.length === 1 ? "" : "s"} requiring attention` : "No open QA issues"}</strong><small>{openIssues.length ? "Open major issues block affected and downstream gates." : "No unverified issue records are currently blocking the workspace."}</small></span></div></section>
+      </section>
+      <section className={styles.staffRegulatory} aria-label="Regulatory watch">
+        <div><p className={styles.eyebrow}>Regulatory watch</p><h2>Animal Research Authority conditions</h2><p>Only the approved application and current ARA scope may be used. Survey locations, methods, other participants and subcontractors must be notified before work commences where required by the Secretary&apos;s ACEC.</p></div>
+        <div className={styles.staffRegulatoryMeta}><span><strong>Principal Investigator</strong>{regulatoryRoles?.principalInvestigator || "Not recorded"}</span><span><strong>Overseeing Senior Ecologists</strong>{regulatoryRoles?.seniorEcologists || "Not recorded"}</span><span><strong>Accredited Assessors</strong>{regulatoryRoles?.assessors || "Not recorded"}</span></div>
+        <button type="button" className={styles.linkButton} onClick={() => onSetStage("00")}>Inspect Stage 00 controls <ArrowRight size={13} /></button>
+      </section>
+    </main>
+  </div>;
+}
+
 const DEFINITIONS = catalogue.stages.flatMap(stage => stage.sections.flatMap(section => section.tasks.map(task => ({
   ...task,
   stageId: stage.id,
@@ -50,11 +194,6 @@ const issueStatus = issue => issue.verifiedAt ? "verified" : issue.resolvedAt ? 
 const ACCEPTED = ["approved", "closed", "na_approved"];
 const REVIEW = ["submitted", "resubmitted", "review_in_progress"];
 const LABELS = {
-  passed: "Pass",
-  na: "N/A",
-  not_assessed: "Not assessed",
-  pending_review: "Pending review",
-  pending_approval: "Pending approval",
   not_started: "Not started",
   assigned: "Assigned",
   in_progress: "In progress",
@@ -77,11 +216,12 @@ const LABELS = {
   resolved: "Resolved — verification pending",
   revoked: "Revoked",
   expired: "Expired",
-  submitted_release: "Submitted"
+  submitted_release: "Submitted",
+  active: "Active",
+  blocked: "Blocked",
+  complete: "Complete"
 };
-const TABS = [["dashboard", "Overview", ClipboardCheck], ["stages", "Stages & checks", ListChecks], ["deliverables", "Deliverable QA", FileText], ["reviews", "Reviews & approvals", FileCheck2]];
-const MORE_VIEWS = [["fieldwork", "Fieldwork readiness"], ["evidence", "Evidence & references"], ["issues", "Issues & changes"], ["audit", "Audit history"], ["dates", "QA dates"]];
-const STAGE_GATE = { "00": "G0", "01": "G1", "02": "G1", "03": "G2", "04": "G2", "05": "G2", "06": "G2", "07": "G3", "08": "G3", "09": "G4", "10": "GF" };
+const TABS = [["dashboard", "Overview", ClipboardCheck], ["deliverables", "Deliverable QA", FileText], ["stages", "Stage explorer", ListChecks], ["reviews", "Reviews & approvals", FileCheck2], ["fieldwork", "Fieldwork readiness", Users], ["evidence", "Evidence & references", FolderOpen], ["issues", "Issues & changes", ShieldAlert], ["audit", "Audit history", History], ["dates", "QA dates", CalendarDays]];
 const list = value => Array.isArray(value) ? value : value && typeof value === "object" ? Object.values(value) : [];
 const display = value => LABELS[value] || String(value || "Not recorded").replaceAll("_", " ");
 const isAccepted = task => ACCEPTED.includes(task?.status);
@@ -132,7 +272,7 @@ const safeUrl = value => {
 };
 const text = value => typeof value === "string" ? value : value?.message || value?.reason || value?.title || value?.code || "Prerequisite outstanding";
 function tone(status) {
-  return ACCEPTED.includes(status) || ["passed", "na", "accepted", "acknowledged", "verified"].includes(status) ? "green" : ["blocked", "amendments_required", "critical", "major", "revoked", "expired"].includes(status) ? "red" : ["pending_approval", "awaiting_approval", "na_proposed", "ready", "pending", "resolved"].includes(status) ? "amber" : ["pending_review", "in_progress", "submitted", "resubmitted", "assigned", "review_in_progress"].includes(status) ? "blue" : "";
+  return ACCEPTED.includes(status) || ["accepted", "acknowledged", "verified"].includes(status) ? "green" : ["blocked", "amendments_required", "critical", "major", "revoked", "expired"].includes(status) ? "red" : ["awaiting_approval", "na_proposed", "ready", "pending", "resolved"].includes(status) ? "amber" : ["in_progress", "submitted", "resubmitted", "assigned", "review_in_progress"].includes(status) ? "blue" : "";
 }
 function Status({
   value,
@@ -194,6 +334,17 @@ function acceptedSummary(workspace, now) {
     blockers: list(workspace?.issues).filter(issue => ["major", "critical"].includes(issue.severity) && !["verified", "closed"].includes(issue.status)).length
   };
 }
+function portfolioStageSummary(workspace) {
+  const stages = catalogue.stages.map(stage => {
+    const tasks = list(workspace?.tasks).filter(task => task.stageId === stage.id);
+    const applicable = tasks.filter(task => task.status !== "na_approved");
+    const acceptedCount = applicable.filter(isApplicableAccepted).length;
+    const status = !tasks.length ? "Not configured" : acceptedCount === applicable.length && applicable.length ? "Complete" : acceptedCount ? "In progress" : "Not started";
+    return { ...stage, tasks, total: applicable.length, accepted: acceptedCount, status };
+  });
+  const current = stages.find(stage => stage.total > stage.accepted) || stages.at(-1) || { id: "—", title: "Not configured", status: "Not configured", total: 0, accepted: 0 };
+  return { ...current, percentage: current.total ? Math.round(current.accepted / current.total * 100) : 0 };
+}
 export function deliverableQADates(workspace, name, staffAudience = false) {
   return ["component", "output"].flatMap(kind => Object.entries(workspace?.deliverableQA?.[kind === "component" ? "components" : "outputs"] || {}).map(([id, item]) => {
     const itemId = item.id || id;
@@ -219,6 +370,7 @@ export default function ProjectQADashboard({
   staffMode = false,
   embedded = false,
   setupMode = false,
+  portfolioMode = false,
   onWorkspaceChange = null
 }) {
   const auth = useAuth(true);
@@ -609,16 +761,7 @@ export default function ProjectQADashboard({
     ...(workspace?.gates?.[id] || {}),
     ...gateSummary(id)
   });
-  const gatePresentation = gate => qaGatePresentation(
-    workspace?.gates?.[gate.id] || gate,
-    readOnly && typeof gate.ready === "boolean" ? gate : gateSummary(gate.id),
-    data?.deliverableSourceCurrent !== false && data?.summary?.deliverableSourceCurrent !== false
-  );
-  const gateStatus = gate => gatePresentation(gate).status;
-  const stageProcess = qaStageProcess(catalogue.stages, workspace);
-  const openStage = id => {
-    setStageId(id); setTab("stages"); setSearch(""); setStatusFilter("all"); setRoleFilter("all");
-  };
+  const gateStatus = gate => gate.ready === false ? "blocked" : gate.approvedAt || gate.status === "approved" ? "approved" : gate.ready === true || gate.canApprove === true || gate.status === "ready" ? "ready" : gate.status === "awaiting_approval" ? "awaiting_approval" : "blocked";
   const validDelegation = scope => list(workspace?.delegations).some(delegation => delegation.delegateId === userId && delegation.acceptedAt && !delegation.revokedAt && delegation.status !== "revoked" && new Date(delegation.effectiveFrom).getTime() <= Date.now() && new Date(delegation.expiresAt).getTime() > Date.now() && list(delegation.scopes).some(value => value === scope || value === `stage:${scope.startsWith("plan:") ? "02" : scope.split(".")[0]}`));
   const audit = list(data?.audit).slice().sort((a, b) => String(b.at || b.created_at || b.timestamp).localeCompare(String(a.at || a.created_at || a.timestamp)));
   const events = tasks.filter(task => task.dueDate).map(task => ({
@@ -730,9 +873,8 @@ export default function ProjectQADashboard({
         const stageTasks = tasks.filter(task => task.stageId === item.id);
         const count = stageTasks.filter(isApplicableAccepted).length;
         const naCount = stageTasks.filter(task => task.status === "na_approved").length;
-        const outcome = stageProcess.find(row => row.id === item.id);
-        return <button type="button" key={item.id} className={`${styles.stageButton} ${item.id === stageId ? styles.stageSelected : ""}`} aria-pressed={item.id === stageId} onClick={() => setStageId(item.id)}><span className={styles.stageNum}>{item.id}</span><span><strong>{item.title}</strong><Status value={outcome?.status || "not_assessed"} label={outcome?.label} /><small>{count} / {stageTasks.length - naCount} applicable · {naCount} N/A authorised</small></span></button>;
-      })}</aside><section className={styles.stageContent}><div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Stage {stage.id}</p><h2>{stage.title}</h2></div><span className={styles.pill}>{tasks.filter(task => task.stageId === stage.id).length} controls</span></div><div className={styles.stageOutcome} aria-label="Selected stage outcome"><Status value={stageProcess.find(item => item.id === stage.id)?.status || "not_assessed"} label={stageProcess.find(item => item.id === stage.id)?.label} /><span>{stageProcess.find(item => item.id === stage.id)?.reason}</span><Button onClick={() => openDetail({ kind: "gate", id: STAGE_GATE[stage.id] })}>Inspect {STAGE_GATE[stage.id]} approval</Button></div><p className={styles.objective}>{stage.objective}</p>{stage.id === "00" && !setupMode && renderRegulatory}{stage.id !== "00" && gateStatus(gateRecord("G0")) !== "approved" && <div className={styles.notice}><LockKeyhole size={13} aria-hidden="true" /> G0 has not authorised technical commencement. Permitted planning can be prepared; acceptance remains subject to gate prerequisites.</div>}{filters}{stage.sections.map((section, index) => {
+        return <button type="button" key={item.id} className={`${styles.stageButton} ${item.id === stageId ? styles.stageSelected : ""}`} aria-pressed={item.id === stageId} onClick={() => setStageId(item.id)}><span className={styles.stageNum}>{item.id}</span><span><strong>{item.title}</strong><small>{count} / {stageTasks.length - naCount} applicable · {naCount} N/A</small></span></button>;
+      })}</aside><section className={styles.stageContent}><div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Stage {stage.id}</p><h2>{stage.title}</h2></div><span className={styles.pill}>{tasks.filter(task => task.stageId === stage.id).length} controls</span></div><p className={styles.objective}>{stage.objective}</p>{stage.id === "00" && !setupMode && renderRegulatory}{stage.id !== "00" && gateStatus(gateRecord("G0")) !== "approved" && <div className={styles.notice}><LockKeyhole size={13} aria-hidden="true" /> G0 has not authorised technical commencement. Permitted planning can be prepared; acceptance remains subject to gate prerequisites.</div>}{filters}{stage.sections.map((section, index) => {
         const rows = filtered.filter(task => task.sectionId === section.id);
         const allRows = tasks.filter(task => task.sectionId === section.id);
         return <details className={styles.taskSection} key={`${stage.id}:${section.id}`} open={index === 0 || Boolean(search)}><summary><span className={styles.sectionSummary}><ChevronRight size={14} aria-hidden="true" />{section.title}</span><span className={styles.count}>{allRows.filter(isApplicableAccepted).length}/{allRows.filter(task => task.status !== "na_approved").length} applicable · {allRows.filter(task => task.status === "na_approved").length} N/A · {rows.length} shown</span></summary>{taskTable(rows)}</details>;
@@ -831,29 +973,24 @@ export default function ProjectQADashboard({
   };
   const renderPortfolio = () => {
     const rows = list(currentPortfolio?.projects).filter(item => !search || `${item.name} ${item.client_name || item.clientName || ""} ${item.project_number || item.projectNumber || ""}`.toLowerCase().includes(search.toLowerCase()));
-    return <section className={styles.card}><div className={styles.panelHeading}><div><h2>{staffMode ? "Your authorised projects" : "Project QA overview"}</h2><p>{staffMode ? "Project access and personal allocations are checked by the server." : "Select a project to inspect its independent review, authority and release controls."}</p></div></div><div className={styles.filters}><label className={styles.search}><span className={styles.srOnly}>Search authorised projects</span><Search size={14} /><input className={styles.input} placeholder="Search project, number or client" value={search} onChange={event => setSearch(event.target.value)} /></label><label className={styles.field}><span className={styles.srOnly}>Select project</span><select className={styles.select} value="" onChange={event => {
+    return <section className={`${styles.card} ${portfolioMode ? styles.portfolioQaCard : ""}`}><div className={styles.panelHeading}><div><p className={styles.eyebrow}>{portfolioMode ? "Portfolio control · quality assurance" : "Authorised project QA"}</p><h2>{portfolioMode ? "Portfolio QA status overview" : staffMode ? "Your authorised projects" : "Project QA overview"}</h2><p>{portfolioMode ? "All active projects, current QA stage, status and named allocation in one view." : staffMode ? "Project access and personal allocations are checked by the server." : "Select a project to inspect its independent review, authority and release controls."}</p></div></div><div className={styles.filters}><label className={styles.search}><span className={styles.srOnly}>Search authorised projects</span><Search size={14} /><input className={styles.input} placeholder="Search project, number or client" value={search} onChange={event => setSearch(event.target.value)} /></label><label className={styles.field}><span className={styles.srOnly}>Select project</span><select className={styles.select} value="" onChange={event => {
             if (event.target.value) {
               setSelectedProjectId(event.target.value);
               setSearch("");
             }
-          }}><option value="">Choose a project…</option>{list(currentPortfolio?.projects).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div><div className={styles.stack}>{rows.map(item => {
-          const s = item.workspace ? acceptedSummary(item.workspace, today) : null;
-          const itemActions = qaCurrentActions(item.workspace).filter(row => row.actorId === userId);
-          return <div className={styles.record} key={item.id}><div className={styles.recordHeader}><div><span className={styles.eyebrow}>{item.project_number || item.projectNumber || "Project record"}</span><h3>{item.name}</h3><p>{item.client_name || item.clientName || "Client not recorded"}</p></div><Button icon={ArrowRight} onClick={() => {
+          }}><option value="">Choose a project…</option>{list(currentPortfolio?.projects).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>{portfolioMode && <div className={styles.portfolioQaLegend}><span><i className={styles.portfolioQaDot} />Current QA stage</span><span><i className={`${styles.portfolioQaDot} ${styles.portfolioQaDotAmber}`} />In progress / review</span><span><i className={`${styles.portfolioQaDot} ${styles.portfolioQaDotRed}`} />Action required</span></div>}<div className={styles.portfolioQaRows} role="table" aria-label="Portfolio QA status"><div className={styles.portfolioQaHeader} role="row"><span role="columnheader">Project</span><span role="columnheader">Current QA stage</span><span role="columnheader">Status</span><span role="columnheader">Allocated staff</span><span role="columnheader">Action</span></div><div className={styles.stack}>{rows.map(item => {
+            const s = item.workspace ? acceptedSummary(item.workspace, today) : null;
+            const stage = item.workspace ? portfolioStageSummary(item.workspace) : null;
+            const allocated = list(currentPortfolio?.staff).filter(person => person.projectId === item.id);
+            const stageTone = stage?.status === "Complete" ? "green" : stage?.status === "In progress" ? "amber" : stage?.status === "Not configured" ? "red" : "";
+            return <div className={`${styles.portfolioQaRow} ${stageTone ? styles[`portfolioQaRow${stageTone[0].toUpperCase()}${stageTone.slice(1)}`] : ""}`} role="row" key={item.id}><div className={styles.portfolioQaProject} role="cell"><span className={styles.eyebrow}>{item.project_number || item.projectNumber || "Project record"}</span><strong>{item.name}</strong><small>{item.client_name || item.clientName || "Client not recorded"}</small></div><div className={styles.portfolioQaStage} role="cell"><strong>Stage {stage?.id || "—"}</strong><span>{stage?.title || "QA workspace unavailable"}</span><small>{stage ? `${stage.accepted}/${stage.total} accepted · ${stage.percentage}%` : "Refresh to check"}</small></div><div className={styles.portfolioQaStatus} role="cell">{stage ? <Status value={stage.status === "Complete" ? "approved" : stage.status === "In progress" ? "in_progress" : stage.status === "Not configured" ? "blocked" : "not_started"} label={stage.status} /> : <Status value="blocked" label="Unavailable" />}<small>{s ? `${s.overdue} overdue · ${s.reviews + s.approvals} reviews / approvals` : "QA summary unavailable"}</small></div><div className={styles.portfolioQaPeople} role="cell">{allocated.length ? allocated.slice(0, 4).map(person => <span key={`${item.id}:${person.id}`}><Users size={12} />{person.name}{person.role ? ` · ${person.role}` : ""}</span>) : <span className={styles.portfolioQaUnassigned}>No active allocation recorded</span>}{allocated.length > 4 && <small>+{allocated.length - 4} more allocated staff</small>}</div><div className={styles.portfolioQaAction} role="cell"><Button icon={ArrowRight} onClick={() => {
                 setSelectedProjectId(item.id);
                 setSearch("");
                 setStageId("00");
-              }}>Open Internal QA</Button></div>{s ? <div className={styles.recordMeta}><span>Applicable completion<strong>{s.accepted}/{s.total} · {s.percentage}%</strong><small>{s.naApproved} N/A authorised</small></span><span>Overdue / review queue<strong>{s.overdue} overdue · {s.reviews} reviews · {s.approvals} approvals</strong></span></div> : <p>QA summary not available for this record.</p>}{item.deliverableSourceCurrent === false && <p className={styles.notice}>Saved deliverables changed — gate readiness is blocked pending a revised authorised QA plan.</p>}{staffMode && item.workspace && <div className={styles.stack} style={{
-              marginTop: 12
-            }}>{itemActions.slice(0, 6).map(row => <button key={`${row.kind}:${row.id}`} type="button" className={styles.sideItem} onClick={() => {
-  setSelectedProjectId(item.id); setSearch(""); openedQueryTask.current = "";
-  if (row.kind === "task") { setStageId(DEFINITION_MAP[row.id]?.stageId || "00"); setPendingTask(row.id); }
-  else if (["component", "output", "qa-plan"].includes(row.kind)) { setTab("deliverables"); if (row.kind !== "qa-plan") setDeliverableFocus({ kind: row.kind, id: row.id, requestKey: Date.now() }); }
-  else { setTab(row.kind === "plan" ? "fieldwork" : "dashboard"); setPendingTask({ kind: row.kind, id: row.id }); }
-}}><strong>{row.kind === "task" ? DEFINITION_MAP[row.id]?.title || row.title : row.title}</strong><small>{row.kind} · {row.id} · v{row.version} · {display(row.phase)} · {display(row.status)}</small></button>)}{!itemActions.length && <p className={styles.note}>No current personal QA actions in this project.</p>}</div>}</div>;
-        })}</div>{!rows.length && <Empty title="No authorised projects to display">Only projects returned by the permission-checked API are shown. Adjust your search or ask the project manager to confirm your allocation.</Empty>}<div className={styles.actions} style={{
+              }}>{portfolioMode ? "Open project QA" : "Open Internal QA"}</Button>{item.deliverableSourceCurrent === false && <small className={styles.portfolioQaWarning}>Saved deliverables changed — revise the authorised QA plan.</small>}</div></div>;
+            })}</div></div>{!rows.length && <Empty title="No authorised projects to display">Only projects returned by the permission-checked API are shown. Adjust your search or ask the project manager to confirm your allocation.</Empty>}{!portfolioMode && <div className={styles.actions} style={{
         marginTop: 16
-      }}><Button icon={ChevronLeft} disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - 25))}>Previous</Button><span className={styles.note}>Projects {list(currentPortfolio?.projects).length ? offset + 1 : 0}–{offset + list(currentPortfolio?.projects).length}</span><Button icon={ChevronRight} disabled={loading || !(currentPortfolio?.pagination?.hasMore === true)} onClick={() => setOffset(offset + 25)}>Next</Button></div></section>;
+      }}><Button icon={ChevronLeft} disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - 25))}>Previous</Button><span className={styles.note}>Projects {list(currentPortfolio?.projects).length ? offset + 1 : 0}–{offset + list(currentPortfolio?.projects).length}</span><Button icon={ChevronRight} disabled={loading || !(currentPortfolio?.pagination?.hasMore === true)} onClick={() => setOffset(offset + 25)}>Next</Button></div>}</section>;
   };
   const renderTaskDetail = task => <><div className={styles.inline}><Status value={task.status} /><span className={styles.pill}>Evidence/work v{task.version || 0} · {task.applicability}</span></div><section className={styles.drawerSection}><h3>Requirement & acceptance criteria</h3><p>{task.description || task.definition.title}</p><ul className={styles.list}>{task.acceptance_criteria.map((criterion, index) => <li key={index}>{criterion}</li>)}</ul>{task.source_type === "added_control" && <p>Added control from the detailed fieldwork briefing/release requirements.</p>}{task.requirementResponse && <p>Stage 00 requirement response: <strong>{task.requirementResponse}</strong>. This is separate from workflow acceptance.</p>}</section><section className={styles.drawerSection}><h3><Users size={15} />Named allocation</h3><div className={styles.recordMeta}><span>Responsible<strong>{name(task.ownerId)}</strong></span><span>Independent reviewer<strong>{name(task.reviewerId)}</strong></span><span>Delegated approver<strong>{name(task.approverId)}</strong></span><span>Catalogue default roles<strong>{task.default_owner_role} / {task.default_reviewer_role}</strong></span></div>{canManage && !task.restricted && !CONTROLLED_TASKS[task.id] && <div className={styles.actions}><Button icon={Settings2} disabled={busy || conflict} onClick={() => taskAction("assign_task", task, "Allocate responsible, reviewer and approver")}>Edit allocation & due date</Button></div>}</section><section className={styles.drawerSection}><h3><CalendarDays size={15} />Work & decision dates</h3><div className={styles.recordMeta}>{[["Planned start", task.plannedStart], ["Due", task.dueDate], ["Work completed", task.completedAt], ["Reviewed", task.reviewedAt], ["Approved", task.approvedAt], ["Closed", task.closedAt]].map(([label, value]) => <span key={label}>{label}<strong>{date(value, !["Due", "Planned start"].includes(label))}</strong></span>)}</div><p className={styles.note}>Decision timestamps and identities are captured by the server, not typed into this form.</p></section><section className={styles.drawerSection}><h3><FolderOpen size={15} />Evidence & controlled versions</h3><p>Required evidence:</p><ul className={styles.list}>{task.required_evidence.map((item, index) => <li key={index}>{item}</li>)}</ul>{renderEvidence(task.evidence)}{personalActions && !task.restricted && !CONTROLLED_TASKS[task.id] && userId === task.ownerId && <div className={styles.actions}><Button icon={Plus} disabled={busy || conflict} onClick={() => taskAction("add_evidence", task, "Retain a controlled evidence link")}>{isAccepted(task) ? "Link revised controlled evidence" : "Link controlled evidence"}</Button></div>}{list(task.snapshots).length > 0 && <details><summary>Inspect retained accepted snapshots</summary><pre style={{
           fontSize: 10,
@@ -887,58 +1024,37 @@ export default function ProjectQADashboard({
             delegationId: delegation.id,
             title: "Revoke delegation with reason"
           })}>Revoke delegation</Button>}</div>}</div>)}{!list(workspace?.delegations).length && <p>No scoped delegations recorded. Admin access alone never grants technical signing authority.</p>}</section></>;
-  const nextStage = stageProcess.find(item => !["passed", "na"].includes(item.status));
-  const nextBlockingControl = nextStage?.status === "blocked" ? tasks.find(item => item.stageId === nextStage.id && (item.status === "amendments_required" || list(item.comments).some(comment => comment.blocking && !comment.verifiedAt))) : null;
-  const nextBlockingIssue = nextStage?.status === "blocked" ? list(workspace?.issues).find(item => !item.verifiedAt && !["verified", "closed"].includes(item.status) && (item.severity === "critical" || item.severity === "major" && item.stageId === nextStage.id)) : null;
-  const nextControl = nextBlockingControl || (nextStage?.nextTaskId ? tasks.find(item => item.id === nextStage.nextTaskId) : null);
-  const nextCurrent = nextControl ? actionRows.find(item => item.kind === "task" && item.id === nextControl.id)
-    || actionRows.find(item => item.kind === "gate" && item.id === CONTROLLED_TASKS[nextControl.id]) : null;
-  const nextGateId = Object.keys(GATE_NAMES).find(id => gateStatus(gateRecord(id)) !== "approved");
-  const governanceMissing = !governance.projectManagerId || !governance.seniorEcologistId;
-  const nextTitle = governanceMissing ? "Confirm project governance and QA allocations"
-    : nextBlockingIssue ? `${nextBlockingIssue.resolvedAt ? "Independently verify issue closure" : "Resolve blocking QA issue"}: ${nextBlockingIssue.restricted ? "Restricted QA issue" : nextBlockingIssue.title || nextBlockingIssue.id}`
-    : nextBlockingControl ? `${nextBlockingControl.status === "amendments_required" ? "Amend current work" : "Resolve blocking review comments"}: ${nextBlockingControl.restricted ? "Restricted QA control" : nextBlockingControl.title}`
-    : nextCurrent ? `${nextCurrent.phase === "review" ? "Independent review" : nextCurrent.phase === "approval" ? "Delegated approval decision" : "Complete allocated work"}: ${nextCurrent.title}`
-    : nextControl ? `${nextControl.restricted ? "Inspect restricted QA control" : nextControl.title}`
-    : nextGateId ? `Resolve ${nextGateId} ${GATE_NAMES[nextGateId]} requirements`
-    : "Inspect the final report lifecycle";
-  const nextDescription = governanceMissing ? "Confirm the Project Manager, Senior Ecologist and independent delegates before allocating QA work."
-    : nextBlockingIssue ? `${nextBlockingIssue.id} · ${nextStage.reason} Resolution and independent verification remain separate.`
-    : nextBlockingControl ? `${nextBlockingControl.id} · ${nextStage.reason} ${nextBlockingControl.ownerId ? `Responsible: ${name(nextBlockingControl.ownerId)}.` : "A responsible person has not been allocated."}`
-    : nextCurrent ? `${nextCurrent.kind} ${nextCurrent.id} · ${display(nextCurrent.phase)} · Responsible now: ${name(nextCurrent.actorId)}. Open the current record for its requirements and controlled action.`
-    : nextControl ? `${nextControl.id} · ${nextStage.reason} ${nextControl.ownerId ? `Responsible: ${name(nextControl.ownerId)}.` : "A responsible person has not been allocated."}`
-    : nextGateId ? gatePresentation(gateRecord(nextGateId)).reason || "Inspect the recorded decision and current release prerequisites."
-    : "Accepted checks and approval gates remain separate from certification, submission and archive records.";
-  const openNext = () => {
-    if (governanceMissing) openDetail({ kind: "governance" });
-    else if (nextBlockingIssue) setTab("issues");
-    else if (nextBlockingControl) { setStageId(nextStage.id); openDetail({ kind: "task", id: nextBlockingControl.id }); }
-    else if (nextCurrent) openCurrentAction(nextCurrent);
-    else if (nextControl) { setStageId(nextStage.id); openDetail({ kind: "task", id: nextControl.id }); }
-    else openDetail({ kind: "gate", id: nextGateId || "GF" });
-  };
-  const renderProcessOverview = <section className={styles.processOverview} aria-label="QA process and next action">
-    <div className={styles.setupSequence} aria-label="Project setup sequence"><strong>Project setup</strong><span>Step 5 · Schedule</span><ChevronRight size={13} aria-hidden="true" /><span>Step 6 · QA setup</span><ChevronRight size={13} aria-hidden="true" /><span>Step 7 · Review &amp; activate</span><small>Separate from technical QA Stages 00–10 below.</small></div>
-    <section className={styles.nextAction} aria-label="Next required action"><div><p className={styles.eyebrow}>Next required action{nextStage ? ` · Stage ${nextStage.id}` : ""}</p><h2>{nextTitle}</h2><p>{nextDescription}</p></div><Button primary icon={ArrowRight} onClick={openNext}>Open next requirement</Button></section>
-    <div className={styles.panelHeading}><div><h2>Stage process</h2><p>Open a stage to inspect its checks. Check acceptance does not approve a release gate.</p></div><Button onClick={() => openStage(nextStage?.id || stageId)}>Open stage checks</Button></div>
-    <ol className={styles.processStages} aria-label="Stage 00 to 10 process">{stageProcess.map(item => <li key={item.id}><button type="button" data-qa-stage={item.id} className={styles.processStage} aria-label={`Open Stage ${item.id} ${item.title}, ${item.label}`} onClick={() => openStage(item.id)}><span className={styles.stageNum}>Stage {item.id}</span><strong>{item.title}</strong><Status value={item.status} label={item.label} /><small>{item.accepted} / {item.applicable} applicable accepted · {item.naApproved} N/A authorised</small><small>{item.reason}</small></button></li>)}</ol>
-    <p className={styles.processLegend}><strong>Pass</strong> — applicable checks accepted. <strong>Blocked</strong> — a recorded blocker needs action. <strong>N/A</strong> — exclusion authorised. Not started and pending decisions stay distinct; an N/A proposal is not an authorised exclusion.</p>
-  </section>;
   const setup = qaConfigurationSummary(workspace, data?.summary);
   const Heading = embedded ? "h2" : "h1";
   const renderSetup = <section className={styles.setupPanel} aria-label="QA configuration readiness">
     <div className={styles.panelHeading}><div><h3>Ecology Consulting · QA process setup</h3><p>Configure the Stage 00–10 master pathway for this project before Review &amp; activate.</p></div><span className={styles.pill}>{setup.configured ? "Configuration saved" : "Configuration not saved"}</span></div>
     <ol className={styles.setupSteps}>
       <li><strong>Set named governance</strong><p>Confirm project type, Project Manager, Senior Ecologist and delegating authorities. No person is automatically allocated every task.</p></li>
-      <li><strong>Tailor each QA activity</strong><p>Use Stages & checks to allocate responsible, independent review and approval delegates with due dates. Conditional N/A needs a reason and an authorised decision.</p></li>
+      <li><strong>Tailor each QA activity</strong><p>Use Stage explorer to allocate responsible, independent review and approval delegates with due dates. Conditional N/A needs a reason and an authorised decision.</p></li>
       <li><strong>Prepare commencement approval</strong><p>Allocate the G0 roles, retain establishment evidence and complete its independent review and delegated approval. Mandatory requirements cannot be excluded.</p></li>
     </ol>
     <div className={styles.setupCounts}><span>Applicable controls<strong>{setup.applicable}</strong></span><span>Distinct named role allocations<strong>{setup.allocated} / {setup.applicable}</strong></span><span>Without a due date<strong>{setup.undated}</strong></span><span>N/A decisions<strong>{setup.naApproved} authorised · {setup.naPending} pending</strong></span></div>
     <p className={styles.note}>Configuration saved means named governance has been retained, not that every activity is allocated or approved. Each form saves its own audited change. Continue does not save an open form or approve G0; project activation still requires the server-checked commencement gate.</p>
     <div className={styles.actions}><Button icon={Users} onClick={() => openDetail({ kind: "governance" })}>Configure governance &amp; delegations</Button><Button icon={ListChecks} onClick={() => setTab("stages")}>Allocate QA activities</Button><Button icon={ShieldCheck} onClick={() => openDetail({ kind: "gate", id: "G0" })}>Configure commencement gate</Button></div>
   </section>;
+  const setupStageRows = catalogue.stages.map(item => {
+    const stageTasks = tasks.filter(task => task.stageId === item.id);
+    const applicable = stageTasks.filter(task => task.status !== "na_approved");
+    const acceptedCount = applicable.filter(isApplicableAccepted).length;
+    return { ...item, total: applicable.length, accepted: acceptedCount, status: applicable.length && acceptedCount === applicable.length ? "complete" : acceptedCount || item.id === "00" ? "active" : "blocked" };
+  });
+  const renderSetupSummary = <section className={styles.qaSetupSummary} aria-label="QA plan setup summary">
+    <div className={styles.qaSetupSummaryHead}><div><p className={styles.eyebrow}>Step 6 of 7 · QA process setup</p><h2>Set up the QA plan</h2><p>Confirm governance, allocate the staged QA pathway and prepare commencement. Saving setup does not approve release.</p></div><span className={`${styles.status} ${setup.configured ? styles.green : styles.amber}`}>{setup.configured ? "Configuration saved" : "Setup required"}</span></div>
+    <div className={styles.qaSetupSummaryGrid}><div><span className={styles.label}>Governance</span><strong>{setup.configured ? "Named governance saved" : "Required"}</strong><small>Project Manager, Senior Ecologist and delegates</small></div><div><span className={styles.label}>QA pathway</span><strong>{setup.allocated} / {setup.applicable} allocations</strong><small>{setup.undated} controls still need dates</small></div><div><span className={styles.label}>Commencement gate</span><strong>{qaConfigurationSummary(workspace, data?.summary).g0Approved ? "Approved" : "Blocked"}</strong><small>G0 approval remains separate from setup</small></div></div>
+    <div className={styles.qaSetupStageList}>{setupStageRows.map(item => <button type="button" key={item.id} className={`${styles.qaSetupStage} ${styles[`qaSetupStage${item.status[0].toUpperCase()}${item.status.slice(1)}`]}`} onClick={() => { setStageId(item.id); setTab("stages"); }}><span className={styles.qaSetupStageCode}>{item.id}</span><span><strong>{item.title}</strong><small>{item.accepted} / {item.total} applicable accepted</small></span><Status value={item.status} /></button>)}</div>
+    <div className={styles.actions}><Button icon={Users} onClick={() => openDetail({ kind: "governance" })}>Configure governance</Button><Button icon={ListChecks} onClick={() => setTab("stages")}>Allocate stage controls</Button><Button icon={ShieldCheck} onClick={() => openDetail({ kind: "gate", id: "G0" })}>Configure G0 gate</Button></div>
+    <details className={styles.qaSetupDetails}><summary>Open detailed QA plan setup</summary><p>Use the detailed controls only when you need to edit allocations, dates, evidence, regulatory checks or independent decisions.</p>{renderSetup}{renderRegulatory}</details>
+  </section>;
+  const overviewContext = staffMode && !embedded && !setupMode || embedded && !readOnly && !setupMode && tab === "dashboard";
+  const renderStaffOverview = workspace && overviewContext && !detail && !action ? <StaffQAOverview project={project} workspace={workspace} tasks={tasks} summary={summary} personalRows={personalRows} events={events} issues={workspace.issues} today={today} loading={loading} procedureBusy={procedureBusy} regulatoryRoles={{ principalInvestigator: name(governance.assessorId), seniorEcologists: [governance.seniorEcologistId, ...(list(governance.delegatingAuthorityIds) || [])].filter(Boolean).map(name).join(", "), assessors: [governance.assessorId].filter(Boolean).map(name).join(", ") }} onRefresh={() => load({ silent: true })} onDownloadProcedure={downloadProcedure} onOpenAction={openCurrentAction} onOpenDate={openEvent} onOpenGovernance={() => openDetail({ kind: "governance" })} onSetTab={setTab} onSetStage={id => { setStageId(id); setTab("stages"); }} /> : null;
   const detailTitle = action?.title || (selectedTask ? selectedTask.title : detail?.kind === "gate" ? `${detail.id} · ${GATE_NAMES[detail.id]}` : detail?.kind === "plan" ? workspace?.plans?.[detail.id]?.title || "Controlled plan" : detail?.kind === "governance" ? "Governance & delegated authority" : detail?.record?.title || "QA record");
-  return <article className={`${styles.root} ${embedded ? styles.embedded : ""}`} data-qa-context={setupMode ? "setup" : embedded ? "tracker" : "standalone"} aria-busy={loading || busy}>{readOnly && <div className={styles.previewBanner}>Design preview · illustrative data · no live project changes</div>}<header className={styles.header}><div className={styles.topline}><img src="/ec-qa-logo.png" className={styles.logo} alt="Ecology Consulting" /><div className={styles.breadcrumb}><span>{embedded ? setupMode ? "Initiate & plan · Step 6" : "Project Tracker" : "Project Operations"}</span><ChevronRight size={12} /><strong>{staffMode && !workspace ? "My QA tasks" : "Internal QA"}</strong></div></div><div className={styles.headingRow}><div><p className={styles.eyebrow}><ShieldCheck size={14} />Project quality assurance</p><Heading>{setupMode ? "QA process setup" : embedded ? "Internal QA" : workspace ? project.name || "Project Internal QA" : staffMode ? "My QA tasks" : "Project QA overview"}</Heading>{embedded && <p className={styles.embeddedProject}>{project.name || "Selected project"}</p>}<p className={styles.subtitle}>{workspace ? <><span className={styles.projectNumber}>{project.project_number || project.projectNumber || project.number || "Number not recorded"}</span>{project.client_name || project.clientName || project.client || "Client not recorded"} · {workspace.projectType} · Template {workspace.templateVersion}</> : "Independent review. Named authority. A retained record of every decision."}</p></div><div className={styles.actions}>{onBack && <Button icon={ArrowLeft} onClick={onBack}>Back</Button>}{!projectId && selectedProjectId && !readOnly && <Button icon={ArrowLeft} disabled={busy} onClick={() => {
+  if (renderStaffOverview) return <article className={`${styles.root} ${styles.staffRoot} ${embedded ? styles.embedded : ""}`} data-qa-context="staff-overview" aria-busy={loading || busy}><div className={styles.body}>{error && <div className={styles.error} role="alert"><strong>Action could not be completed</strong><p>{error.message}</p></div>}{(pendingRefresh || childDirty) && <div className={styles.notice} role="status"><p>{pendingRefresh ? "A server refresh is pending. Your exact-version draft is retained; signing is paused until you reconcile." : "Local QA input is retained. Background reconciliation is deferred while you edit."}</p></div>}{message && <p className={styles.success} role="status">{message}</p>}{renderStaffOverview}</div></article>;
+  return <article className={`${styles.root} ${embedded ? styles.embedded : ""} ${setupMode ? styles.setupRoot : ""}`} data-qa-context={setupMode ? "setup" : embedded ? "tracker" : "standalone"} aria-busy={loading || busy}>{readOnly && <div className={styles.previewBanner}>Design preview · illustrative data · no live project changes</div>}<header className={styles.header}><div className={styles.topline}><img src="/ec-qa-logo.png" className={styles.logo} alt="Ecology Consulting" /><div className={styles.breadcrumb}><span>{embedded ? setupMode ? "Initiate & plan · Step 6" : "Project Tracker" : "Project Operations"}</span><ChevronRight size={12} /><strong>{staffMode && !workspace ? "My QA tasks" : "Internal QA"}</strong></div></div><div className={styles.headingRow}><div><p className={styles.eyebrow}><ShieldCheck size={14} />Project quality assurance</p><Heading>{setupMode ? "QA process setup" : embedded ? "Internal QA" : workspace ? project.name || "Project Internal QA" : staffMode ? "My QA tasks" : "Project QA overview"}</Heading>{embedded && <p className={styles.embeddedProject}>{project.name || "Selected project"}</p>}<p className={styles.subtitle}>{workspace ? <><span className={styles.projectNumber}>{project.project_number || project.projectNumber || project.number || "Number not recorded"}</span>{project.client_name || project.clientName || project.client || "Client not recorded"} · {workspace.projectType} · Template {workspace.templateVersion}</> : "Independent review. Named authority. A retained record of every decision."}</p></div><div className={styles.actions}>{onBack && <Button icon={ArrowLeft} onClick={onBack}>Back</Button>}{!projectId && selectedProjectId && !readOnly && <Button icon={ArrowLeft} disabled={busy} onClick={() => {
             setSelectedProjectId(null);
             setDetail(null);
             setAction(null);
@@ -952,18 +1068,17 @@ export default function ProjectQADashboard({
   setChildDirty(false); setAction(null); setDetail(null); setConflict(false);
   editorState.current = {}; refreshDeferred.current = false; setDraftEpoch(previous => previous + 1);
   pendingPayload.current = null; setPendingRefresh(false); load({ silent: true });
-}}>Discard local drafts and refresh</Button></div>}{loading && workspace && <p className={styles.notice} role="status">Refreshing saved QA records; the workspace remains open.</p>}{message && <p className={styles.success} role="status">{message}</p>}{loading && !workspace ? <section className={styles.card}><Empty title="Loading authorised QA records…">Project access, workspace versions and decision capabilities are being checked.</Empty></section> : workspace ? <><nav className={styles.tabs} aria-label="Project QA views">{TABS.map(([id, label, Icon]) => <button type="button" key={id} className={`${styles.tab} ${tab === id ? styles.activeTab : ""}`} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}><Icon size={14} aria-hidden="true" />{label}</button>)}<select className={`${styles.select} ${styles.moreViews}`} aria-label="More QA tools" value={MORE_VIEWS.some(([id]) => id === tab) ? tab : ""} onChange={event => event.target.value && setTab(event.target.value)}><option value="">More</option>{MORE_VIEWS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></nav><section hidden={tab !== "dashboard"} aria-label="QA overview">{renderProcessOverview}{setupMode && <>{renderSetup}{renderRegulatory}</>}{!setupMode && tab === "dashboard" && <details className={styles.supplementary}><summary>Regulatory establishment references</summary>{renderRegulatory}</details>}<details className={styles.supplementary}><summary>Governance and project links</summary><section className={styles.governance} aria-label="Project governance summary"><div><span className={styles.label}>Project Manager</span><strong className={styles.metaValue}>{name(governance.projectManagerId)}</strong><span className={styles.metaSub}>Delivery & accountable allocation</span></div><div><span className={styles.label}>Overseeing Senior Ecologist</span><strong className={styles.metaValue}>{name(governance.seniorEcologistId)}</strong><span className={styles.metaSub}>Technical oversight & competence</span></div><div><span className={styles.label}>Primary external contact</span><strong className={styles.metaValue}>{project.client_contact || "Not recorded"}</strong><span className={styles.metaSub}>Saved project contact</span></div><div><span className={styles.label}>QA template & authority</span><strong className={styles.metaValue}>{workspace.templateVersion}</strong><span className={styles.metaSub}>{list(workspace?.delegations).filter(item => item.acceptedAt && !item.revokedAt).length} accepted delegation records</span></div><div className={styles.integrations}>{[[project.sharepoint_label || "Project folder", project.sharepoint_link, FolderOpen], ["DASH record", project.dash_url || project.dashUrl, FileText], ["Teams channel", project.teams_url || project.teamsUrl, Users], ["Timesheet", project.timesheetUrl, Clock3]].map(([label, url, Icon]) => <span className={styles.integration} key={label}><Icon size={13} aria-hidden="true" />{url ? <RecordLink url={url}>{label} · Link only</RecordLink> : `${label} · Not linked`}</span>)}</div></section></details><section className={styles.summary} aria-label="QA summary">{[["Applicable completion", `${summary.percentage}%`, `${summary.accepted} / ${summary.total} applicable · ${summary.naApproved} N/A authorised`, CheckCircle2, ""], ["Mandatory outstanding", summary.mandatory, "Applicable acceptance required", ListChecks, "statPending"], ["Overdue tasks", summary.overdue, "Sydney project date", Clock3, "statAlert"], ["Pending reviews", summary.reviews, "Independent technical review", FileCheck2, "statActive"], ["Pending approvals", summary.approvals, "Named delegated decisions", ShieldCheck, "statPending"], ["Acknowledgements", summary.acknowledgements, "Current person / plan / activity", Users, "statPending"], ["Blocking issues", summary.blockers, "Major or critical; unverified", ShieldAlert, "statAlert"]].map(([label, value, hint, Icon, className]) => <div className={`${styles.stat} ${value === 0 ? "" : styles[className] || ""}`} key={label}><Icon className={styles.statIcon} size={16} aria-hidden="true" /><strong>{value}</strong><span>{label}</span><small>{hint}</small>{label === "Applicable completion" && <div className={styles.progress}><span style={{
+}}>Discard local drafts and refresh</Button></div>}{loading && workspace && <p className={styles.notice} role="status">Refreshing saved QA records; the workspace remains open.</p>}{message && <p className={styles.success} role="status">{message}</p>}{loading && !workspace ? <section className={styles.card}><Empty title="Loading authorised QA records…">Project access, workspace versions and decision capabilities are being checked.</Empty></section> : workspace ? <><nav className={styles.tabs} aria-label="Project QA views">{TABS.map(([id, label, Icon]) => <button type="button" key={id} className={`${styles.tab} ${tab === id ? styles.activeTab : ""}`} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}><Icon size={14} aria-hidden="true" />{label}</button>)}</nav>{setupMode ? renderSetupSummary : null}{!setupMode && tab === "dashboard" && <details className={styles.supplementary}><summary>Regulatory establishment references</summary>{renderRegulatory}</details>}<details className={styles.supplementary}><summary>Governance and project links</summary><section className={styles.governance} aria-label="Project governance summary"><div><span className={styles.label}>Project Manager</span><strong className={styles.metaValue}>{name(governance.projectManagerId)}</strong><span className={styles.metaSub}>Delivery & accountable allocation</span></div><div><span className={styles.label}>Overseeing Senior Ecologist</span><strong className={styles.metaValue}>{name(governance.seniorEcologistId)}</strong><span className={styles.metaSub}>Technical oversight & competence</span></div><div><span className={styles.label}>Primary external contact</span><strong className={styles.metaValue}>{project.client_contact || "Not recorded"}</strong><span className={styles.metaSub}>Saved project contact</span></div><div><span className={styles.label}>QA template & authority</span><strong className={styles.metaValue}>{workspace.templateVersion}</strong><span className={styles.metaSub}>{list(workspace?.delegations).filter(item => item.acceptedAt && !item.revokedAt).length} accepted delegation records</span></div><div className={styles.integrations}>{[[project.sharepoint_label || "Project folder", project.sharepoint_link, FolderOpen], ["DASH record", project.dash_url || project.dashUrl, FileText], ["Teams channel", project.teams_url || project.teamsUrl, Users], ["Timesheet", project.timesheetUrl, Clock3]].map(([label, url, Icon]) => <span className={styles.integration} key={label}><Icon size={13} aria-hidden="true" />{url ? <RecordLink url={url}>{label} · Link only</RecordLink> : `${label} · Not linked`}</span>)}</div></section></details><section className={styles.summary} aria-label="QA summary">{[["Applicable completion", `${summary.percentage}%`, `${summary.accepted} / ${summary.total} applicable · ${summary.naApproved} N/A authorised`, CheckCircle2, ""], ["Mandatory outstanding", summary.mandatory, "Applicable acceptance required", ListChecks, "statPending"], ["Overdue tasks", summary.overdue, "Sydney project date", Clock3, "statAlert"], ["Pending reviews", summary.reviews, "Independent technical review", FileCheck2, "statActive"], ["Pending approvals", summary.approvals, "Named delegated decisions", ShieldCheck, "statPending"], ["Acknowledgements", summary.acknowledgements, "Current person / plan / activity", Users, "statPending"], ["Blocking issues", summary.blockers, "Major or critical; unverified", ShieldAlert, "statAlert"]].map(([label, value, hint, Icon, className]) => <div className={`${styles.stat} ${value === 0 ? "" : styles[className] || ""}`} key={label}><Icon className={styles.statIcon} size={16} aria-hidden="true" /><strong>{value}</strong><span>{label}</span><small>{hint}</small>{label === "Applicable completion" && <div className={styles.progress}><span style={{
                   width: `${summary.percentage}%`
-                }} /></div>}</div>)}</section><div className={styles.panelHeading}><div><h2>Approval gates</h2><p>Separate from stage checks. Ready for approval requires a named delegated decision before release.</p></div><span className={styles.count}>{Object.keys(GATE_NAMES).filter(id => gateStatus(gateRecord(id)) === "approved").length} / 6 approved</span></div><section className={styles.gates} aria-label="Project approval gates">{Object.entries(GATE_NAMES).map(([id, title]) => {
+                }} /></div>}</div>)}</section><div className={styles.panelHeading}><div><h2>Approval gates</h2><p>Approved is a recorded decision. Ready is a prerequisite assessment.</p></div><span className={styles.count}>{Object.keys(GATE_NAMES).filter(id => gateStatus(gateRecord(id)) === "approved").length} / 6 approved</span></div><section className={styles.gates} aria-label="Project approval gates">{Object.entries(GATE_NAMES).map(([id, title]) => {
               const gate = gateRecord(id);
-              const presentation = gatePresentation(gate);
-              const status = presentation.status;
+              const status = gateStatus(gate);
               const blockers = list(gate.blockers || gate.reasons);
               return <button type="button" key={id} className={`${styles.gate} ${status === "approved" ? styles.gateGreen : status === "ready" ? styles.gateBlue : styles.gateRed}`} onClick={() => openDetail({
                 kind: "gate",
                 id
-              })} aria-label={`Inspect ${id} ${title}, ${display(status)}`}><span className={styles.gateTop}><span className={styles.gateCode}>{id}</span>{status === "approved" ? <CheckCircle2 size={15} color="#b7e2ad" /> : <LockKeyhole size={14} color="#f1d29c" />}</span><span className={styles.gateTitle}>{title}</span><Status value={status} label={presentation.label} /><small>{status === "approved" ? date(gate.approvedAt || gate.approval?.at) : presentation.reason || (blockers.length ? `${blockers.length} blocker${blockers.length === 1 ? "" : "s"} · ${text(blockers[0])}` : "Inspect release prerequisites")}</small>{status !== "approved" && gate.status === "approved" && <small>Recorded approval · {date(gate.approvedAt || gate.approval?.at)} · not currently ready</small>}</button>;
-            })}</section><section className={styles.card}><div className={styles.panelHeading}><div><h2>Deliverable QA overview</h2><p>{list(workspace.deliverableQA?.components).length} components · {list(workspace.deliverableQA?.outputs).length} outputs · {display(workspace.deliverableQA?.status || "not_started")}</p></div><Button onClick={() => setTab("deliverables")}>Open Deliverable QA</Button></div></section></section><section className={styles.card} hidden={tab !== "deliverables"}><div className={styles.panelHeading}><div><h2>Deliverable QA</h2><p>Shared project checks and separate acceptance for each output.</p></div>{!readOnly && <Button onClick={exportPDF} disabled={pdfBusy || busy || !session?.access_token} icon={FileText}>{pdfBusy ? "Generating PDF…" : "Download landscape PDF"}</Button>}</div>{data?.deliverableSourceCurrent === false && <p className={styles.notice} role="alert">Saved deliverables have changed. Generate and authorise a revised QA plan before further acceptance.</p>}<DeliverableQAWorkspace key={`${workspace.projectId}:${userId || "preview"}:${draftEpoch}`} workspace={workspace} deliverables={data?.deliverables || []} library={data?.deliverableQALibrary} staff={staff} capabilities={childDirty ? draftPermissions.current.capabilities : capabilities} userId={userId} readOnly={readOnly} canManage={childDirty ? draftPermissions.current.canManage : canManage} onAction={mutate} busy={busy || conflict || pendingRefresh || revalidating} onDirtyChange={setChildDirty} active={tab === "deliverables"} focusTarget={deliverableFocus} /></section><div>{tab === "dashboard" ? <div className={styles.workspaceGrid}><section className={styles.card}><div className={styles.panelHeading}><h2>Current project actions</h2><Button onClick={() => setTab("stages")}>Open all stage checks</Button></div>{actionTable(personalRows.slice(0, 8))}</section>{renderSidebar}</div> : tab === "deliverables" ? null : tab === "stages" ? renderExplorer : tab === "reviews" ? <section className={styles.card}><div className={styles.panelHeading}><div><h2>Review & approval queue</h2><p>Independent technical reviews and delegated acceptance decisions.</p></div><select className={styles.select} aria-label="Queue type" value={queue} onChange={event => setQueue(event.target.value)}><option value="all">Reviews & approvals</option><option value="review">Review queue</option><option value="approval">Approval queue</option></select></div>{filters}{actionTable(actionRows.filter(item => ["review", "approval"].includes(item.phase) && (queue === "all" || queue === item.phase) && matchesCurrentAction(item)))}</section> : tab === "fieldwork" ? renderPlans : tab === "evidence" ? <section className={styles.card}><div className={styles.panelHeading}><div><h2>Evidence & technical references</h2><p>Controlled links, evidence versions and methodology-linked authorities.</p></div></div>{tasks.some(task => task.evidence?.length) ? tasks.filter(task => task.evidence?.length).map(task => <details className={styles.taskSection} key={task.id}><summary><span className={styles.sectionSummary}><ChevronRight size={14} />{task.id} · {task.title}</span><span className={styles.count}>{task.evidence.length} records</span></summary>{renderEvidence(task.evidence)}<button type="button" className={styles.linkButton} onClick={() => openDetail({
+              })} aria-label={`Inspect ${id} ${title}, ${display(status)}`}><span className={styles.gateTop}><span className={styles.gateCode}>{id}</span>{status === "approved" ? <CheckCircle2 size={15} color="#b7e2ad" /> : <LockKeyhole size={14} color="#f1d29c" />}</span><span className={styles.gateTitle}>{title}</span><Status value={status} /><small>{status === "approved" ? date(gate.approvedAt) : blockers.length ? `${blockers.length} blocker${blockers.length === 1 ? "" : "s"} · ${text(blockers[0])}` : "Inspect release prerequisites"}</small>{status !== "approved" && gate.status === "approved" && <small>Recorded approval · {date(gate.approvedAt || gate.approval?.at)} · not currently ready</small>}</button>;
+            })}</section><section className={styles.card}><div className={styles.panelHeading}><div><h2>Deliverable QA overview</h2><p>{list(workspace.deliverableQA?.components).length} components · {list(workspace.deliverableQA?.outputs).length} outputs · {display(workspace.deliverableQA?.status || "not_started")}</p></div><Button onClick={() => setTab("deliverables")}>Open Deliverable QA</Button></div></section><section className={styles.card} hidden={tab !== "deliverables"}><div className={styles.panelHeading}><div><h2>Deliverable QA</h2><p>Shared project checks and separate acceptance for each output.</p></div>{!readOnly && <Button onClick={exportPDF} disabled={pdfBusy || busy || !session?.access_token} icon={FileText}>{pdfBusy ? "Generating PDF…" : "Download landscape PDF"}</Button>}</div>{data?.deliverableSourceCurrent === false && <p className={styles.notice} role="alert">Saved deliverables have changed. Generate and authorise a revised QA plan before further acceptance.</p>}<DeliverableQAWorkspace key={`${workspace.projectId}:${userId || "preview"}:${draftEpoch}`} workspace={workspace} deliverables={data?.deliverables || []} library={data?.deliverableQALibrary} staff={staff} capabilities={childDirty ? draftPermissions.current.capabilities : capabilities} userId={userId} readOnly={readOnly} canManage={childDirty ? draftPermissions.current.canManage : canManage} onAction={mutate} busy={busy || conflict || pendingRefresh || revalidating} onDirtyChange={setChildDirty} active={tab === "deliverables"} focusTarget={deliverableFocus} /></section><div>{tab === "dashboard" ? <div className={styles.workspaceGrid}><section className={styles.card}><div className={styles.panelHeading}><h2>Current project actions</h2><Button onClick={() => setTab("stages")}>Explore all 251 controls</Button></div>{actionTable(personalRows.slice(0, 8))}</section>{renderSidebar}</div> : tab === "deliverables" ? null : tab === "stages" ? renderExplorer : tab === "reviews" ? <section className={styles.card}><div className={styles.panelHeading}><div><h2>Review & approval queue</h2><p>Independent technical reviews and delegated acceptance decisions.</p></div><select className={styles.select} aria-label="Queue type" value={queue} onChange={event => setQueue(event.target.value)}><option value="all">Reviews & approvals</option><option value="review">Review queue</option><option value="approval">Approval queue</option></select></div>{filters}{actionTable(actionRows.filter(item => ["review", "approval"].includes(item.phase) && (queue === "all" || queue === item.phase) && matchesCurrentAction(item)))}</section> : tab === "fieldwork" ? renderPlans : tab === "evidence" ? <section className={styles.card}><div className={styles.panelHeading}><div><h2>Evidence & technical references</h2><p>Controlled links, evidence versions and methodology-linked authorities.</p></div></div>{tasks.some(task => task.evidence?.length) ? tasks.filter(task => task.evidence?.length).map(task => <details className={styles.taskSection} key={task.id}><summary><span className={styles.sectionSummary}><ChevronRight size={14} />{task.id} · {task.title}</span><span className={styles.count}>{task.evidence.length} records</span></summary>{renderEvidence(task.evidence)}<button type="button" className={styles.linkButton} onClick={() => openDetail({
                   kind: "task",
                   id: task.id
                 })}>Inspect task, decisions & accepted versions <ArrowRight size={13} /></button></details>) : <Empty title="No evidence references retained" icon={FolderOpen}>Allocated people can add controlled HTTPS references from task details. File upload and live document connectors are not configured.</Empty>}{list(workspace.plans).map(plan => <details className={styles.taskSection} key={plan.id}><summary><span className={styles.sectionSummary}><ChevronRight size={14} />{plan.title} · Methodology references</span><span className={styles.count}>v{plan.version}</span></summary>{renderEvidence(plan.evidence)}<button type="button" className={styles.linkButton} onClick={() => openDetail({
