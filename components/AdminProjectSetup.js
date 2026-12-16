@@ -1400,11 +1400,6 @@ function ProjectDetail({
           value={project.name}
           onChange={(e) => setProject({ ...project, name: e.target.value })}
         />
-        {onOpenInternalQa ? (
-          <button type="button" className="aps-secondary" onClick={() => goToStage("qa")} title="Configure this project’s QA pathway in step 6">
-            <ClipboardCheck size={14} /> QA process setup →
-          </button>
-        ) : null}
         {onOpenCloseOut && project.activities_approval_status === "approved" ? (
           <button className="aps-secondary" onClick={() => onOpenCloseOut(projectId, project.name)} title="Open Project Close-out for this project">
             <ClipboardCheck size={14} /> Project Close-out →

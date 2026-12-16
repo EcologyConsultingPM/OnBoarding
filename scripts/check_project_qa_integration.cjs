@@ -35,6 +35,7 @@ const stageIndex = states.findIndex(value => value === 'details');
 check(stageIndex >= 0, 'real wizard state is rendered without a browser or API');
 const qa = html(setup.ProjectDetail, props, { 0: project, [stageIndex]: 'qa' });
 check(qa.includes('Stage 6 of 7') && qa.includes('data-embedded-qa-project="project-a"') && qa.includes('data-setup-mode="true"'), 'step 6 embeds only the saved selected project in setup mode');
+check(!qa.includes('QA process setup →'), 'project header does not duplicate the Step 6 QA process setup shortcut');
 check(qa.includes('Continue to Review &amp; activate') && !qa.includes('Save progress'), 'QA forms own their saves; continuation does not pretend to save an open form');
 for (const visibility of ['hidden', 'loading', 'error']) {
   const restricted = html(setup.ProjectDetail, { ...props, qaVisibility: visibility }, { 0: project, [stageIndex]: 'qa' });
