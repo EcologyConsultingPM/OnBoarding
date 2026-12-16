@@ -219,7 +219,9 @@ async function main() {
   } finally { ui.stop(); }
   pass("real portfolio race/security: aborted old-actor financial and activity responses ignored; 403 clears previously authorised figures and work");
   const css = read("components/StaffProjectOverview.module.css"); postcss.parse(css); postcss.parse(read("components/ProjectHealthReport.module.css"));
-  assert.doesNotMatch(css, /font-size:\s*(?:9|10|11|12|13)px/); assert.doesNotMatch(css, /linear-gradient/); assert.match(css, /--muted: #4d6056/); assert.match(css, /ECQuicksand/); assert.doesNotMatch(read("app/staff/projects/page.js"), /WorkspaceNav/);
+  const fontSizes = [...css.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)].map(match => Number(match[1]));
+  assert(fontSizes.length > 0 && fontSizes.every(size => size >= 14), "Staff projects CSS must use a minimum 14px font size.");
+  assert.doesNotMatch(css, /linear-gradient/); assert.match(css, /--muted: #4d6056/); assert.match(css, /ECQuicksand/); assert.doesNotMatch(read("app/staff/projects/page.js"), /WorkspaceNav/);
   const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
   const lum = hex => rgb(hex).reduce((sum, c, i) => sum + c * [.2126, .7152, .0722][i], 0);
   for (const [ink, surface] of [["#4d6056", "#f4f6f2"], ["#263f39", "#ffffff"], ["#1a4e43", "#ffffff"], ["#704a22", "#ffffff"], ["#8f622c", "#f5ecdf"]]) { const a = lum(ink), b = lum(surface); assert.ok((Math.max(a, b) + .05) / (Math.min(a, b) + .05) >= 4.5, `${ink} on ${surface}`); }

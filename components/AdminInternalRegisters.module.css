@@ -108,10 +108,12 @@
 .counts > span { display: inline-block; padding: 3px 6px; border-radius: 4px; font-size: 13px; }
 .counts strong { font-size: 16px; }
 .root .expired { background: #572B32; color: #FFD0D5; }
+.root .incomplete { background: #51491D; color: #FFF0A5; }
 .root .amber { background: #5C481C; color: #FFE9A3; }
 .root .yellow { background: #51491D; color: #FFF0A5; }
 .root .current { background: var(--register-sage); color: var(--register-green); }
 .root .no_expiry { background: var(--register-pale-blue); color: var(--register-muted); }
+.root .tbc { font-style: italic; color: var(--register-muted); }
 .toolbar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin: 16px 0 10px; }
 .searchField { flex: 1 1 280px; }
 .filterField { flex: 0 1 230px; }
@@ -163,7 +165,7 @@
   .root .table th, .root .table td, .root .table thead th, .root .table tbody th { font-size: 9px; min-width: 0; padding: 5px; }
   .root .status { min-width: 0; font-size: 9px; }
   .root .printNote { display: block; margin-top: 15px; font-size: 10px; }
-  .root .expired, .root .amber, .root .yellow { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .root .expired, .root .incomplete, .root .amber, .root .yellow { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
 
 .summaryActions { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 0; padding: 14px 16px; border: 1px solid var(--register-border); border-radius: 8px; background: #14221F; }

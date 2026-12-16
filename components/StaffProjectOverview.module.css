@@ -1080,7 +1080,7 @@
   margin: 24px auto 60px;
   padding: 22px 24px 38px;
   color: var(--ink);
-  background: linear-gradient(145deg, #071f16, #103721 58%, #0b2d1e);
+  background: #071f16;
   border: 1px solid rgba(183, 226, 173, 0.22);
   border-radius: 18px;
   box-shadow: 0 24px 60px rgba(0, 16, 10, 0.38);
@@ -1090,7 +1090,7 @@
   padding: 20px 22px 24px;
   border: 1px solid rgba(183, 226, 173, 0.2);
   border-radius: 13px;
-  background: linear-gradient(120deg, rgba(4, 30, 19, 0.92), rgba(22, 73, 48, 0.78));
+  background: #103721;
 }
 .root .brandline,
 .root .hero p,
@@ -1251,7 +1251,7 @@
   gap: 8px 16px;
   margin-top: 12px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .root .legendItem {
   display: inline-flex;

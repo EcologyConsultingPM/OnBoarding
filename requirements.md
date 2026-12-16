@@ -35,3 +35,13 @@ Aaron authorises changing and releasing this interface to the existing live site
 No database migration, backup reset, live test data, password reset or operational sign-off is part of this UI amendment. Existing daily backup/system logs and error-code surfaces remain unchanged. Failed backup repair remains explicitly deferred. Ecado remains on-request with its private read-only stored-data policies and truthful financial scope; training stays requests-only until the separate register is supplied. Live authenticated acceptance remains distinct from isolated tests and safe public checks.
 
 Historical implementation and test evidence remains in TODO.md and plan.md. This coherent record supersedes historical no-release handover wording only where Aaron has authorised release.
+
+## Internal training register import
+
+The supplied EC_Training_and_Competency_Register.xlsx is the source for the administrator-managed staff and training register. Import staff once by the canonical active staff name; preserve source sheet, row and workbook revision/hash lineage in a restricted import audit, and use stable canonical values for idempotent retries. A repeated import must not create duplicate staff or duplicate training rows. Do not infer or modify portal account linking during import.
+
+The workbook's actual training rows are preserved, including missing completion dates and training organisations. These fields remain optional for an explicitly incomplete record. Blank fields display the words To be confirmed in italics. The register flags Needs correction and never counts it as completed training. Non-empty dates and text still require strict validation; expiry cannot precede a recorded completion date. Category and qualification remain required. Correcting the missing fields clears the correction flag. Existing valid training and expiry boundaries remain unchanged, and no task-authorisation claims are inferred.
+
+This register import is a separately authorised live data operation, not a replacement for database schema migrations or authenticated acceptance. Use the existing service-only register mutation and audit trail; do not commit staff names, qualifications, private import exports or generated personal-data SQL into the repository.
+
+The initial workbook Rev 0.2 import was applied to the connected live register on 16 December 2026 and verified against the source plan: 13 staff, 105 training records, 3 correction flags (3 missing completion dates, 1 missing provider) and 80 records without expiry. Source lineage resolves all 13 staff and 105 training records to real register IDs. The workbook remains a draft for review; importing it does not create training claims, link accounts or mark incomplete certificates as completed.
