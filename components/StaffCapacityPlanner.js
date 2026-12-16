@@ -766,8 +766,8 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
               <div className="scp-calendar-section">
               <div className="scp-calendar-heading"><div><h3><CalendarDays size={16} /> Workload calendar</h3><p>Date ranges spread planned effort over working days and are not a booking for every day. Saturday and Sunday are non-working days: project tasks and automatic reviews do not book weekends. Use Add calendar item for a deliberate manual weekend item. Click or double-click a project item for context. Administrators can drag an activity or unassigned schedule item to a staff member and date; the linked delivery schedule updates automatically.</p></div><div className="scp-calendar-heading-actions">{mode !== "staff" && data.canEdit ? <button type="button" className="scp-manual-task" onClick={openManualTaskModal}><UserPlus size={14} /> Add calendar item</button> : null}<span className="scp-calendar-count">{calendarDays.length} day{calendarDays.length === 1 ? "" : "s"}</span></div></div>
             <div className="scp-calendar-legend">{Object.entries(EVENT).map(([key, item]) => <span key={key}><i style={{ background: item.color }} />{item.label}</span>)}</div>
-            {selectedEvents.length ? (
-              <>
+            <>
+              {!selectedEvents.length ? <p className="scp-empty"><CheckCircle2 size={16} /> No planned workload or approved leave in this period. Use Add calendar item to create a manual task or approved leave entry.</p> : null}
               <div className="scp-calendar-scroll" role="region" aria-label="Workload calendar scroll area" tabIndex="0">
                 <div className="scp-calendar-grid" role="grid" aria-label={`${rangeLabel} staff workload calendar`} style={{ "--scp-day-count": calendarDays.length }}>
                   <div className="scp-calendar-corner" role="columnheader">Staff member</div>
@@ -926,8 +926,7 @@ export default function StaffCapacityPlanner({ compact = false, onSelectStaff = 
                   </div>
                 </div>
               ) : null}
-              </>
-            ) : <p className="scp-empty"><CheckCircle2 size={16} /> No planned workload or approved leave in this period.</p>}
+            </>
           </div>
         </>
       ) : null}

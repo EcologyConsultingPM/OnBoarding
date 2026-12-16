@@ -16,6 +16,8 @@ assert.match(planner, /action: "create_approved_leave"/, "Leave must use the pro
 assert.match(planner, /leaveType: manualTaskModal\.leaveType/, "The selected leave category must be sent to the server.");
 assert.match(planner, /Add approved leave & notify/, "The leave save action must explain its immediate notification effect.");
 assert.match(planner, /assigned_to: manualTaskModal\.assignedTo/, "Manual task creation must retain the existing task-assignment recipient contract.");
+assert.match(planner, /!selectedEvents\.length \? <p className="scp-empty"/, "An empty period must explain how to add work without replacing the calendar grid.");
+assert.doesNotMatch(planner, /\{selectedEvents\.length \? \(/, "The workload calendar grid must not be hidden when the selected period has no events.");
 
 assert.match(route, /body\?\.action === "create_approved_leave"/, "The capacity API must provide an explicit approved-leave action.");
 assert.match(route, /const LEAVE_TYPES = \{/, "The capacity API must limit direct entries to recognised leave categories.");
