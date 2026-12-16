@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useAuth } from "../lib/AuthProvider";
 import { EMPLOYMENT_TYPES, TRAINING_CATEGORIES, getRegisterToday, trainingExpiry, summariseTrainingRecords, normaliseRegisterStaff, normaliseTrainingRecord } from "../lib/internalTrainingRegister";
 import styles from "./AdminInternalRegisters.module.css";
+import FirstAidKitCheckRegister from "./FirstAidKitCheckRegister";
 
 const API = "/api/internal-registers";
 const PAGE_SIZE = 100;
@@ -31,7 +32,8 @@ function validationMessage(errors) {
 function initialLocation() {
   if (typeof window === "undefined") return { register: "training", view: "summary" };
   const params = new URLSearchParams(window.location.search);
-  return { register: params.get("registerView") === "assets" ? "assets" : "training", view: VIEWS.some((item) => item.value === params.get("trainingView")) ? params.get("trainingView") : "summary" };
+  const requested = params.get("registerView");
+  return { register: requested === "assets" ? "assets" : requested === "first_aid" ? "first_aid" : "training", view: VIEWS.some((item) => item.value === params.get("trainingView")) ? params.get("trainingView") : "summary" };
 }
 function staffValues(row = {}) {
   return { staff_name: row.staff_name || "", position: row.position || "", employment_type: row.employment_type || "", ...(row.linked_user_id ? { linked_user_id: row.linked_user_id } : {}) };
@@ -89,7 +91,7 @@ function RegisterWorkspace({ token, onToast }) {
     try {
       const url = new URL(window.location.href);
       url.searchParams.set("registerView", location.register);
-      url.searchParams.set("trainingView", location.view);
+      if (location.register === "training") url.searchParams.set("trainingView", location.view);
       window.history.replaceState(window.history.state, "", url.toString());
     } catch { /* URL persistence is non-essential to safe register operations. */ }
   }, [location, locationReady]);
@@ -270,12 +272,13 @@ function RegisterWorkspace({ token, onToast }) {
   const rowActions = (entity, row) => <td className={styles.noPrint}><div className={styles.rowActions}><button type="button" disabled={!!editor || saving || loading} onClick={() => openEditor(entity, "update", row)} aria-label={`Edit ${entity === "staff" ? row.staff_name : `${staffMap.get(row.staff_id)?.staff_name || "staff"}: ${row.qualification}`}`}>Edit</button><button type="button" disabled={!!editor || saving || loading} onClick={() => openEditor(entity, "archive", row)} aria-label={`Archive ${entity === "staff" ? row.staff_name : `${staffMap.get(row.staff_id)?.staff_name || "staff"}: ${row.qualification}`}`}>Archive</button></div></td>;
 
   return <section className={styles.root} aria-label="Internal Registers">
-    <header className={styles.header}><div><p className={styles.eyebrow}>Admin Portal · Internal Registers</p><h2>Internal Registers</h2><p>Controlled staff and training records, maintained by administrators.</p></div></header>
+    <header className={styles.header}><div><p className={styles.eyebrow}>Admin Portal · Internal Registers</p><h2>Internal Registers</h2><p>Controlled staff, training and first aid kit check records for administrators.</p></div></header>
     <nav className={`${styles.domains} ${styles.noPrint}`} aria-label="Internal register areas">
       <button type="button" aria-pressed={location.register === "training"} className={location.register === "training" ? styles.selected : ""} disabled={!!editor || saving} onClick={() => navigate("training")}>Training &amp; Competency Register</button>
+      <button type="button" aria-pressed={location.register === "first_aid"} className={location.register === "first_aid" ? styles.selected : ""} disabled={!!editor || saving} onClick={() => navigate("first_aid")}>First Aid Kit Check Register</button>
       <button type="button" aria-pressed={location.register === "assets"} className={location.register === "assets" ? styles.selected : ""} disabled={!!editor || saving} onClick={() => navigate("assets")}>Asset &amp; Equipment <span className={styles.comingLabel}>Coming soon</span></button>
     </nav>
-    {location.register === "assets" ? <div className={styles.comingSoon}><h3>Asset &amp; Equipment</h3><strong>Coming soon</strong><p>This register is not available yet. No asset or equipment records are collected here.</p></div> : <>
+    {location.register === "first_aid" ? <FirstAidKitCheckRegister key={token} token={token} /> : location.register === "assets" ? <div className={styles.comingSoon}><h3>Asset &amp; Equipment</h3><strong>Coming soon</strong><p>This register is not available yet. No asset or equipment records are collected here.</p></div> : <>
       <nav className={`${styles.views} ${styles.noPrint}`} aria-label="Training register views">{VIEWS.map((view) => <button key={view.value} type="button" aria-pressed={location.view === view.value} disabled={!!editor || saving} className={location.view === view.value ? styles.selected : ""} onClick={() => navigate("training", view.value)}>{view.label}</button>)}</nav>
       <div className={styles.headingRow}><div><h3>{VIEWS.find((view) => view.value === location.view)?.label}</h3><p className={styles.asOf}>As of {asOf} (Australia/Sydney){lastRefresh ? ` · Last loaded ${lastRefresh.toLocaleTimeString("en-AU", { timeZone: "Australia/Sydney", hour: "2-digit", minute: "2-digit" })}` : ""}</p></div><div className={`${styles.actions} ${styles.noPrint}`}><button type="button" disabled={loading || saving || uncertain} onClick={reload}>{loading ? "Loading…" : "Refresh"}</button><button type="button" disabled={!complete || loading || !!editor || saving} onClick={() => window.print()}>Print current view</button><button type="button" className={styles.primary} disabled={!complete || loading || !!editor || saving} onClick={() => openEditor("staff", "create")}>Add staff</button>{location.view !== "staff" && <button type="button" className={styles.primary} disabled={!complete || !staff.length || loading || !!editor || saving} onClick={() => openEditor("training", "create")}>Add training record</button>}</div></div>
       <p className={styles.guidance}>Training attendance is not independent proof of competency or task authorisation. Expiry dates flag review needs only. Today remains valid and is flagged within 14 days.</p>

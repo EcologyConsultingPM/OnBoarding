@@ -7,6 +7,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const STAFF_COLUMNS = "id,staff_name,position,employment_type,linked_user_id,version,archived_at,created_at,updated_at";
 const TRAINING_COLUMNS = "id,staff_id,category,qualification,training_organisation,completion_date,expiry_date,version,archived_at,created_at,updated_at";
+const FIRST_AID_COLUMNS = "id,check_id,kit_class,checked_by,checked_by_name,check_date,next_check_due,kit_number,items_need_replacing,defect_count,not_used_since_last_check,inventory_revision,created_at";
 const MAX_BODY = 50000;
 const reply = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
 const invalid = (message, errors) => reply({ code: "IR_INVALID_INPUT", error: message, ...(errors ? { errors } : {}) }, 400);
@@ -38,12 +39,12 @@ async function failure(error, context, operation) {
   } catch { console.error("IR_HEALTH_LOG_FAILED", operation); }
   return reply({ code, error: unavailable ? "Internal Registers is not yet available." : "The server could not complete that request." }, unavailable ? 503 : 500);
 }
-async function authorize(request, context, operation) {
+async function authorize(request, context, operation, entity = "staff") {
   const access = await requireSession(request);
   context.access = access;
   if (access.error) return access.error;
   if (!access.isAdmin) return reply({ code: "IR_FORBIDDEN", error: known.IR_FORBIDDEN[1] }, 403);
-  for (const key of ["admin.internal_registers", "admin.internal_registers.training"]) {
+  for (const key of ["admin.internal_registers", ...(entity === "fak_checks" ? ["admin.whs"] : ["admin.internal_registers.training"])]) {
     if (await requirePortalResource(access, key)) return reply({ code: "IR_FORBIDDEN", error: known.IR_FORBIDDEN[1] }, 403);
   }
   const { data, error } = await access.admin.rpc("internal_register_can_manage", { p_actor_id: access.user.id });
@@ -86,19 +87,30 @@ async function directory(admin) {
 export async function GET(request) {
   const context = {};
   try {
-    const denied = await authorize(request, context, "read");
-    if (denied) return denied;
     const params = new URL(request.url).searchParams;
     const entity = params.get("entity") || "staff";
+    const denied = await authorize(request, context, "read", entity);
+    if (denied) return denied;
     const integer = (key, fallback) => params.has(key) ? /^\d+$/.test(params.get(key)) ? Number(params.get(key)) : NaN : fallback;
     const limit = integer("limit", 100), offset = integer("offset", 0);
     const archived = params.get("includeArchived") || "false";
     const staffId = params.get("staff_id");
-    if (!["staff", "training", "directory"].includes(entity) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0 || offset > 1000000 || !["true", "false"].includes(archived) || (staffId !== null && !REGISTER_UUID.test(staffId))) return invalid("Use a valid entity, limit 1–100, bounded offset, and optional staff UUID.");
+    const replacement = params.get("needsReplacing") || "all";
+    if (!["staff", "training", "directory", "fak_checks"].includes(entity) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0 || offset > 1000000 || !["true", "false"].includes(archived) || (staffId !== null && !REGISTER_UUID.test(staffId)) || !["all", "yes", "no"].includes(replacement)) return invalid("Use a valid entity, limit 1–100, bounded offset, and optional staff UUID or replacement filter.");
     if (entity === "directory") {
       const all = await directory(context.access.admin);
       const rows = all.slice(offset, offset + limit);
       return reply({ rows, total: all.length, hasMore: offset + rows.length < all.length, limit, offset });
+    }
+    if (entity === "fak_checks") {
+      if (archived !== "false" || staffId !== null || params.has("category") || params.has("expiry_from") || params.has("expiry_to")) return invalid("Use only the supported First Aid register filters.");
+      let query = context.access.admin.from("first_aid_kit_check_register").select(FIRST_AID_COLUMNS, { count: "exact" });
+      if (replacement !== "all") query = query.eq("items_need_replacing", replacement === "yes");
+      const { data, count, error } = await query.order("check_date", { ascending: false }).order("created_at", { ascending: false }).order("kit_class", { ascending: true }).order("id", { ascending: true }).range(offset, offset + limit - 1);
+      if (error) return failure(error, context, "read");
+      if (!Number.isSafeInteger(count) || count < 0) return failure(null, context, "read");
+      const rows = (data || []).filter((row) => ["A", "B", "C"].includes(row.kit_class) && ["true", "false"].includes(String(row.items_need_replacing)));
+      return reply({ rows, total: count, hasMore: offset + rows.length < count, limit, offset });
     }
     let query = context.access.admin.from(entity === "staff" ? "internal_register_staff" : "internal_training_records")
       .select(entity === "staff" ? STAFF_COLUMNS : `${TRAINING_COLUMNS},internal_register_staff!inner(staff_name)`, { count: "exact" });

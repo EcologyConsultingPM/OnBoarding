@@ -5,9 +5,9 @@ import { backupCoverageStatus, EXPECTED_SERVICES, projectServiceHealth } from '.
 
 const root = new URL('../', import.meta.url);
 const read = (path) => readFile(new URL(path, root), 'utf8');
-const [portal, visibilitySource, source, ui, job, backup] = await Promise.all([
+const [portal, visibilitySource, source, ui, job, backup, firstAidSchema, firstAidForward] = await Promise.all([
   'components/OnboardingWorkbook.js','lib/portalVisibility.js','app/api/admin/system-health/route.js',
-  'components/PortalSystemHealth.js','app/api/jobs/system-health/route.js','.github/workflows/private-daily-database-backup.yml',
+  'components/PortalSystemHealth.js','app/api/jobs/system-health/route.js','.github/workflows/private-daily-database-backup.yml','sql/2026-09-16-first-aid-kit-checks.sql','sql/2026-12-16-first-aid-kit-check-register.sql',
 ].map(read));
 assert.match(portal, /title: "Internal Registers"/);
 assert.match(portal, /mode: "internalregisters"/);
@@ -187,4 +187,8 @@ assert.match(job,/table === "backup_runs" \? "run_id" : "id"/);
 assert.equal((backup.match(/- cron:/g)||[]).length,1);
 assert.match(backup,/supabase db dump --remote=.*-f backup\/schema.sql/);
 assert.match(backup,/--data-only --use-copy/);
+assert.match(firstAidSchema, /create table if not exists public\.first_aid_kit_checks/);
+assert.match(firstAidForward, /public\.first_aid_kit_check_register/);
+assert.match(backup, /supabase db dump --remote=.*--data-only --use-copy/, "The full database backup includes the durable First Aid source table; the admin register view is derived from it.");
+
 console.log('Internal Registers integration passed: admin card/render, inherited permissions, staff and resource denial, real backup schema, failed/stale/fresh/expired/unverified coverage, per-service latest and last success, private responses, sanitised errors and one existing daily full-database schedule. No live calls.');
