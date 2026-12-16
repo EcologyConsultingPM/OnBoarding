@@ -45,3 +45,11 @@ The workbook's actual training rows are preserved, including missing completion 
 This register import is a separately authorised live data operation, not a replacement for database schema migrations or authenticated acceptance. Use the existing service-only register mutation and audit trail; do not commit staff names, qualifications, private import exports or generated personal-data SQL into the repository.
 
 The initial workbook Rev 0.2 import was applied to the connected live register on 16 December 2026 and verified against the source plan: 13 staff, 105 training records, 3 correction flags (3 missing completion dates, 1 missing provider) and 80 records without expiry. Source lineage resolves all 13 staff and 105 training records to real register IDs. The workbook remains a draft for review; importing it does not create training claims, link accounts or mark incomplete certificates as completed.
+
+## WHS monitoring submission alignment
+
+The WHS monitoring dashboard reads saved whs_forms submissions as well as separate First Aid checks and retained legacy WHS record sources. Saved-form statuses are not inferred from legacy approval flags: submitted and ready_for_review are in review; reviewed, actioned, archived and legacy approved are reviewed / closed. This label does not mean a compliance pass; the separate saved audit outcome remains authoritative.
+
+The status breakdown and per-person counts use the same status mapping as the summary and review queue. Submitted forms and First Aid checks have distinct totals. A clear First Aid check is recorded without an action, not falsely marked approved; a check with restock/corrective actions remains in the review queue until the saved record is corrected. Admin-only print controls open the exact saved submission or First Aid record.
+
+Recording, closing or reconciling a saved audit broadcasts a refresh event for the monitoring dashboard. The dashboard also refreshes when an already-open page regains focus/visibility, and the manual Refresh control remains available. Failed refreshes never display stale totals as current. Existing authentication, resource permissions, staff notifications and audit decisions are preserved.

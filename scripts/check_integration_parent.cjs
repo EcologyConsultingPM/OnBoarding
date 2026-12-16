@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const swc = require('next/dist/build/swc');
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const monitoringStatusSource = read('lib/whsMonitoringStatus.mjs').replace(/^export /gm, '');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const plain = value => JSON.parse(JSON.stringify(value));
 let checks = 0;
@@ -25,16 +26,19 @@ async function compile(file, name) {
 function harness(compiled, props = {}) {
   let cursor = 0, tree, pendingEffects = [];
   const slots = [], requests = [], listeners = new Map();
+  const events = [];
   const session = { access_token: 'synthetic-token', user: { id: 'synthetic-worker' } };
   const changed = (before, after) => !before || !after || before.length !== after.length || after.some((value, index) => !Object.is(value, before[index]));
   const window = {
+    Event,
     localStorage: { getItem: () => '', setItem() {}, removeItem() {} },
     addEventListener(type, handler) { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(handler); },
     removeEventListener(type, handler) { listeners.get(type)?.delete(handler); },
     confirm() { throw new Error('No confirm/mutation adapter exists in this test'); },
+    dispatchEvent(event) { events.push(event); },
   };
   const context = vm.createContext({
-    console, Date, Math, JSON, Intl, Set, Map, Response, AbortController, URL, URLSearchParams, window,
+    console, Date, Math, JSON, Intl, Set, Map, Event, Response, AbortController, URL, URLSearchParams, window,
     React: { Fragment: 'fragment' },
     createElement: (type, props, ...children) => ({ type, props: { ...(props || {}), children } }),
     useState(initial) {
@@ -62,6 +66,7 @@ function harness(compiled, props = {}) {
     budgetPeriodLabel: () => '', monthBudgetPeriod: () => ({}), serviceMonthForSource: () => '', STANDARD_WORK_CATEGORIES: [], PROJECT_SOURCES_CHANGED: 'ec:project-sources-changed',
     ...Object.fromEntries(compiled.icons.map(name => [name, name])),
   });
+  vm.runInContext(monitoringStatusSource, context);
   vm.runInContext(compiled.code, context);
   const render = () => { cursor = 0; tree = context.Component(props); const effects = pendingEffects; pendingEffects = []; effects.forEach(fn => fn()); return tree; };
   const nodes = predicate => {
@@ -85,7 +90,7 @@ function harness(compiled, props = {}) {
   const click = label => { const result = button(label).props.onClick(); render(); return result; };
   const unmount = () => slots.filter(slot => slot?.kind === 'effect').forEach(slot => slot.cleanup?.());
   render();
-  return { requests, render, nodes, button, click, textOf, unmount, props, get tree() { return tree; } };
+  return { requests, events, render, nodes, button, click, textOf, unmount, props, get tree() { return tree; } };
 }
 const hasClass = (ui, name) => ui.nodes(node => String(node.props.className || '').split(/\s+/).includes(name)).length > 0;
 const mutations = ui => ui.requests.filter(request => !['GET', undefined].includes(request.init.method));
@@ -129,6 +134,7 @@ async function main() {
       assert.ok(hasClass(ui, 'wcd-metric-v'), 'Loaded metrics remain with a saved-action warning');
       assert.equal(ui.button('Reconcile saved audit').props.disabled, false, 'Warning must not replace the loaded register');
       assert.equal(ui.button('Audited').props.disabled, true);
+      assert.equal(ui.events.filter(event => event.type === 'ecology:whs-records-changed').length, 1, 'Successful reconciliation refreshes the parent monitoring dashboard');
       assert.equal(ui.nodes(node => node.type === 'button' && ui.textOf(node).trim() === 'Record audit').length, 0, 'No new-decision modal');
       assert.equal(mutations(ui).length, 1, 'Successful refresh never replays a decision/mutation');
       // Retry reconciliation from the warning state, without recording an audit.

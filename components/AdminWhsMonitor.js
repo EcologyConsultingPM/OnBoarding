@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ShieldCheck, Clock, FileWarning, Users, AlertCircle } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
+import { WHS_RECORDS_CHANGED } from "../lib/whsMonitoringStatus.mjs";
 import WhsComplianceDashboard from "./WhsComplianceDashboard";
 import CompletedWhsPrintButton from "./CompletedWhsPrintButton";
 import styles from "./WhsAuditFixes.module.css";
@@ -21,7 +22,6 @@ export default function AdminWhsMonitor() {
     loadingRef.current = true;
     setLoading(true);
     setError("");
-    setData(null);
     try {
       const res = await fetch("/api/whs-monitor", { headers: { Authorization: `Bearer ${session.access_token}` } });
       const payload = await res.json();
@@ -32,6 +32,17 @@ export default function AdminWhsMonitor() {
   }, [session?.access_token]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const refreshVisible = () => { if (document.visibilityState === "visible") load(); };
+    window.addEventListener(WHS_RECORDS_CHANGED, load);
+    window.addEventListener("focus", load);
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      window.removeEventListener(WHS_RECORDS_CHANGED, load);
+      window.removeEventListener("focus", load);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
+  }, [load]);
 
   if (error) return <div className={`wm ${styles.root}`}><p className="wm-error" role="alert"><AlertCircle size={15} /> {error}</p><button type="button" className={styles.retry} disabled={loading} onClick={load}>Retry WHS dashboard</button></div>;
   if (!data) return <div className="wm"><p style={{ color: "#6b755f", fontWeight: 600 }}>Loading WHS dashboard…</p></div>;
@@ -40,12 +51,18 @@ export default function AdminWhsMonitor() {
 
   const kinds = ["all", ...Array.from(new Set(awaiting.map((a) => a.kind)))];
   const visibleAwaiting = kindFilter === "all" ? awaiting : awaiting.filter((a) => a.kind === kindFilter);
-  const queuePrintKind = { "First aid kit check": "first_aid", "Incident report": "incident", "SWMS draft": "draft", "Psychosocial RA": "draft" };
   const sortedPeople = [...people].sort((a, b) => {
     if (personSort === "name") return (a.email || "").localeCompare(b.email || "");
-    if (personSort === "approved") return b.approved - a.approved;
-    return (b.drafts + b.talks + b.incidents + (b.firstAid || 0)) - (a.drafts + a.talks + a.incidents + (a.firstAid || 0));
+    if (personSort === "approved") return (b.reviewed || 0) - (a.reviewed || 0);
+    return (b.drafts + b.talks + b.incidents + (b.forms || 0) + (b.firstAid || 0)) - (a.drafts + a.talks + a.incidents + (a.forms || 0) + (a.firstAid || 0));
   });
+  const statusRows = [
+    { label: "Submitted forms", counts: byStatus.forms || {}, chips: [["draft", "not reviewed"], ["in_review", "in review"], ["reviewed", "reviewed / closed"]] },
+    { label: "First Aid checks", counts: byStatus.firstAid || {}, chips: [["draft", "recorded / no action"], ["in_review", "action required"]] },
+    { label: "Controlled drafts", counts: byStatus.drafts, chips: [["draft", "draft"], ["ready_for_review", "in review"], ["approved", "approved"]] },
+    { label: "Toolbox talks", counts: byStatus.talks, chips: [["draft", "draft"], ["ready_for_review", "in review"], ["approved", "approved"]] },
+    { label: "Incident reports", counts: byStatus.incidents, chips: [["draft", "draft"], ["ready_for_review", "in review"], ["approved", "approved"]] },
+  ];
 
   return (
     <div className={`wm ${styles.root}`}>
@@ -59,12 +76,12 @@ export default function AdminWhsMonitor() {
       {data.partial ? <p className={styles.notice} role="status">Partial dataset: {data.partialSources.join(", ")}. Counts and review queues cover loaded records only; older records may be omitted.</p> : null}
       <button type="button" className={styles.retry} disabled={loading} onClick={load}>Refresh WHS dashboard</button>
       <div className="wm-summary">
-        <div className="wm-sum"><div className="wm-sum-v">{summary.totalDrafts}</div><div className="wm-sum-l">Controlled drafts</div></div>
-        <div className="wm-sum"><div className="wm-sum-v">{summary.totalTalks}</div><div className="wm-sum-l">Toolbox talks</div></div>
-        <div className="wm-sum"><div className="wm-sum-v">{summary.totalIncidents}</div><div className="wm-sum-l">Incident reports</div></div>
+        <div className="wm-sum"><div className="wm-sum-v">{summary.totalForms || 0}</div><div className="wm-sum-l">Submitted forms</div></div>
         <div className="wm-sum"><div className="wm-sum-v">{summary.totalFirstAid || 0}</div><div className="wm-sum-l">First aid checks</div></div>
         <div className="wm-sum"><div className="wm-sum-v" style={{ color: summary.awaitingReview ? "#b08948" : "#2c6a34" }}>{summary.awaitingReview}</div><div className="wm-sum-l">Awaiting review</div></div>
+        <div className="wm-sum"><div className="wm-sum-v">{summary.totalReviewedForms || 0}</div><div className="wm-sum-l">Reviewed / closed forms</div></div>
       </div>
+      <p className="wm-empty">Submitted-form counts include saved field forms, not controlled drafts. First Aid checks are counted separately; a clear check does not imply an admin review.</p>
 
       {/* Awaiting review / approval queue */}
       <section className="wm-card">
@@ -84,7 +101,7 @@ export default function AdminWhsMonitor() {
                 <span className="wm-title">{a.title}</span>
                 <span className="wm-author">{a.author}</span>
                 <span className="wm-date">{a.updated_at ? new Date(a.updated_at).toLocaleDateString("en-AU") : "—"}</span>
-                {queuePrintKind[a.kind] ? <CompletedWhsPrintButton token={session.access_token} recordUrl={`/api/whs-monitor/record?kind=${queuePrintKind[a.kind]}&id=${encodeURIComponent(a.id)}`} /> : <span title="No authorised complete-record reader is available for this queue source.">Full print unavailable</span>}
+                {a.recordKind ? <CompletedWhsPrintButton token={session.access_token} recordUrl={`/api/whs-monitor/record?kind=${a.recordKind}&id=${encodeURIComponent(a.id)}`} /> : <span title="No authorised complete-record reader is available for this queue source.">Full print unavailable</span>}
               </div>
             ))}
           </div>
@@ -107,18 +124,15 @@ export default function AdminWhsMonitor() {
       {/* Status breakdown */}
       <section className="wm-card">
         <h2><FileWarning size={16} /> Status breakdown</h2>
+        <p className="wm-empty">Form statuses are read from the saved submissions. Reviewed / closed is not a compliance pass.</p>
         <div className="wm-status-grid">
-          {[
-            { label: "Controlled drafts", c: byStatus.drafts },
-            { label: "Toolbox talks", c: byStatus.talks },
-            { label: "Incident reports", c: byStatus.incidents },
-          ].map((row) => (
+          {statusRows.map((row) => (
             <div key={row.label} className="wm-status-row">
               <div className="wm-status-label">{row.label}</div>
               <div className="wm-chips">
-                <span className="wm-chip draft">{row.c.draft || 0} draft</span>
-                <span className="wm-chip review">{row.c.ready_for_review || 0} in review</span>
-                <span className="wm-chip approved">{row.c.approved || 0} approved</span>
+                {row.chips.map(([key, label]) => (
+                  <span key={key} className={`wm-chip ${key === "draft" ? "draft" : key === "in_review" ? "review" : "approved"}`}>{row.counts[key] || 0} {label}</span>
+                ))}
               </div>
             </div>
           ))}
@@ -131,7 +145,7 @@ export default function AdminWhsMonitor() {
         {people.length ? (
           <div className="wm-table-wrap">
             <table className="wm-table">
-              <thead><tr><th>Team member</th><th>Drafts</th><th>Toolbox talks</th><th>Incidents</th><th>First aid</th><th>Approved / clear</th></tr></thead>
+              <thead><tr><th>Team member</th><th>Drafts</th><th>Toolbox talks</th><th>Incidents</th><th>Submitted forms</th><th>First aid</th><th>In review</th><th>Reviewed / closed</th></tr></thead>
               <tbody>
                 {people.map((p) => (
                   <tr key={p.email}>
@@ -139,8 +153,10 @@ export default function AdminWhsMonitor() {
                     <td>{p.drafts}</td>
                     <td>{p.talks}</td>
                     <td>{p.incidents}</td>
+                    <td>{p.forms || 0}</td>
                     <td>{p.firstAid || 0}</td>
-                    <td><span className="wm-approved">{p.approved}</span></td>
+                    <td><span className="wm-approved">{p.inReview || 0}</span></td>
+                    <td><span className="wm-approved">{p.reviewed || 0}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -152,7 +168,7 @@ export default function AdminWhsMonitor() {
       <WhsComplianceDashboard />
 
       <p className="wm-note">
-        This dashboard monitors loaded WHS records and field-form submissions. Totals describe those records, not a sign-off that all WHS duties have been completed.
+        This dashboard monitors saved WHS records and field-form submissions. Reviewed / closed records are not a sign-off that all WHS duties have been completed.
       </p>
     </div>
   );

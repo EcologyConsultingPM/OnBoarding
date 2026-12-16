@@ -18,6 +18,7 @@ const validation = await domain("lib/serviceRequestValidation.mjs");
 const preMob = await domain("lib/preMobilisationChecklist.js");
 const scheduling = await domain("lib/staffCalendarScheduling.js");
 const audit = await domain("lib/auditLog.js");
+const monitoringStatus = await domain("lib/whsMonitoringStatus.mjs");
 const results = [];
 const request = (method = "GET", body, url = "https://fixture.invalid/api/service-requests") => new Request(url, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 const args = id => ({ params: { requestId: id } });
@@ -31,7 +32,7 @@ function load(file, access, extra = {}) {
     requireSession: async () => access, serverError: error => Response.json({ error: error.message }, { status: 500 }),
     requirePortalResource: async () => null, ...audit,
     sendPortalEmail: async () => ({ sent: true }), resolveServiceRequestUsers: async () => [], serviceRequestUserName: () => "Staff member",
-    PRIMARY_ADMIN_EMAILS: ["admin@example.test"], ...validation, ...extra,
+    PRIMARY_ADMIN_EMAILS: ["admin@example.test"], ...validation, ...monitoringStatus, ...extra,
   }, { filename: file });
 }
 function database(initial = {}, options = {}) {

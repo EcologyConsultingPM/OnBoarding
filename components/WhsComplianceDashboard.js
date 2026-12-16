@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { ShieldCheck, AlertTriangle, Clock, ClipboardCheck, FileText, X, CheckCircle2, AlertCircle, TrendingUp } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
 import { FORM_SCHEMAS, whsFormDisplayTitle } from "../lib/formSchemas";
+import { signalWhsRecordsChanged } from "../lib/whsMonitoringStatus.mjs";
 import PreMobilisationBiologicalRecord from "./PreMobilisationBiologicalRecord";
 import GeneralEcologicalSwmsRecord from "./GeneralEcologicalSwmsRecord";
 import CompletedWhsPrintButton from "./CompletedWhsPrintButton";
@@ -210,6 +211,7 @@ export default function WhsComplianceDashboard() {
       setAuditing(null);
       await load();
       if (d.warning) setError(d.warning);
+      signalWhsRecordsChanged();
     } catch (e) { setError(e.message); } finally { setSavingAudit(false); }
   };
 
@@ -222,6 +224,7 @@ export default function WhsComplianceDashboard() {
       if (!res.ok) throw new Error(d.error);
       await load();
       if (d.warning) setError(d.warning);
+      signalWhsRecordsChanged();
     } catch (e) { setError(e.message); } finally { setClosingActionId(""); }
   };
 
@@ -234,6 +237,7 @@ export default function WhsComplianceDashboard() {
       if (!res.ok) throw new Error(result.error || "Could not reconcile the saved audit.");
       await load();
       if (result.warning) setError(result.warning);
+      signalWhsRecordsChanged();
     } catch (e) { setError(e.message); } finally { setClosingActionId(""); }
   };
 

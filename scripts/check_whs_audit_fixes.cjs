@@ -50,9 +50,11 @@ function load(file) {
     if (spec.endsWith('/supabaseClient')) return { supabase: { storage } };
     if (spec.endsWith('.module.css')) return { __esModule: true, default: css };
     if (spec === '../route') return load('app/api/incident-reports/route.js');
+    if (spec.endsWith('/incident-reports/route')) return { INCIDENT_COLUMNS: 'id' };
     if (spec.endsWith('/formSchemas')) return { FORM_SCHEMAS: { site_erp: { label: 'Site ERP' } }, whsFormDisplayTitle: (_, title) => title };
     if (spec.endsWith('/psychosocialSupportFields')) return load('lib/psychosocialSupportFields.js');
-    if (['./WorkspaceNav', './GovernanceBulkImport', './GovernanceReviewBulkImport', './WhsComplianceDashboard', './CompletedWhsPrintButton', './BlankWhsFormPrint', './PreMobilisationBiologicalRecord', './GeneralEcologicalSwmsRecord'].includes(spec)) return nullComponent;
+    if (spec === './CompletedWhsPrintButton') return { __esModule: true, default: props => React.createElement('button', { 'data-record-url': props.recordUrl || '', 'data-record': props.record ? 'true' : 'false' }, 'Print / Save PDF') };
+    if (['./WorkspaceNav', './GovernanceBulkImport', './GovernanceReviewBulkImport', './WhsComplianceDashboard', './BlankWhsFormPrint', './PreMobilisationBiologicalRecord', './GeneralEcologicalSwmsRecord'].includes(spec)) return nullComponent;
     return old(spec);
   };
   const code = babel.transformSync(fs.readFileSync(filename, 'utf8'), {
@@ -150,6 +152,15 @@ async function incidentRoutes() {
 }
 
 async function rollups() {
+  const { countWhsStatusGroups, firstAidHasActions, normaliseWhsForm, signalWhsRecordsChanged, WHS_RECORDS_CHANGED } = await import('../lib/whsMonitoringStatus.mjs');
+  assert.deepEqual(countWhsStatusGroups(['draft', 'submitted', 'ready_for_review', 'approved', 'reviewed', 'actioned', 'archived'].map(status => ({ status }))), { draft: 1, in_review: 2, reviewed: 4 });
+  assert.equal(firstAidHasActions({ restock_register: [{ item: 'fixture' }] }), true);
+  assert.equal(firstAidHasActions({ selected_kits: [{ outcome: 'Failed — kit removed from service' }] }), true);
+  assert.equal(firstAidHasActions({ selected_kits: [{ outcome: 'Pass' }], restock_register: [] }), false);
+  assert.equal(normaliseWhsForm({ id: 'form-fixture', form_type: 'pre_mobilisation', status: 'submitted' }, 'Synthetic worker').recordKind, 'form');
+  let emitted = 0;
+  signalWhsRecordsChanged({ dispatchEvent: event => { assert.equal(event.type, WHS_RECORDS_CHANGED); emitted += 1; }, Event });
+  assert.equal(emitted, 1); signalWhsRecordsChanged(null);
   const monitor = load('app/api/whs-monitor/route.js');
   const compliance = load('app/api/whs-compliance/route.js');
   let failures = new Set(), fixture = {}, userFailure = false, partialUsers = false;
@@ -172,7 +183,7 @@ async function rollups() {
     failures = new Set(); fixture = {}; userFailure = false; queried.length = 0; partialUsers = false; denied = null;
     access = { user: { id: 'worker' }, isAdmin: true, admin: { from: query, auth: { admin: { listUsers: async () => ({ data: { users: [], total: partialUsers ? 2 : 0 }, error: userFailure ? { message: 'PRIVATE_DIRECTORY_ERROR' } : null }) } } } };
   };
-  for (const [api, sourceNames, key] of [[monitor, ['whs_drafts', 'toolbox_talk_records', 'incident_reports', 'first_aid_kit_checks'], 'summary'], [compliance, ['whs_forms', 'whs_audits'], 'totals']]) {
+  for (const [api, sourceNames, key] of [[monitor, ['whs_drafts', 'toolbox_talk_records', 'incident_reports', 'whs_forms', 'first_aid_kit_checks'], 'summary'], [compliance, ['whs_forms', 'whs_audits'], 'totals']]) {
     for (const source of sourceNames) {
       reset(); failures.add(source);
       let response = await api.GET(request('GET')); assert.equal(response.status, 503, source);
@@ -192,6 +203,21 @@ async function rollups() {
   const monitorData = await (await monitor.GET(request('GET'))).json(); assert.equal(monitorData.summary.totalIncidents, 1); assert.equal(monitorData.awaiting.length, 1); assert.equal(monitorData.partial, true, 'Detect lower server row caps');
   reset(); fixture.whs_forms = { data: [{ id: 'form-1', status: 'submitted', form_type: 'near_miss' }] }; fixture.whs_audits = { data: [{ id: 'old', form_id: 'form-1', outcome: 'fail', audited_at: '2026-12-01' }, { id: 'new', form_id: 'form-1', outcome: 'pass', audited_at: '2026-12-09', checks: [] }] };
   const complianceData = await (await compliance.GET(request('GET'))).json(); assert.equal(complianceData.totals.audited, 1); assert.equal(complianceData.failed, 0); assert.equal(complianceData.passed, 1);
+  reset(); fixture.whs_forms = { data: ['submitted', 'reviewed', 'actioned', 'archived'].map((status, index) => ({ id: `form-${index}`, title: `Synthetic form ${index}`, form_type: 'pre_mobilisation', status, created_by: 'worker', updated_at: '2026-12-10' })) };
+  fixture.first_aid_kit_checks = { data: [
+    { id: 'first-aid-clear', checked_by: 'worker', selected_kits: [], restock_register: [] },
+    { id: 'first-aid-actions', checked_by: 'worker', selected_kits: [], restock_register: [{ item: 'Synthetic restock' }] },
+  ] };
+  const submittedData = await (await monitor.GET(request('GET'))).json();
+  assert.equal(submittedData.summary.totalForms, 4); assert.equal(submittedData.summary.totalFirstAid, 2);
+  assert.equal(submittedData.summary.totalReviewedForms, 3); assert.equal(submittedData.summary.awaitingReview, 2);
+  assert.deepEqual(submittedData.byStatus.forms, { draft: 0, in_review: 1, reviewed: 3 });
+  assert.deepEqual(submittedData.byStatus.firstAid, { draft: 1, in_review: 1, reviewed: 0 });
+  assert.equal(submittedData.awaiting.find(row => row.id === 'form-0').recordKind, 'form');
+  assert.equal(submittedData.awaiting.find(row => row.id === 'first-aid-actions').recordKind, 'first_aid');
+  assert.ok(!submittedData.awaiting.some(row => row.id === 'first-aid-clear'), 'Clear First Aid checks are recorded but not falsely awaiting review');
+  assert.equal(submittedData.people[0].forms, 4); assert.equal(submittedData.people[0].inReview, 2); assert.equal(submittedData.people[0].reviewed, 3);
+  assert.equal(submittedData.people[0].approved, undefined, 'A clear First Aid check is not counted as a reviewed form');
   reset(); access.isAdmin = false; assert.equal((await monitor.GET(request('GET'))).status, 403); assert.equal((await compliance.GET(request('GET'))).status, 403); assert.equal(queried.length, 0);
   reset(); denied = reply({ error: 'Denied' }, 403); assert.equal((await monitor.GET(request('GET'))).status, 403); assert.equal((await compliance.GET(request('GET'))).status, 403); assert.equal(queried.length, 0); denied = null;
   pass('WHG-006: every rollup source and directory failure, empty results, retry, caps and current-audit deduplication');
@@ -266,6 +292,34 @@ async function governanceUI() {
   pass('WHG-003/004: creation allowlist fallback, unsupported intake blocked, feedback during pending approval and staff privacy');
 }
 
+async function submittedRecordReader() {
+  const route = load('app/api/whs-monitor/record/route.js');
+  const id = '00000000-0000-4000-8000-000000000001';
+  let failure = false, missing = false, lookupError = false;
+  access = { isAdmin: true, user: { id: 'worker' }, admin: { from(table) {
+    assert.equal(table, 'whs_forms');
+    const q = {
+      select(columns) { assert.ok(!columns.includes('submission_key')); assert.ok(!columns.includes('created_by')); return q; },
+      eq(key, value) { assert.equal(key, 'id'); assert.equal(value, id); return q; },
+      async maybeSingle() { return { data: missing ? null : { id, form_type: 'pre_mobilisation', title: 'Synthetic saved form', status: 'submitted', details: { proceedStatus: 'clear' }, reviewed_by: 'admin-fixture', reviewed_at: '2026-12-10' }, error: lookupError ? { message: 'PRIVATE_DATABASE_ERROR' } : null }; },
+    };
+    return q;
+  } } };
+  const url = `https://synthetic.invalid/api/whs-monitor/record?kind=form&id=${id}`;
+  let response = await route.GET(new Request(url));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.record.form_type, 'pre_mobilisation'); assert.equal(result.record.details.status, 'submitted');
+  assert.equal(result.record.details.details.proceedStatus, 'clear');
+  assert.ok(!JSON.stringify(result).includes('submission_key'));
+  lookupError = true; assert.equal((await route.GET(new Request(url))).status, 500); lookupError = false;
+  missing = true; assert.equal((await route.GET(new Request(url))).status, 404); missing = false;
+  access.isAdmin = false; assert.equal((await route.GET(new Request(url))).status, 403);
+  access.isAdmin = true;
+  assert.equal((await route.GET(new Request(url.replace('kind=form', 'kind=invalid')))).status, 400);
+  pass('WHG-010: saved-form print reads one authorised record, excludes submission keys and handles missing/denied records');
+}
+
 async function dashboardUI() {
   const monitor = hooks(load('components/AdminWhsMonitor.js').default);
   const empty = { summary: { totalDrafts: 0, totalTalks: 0, totalIncidents: 0, totalFirstAid: 0, awaitingReview: 0 }, byStatus: { drafts: {}, talks: {}, incidents: {} }, awaiting: [], people: [], firstAid: [], partial: false, partialSources: [] };
@@ -276,6 +330,21 @@ async function dashboardUI() {
   monitor.set(0, { ...empty, partial: true, partialSources: ['First aid checks'] }); html = monitor.html(); assert.ok(html.includes('Partial dataset') && html.includes('The dataset is partial'));
   global.fetch = async () => reply({ error: 'Reload failed' }, 503); await button(monitor, 'Refresh WHS dashboard').props.onClick();
   html = monitor.html(); assert.ok(html.includes('Reload failed') && !html.includes('wm-summary'), 'Failed refresh suppresses stale totals');
+  monitor.set(1, '');
+  monitor.set(0, {
+    ...empty,
+    summary: { ...empty.summary, totalForms: 4, totalFirstAid: 2, totalReviewedForms: 3, awaitingReview: 2 },
+    byStatus: { forms: { draft: 0, in_review: 1, reviewed: 3 }, firstAid: { draft: 1, in_review: 1, reviewed: 0 }, drafts: { draft: 0, ready_for_review: 0, approved: 0 }, talks: {}, incidents: {} },
+    awaiting: [{ id: 'form-fixture', kind: 'Daily Risk Assessment', title: 'Synthetic submission', author: 'Synthetic worker', recordKind: 'form', updated_at: '2026-12-10' }],
+    firstAid: [{ id: 'first-aid-fixture', check_date: '2026-12-10', checked_by_name: 'Synthetic worker' }],
+    people: [{ email: 'Synthetic worker', drafts: 0, talks: 0, incidents: 0, forms: 4, firstAid: 2, inReview: 2, reviewed: 3 }],
+  });
+  html = monitor.html();
+  assert.ok(html.includes('Submitted forms') && html.includes('Reviewed / closed forms'));
+  assert.ok(html.includes('1 in review') && html.includes('3 reviewed / closed') && html.includes('1 recorded / no action') && html.includes('1 action required'));
+  assert.ok(html.includes('Submitted forms</th>') && html.includes('In review</th>') && html.includes('Reviewed / closed</th>'));
+  assert.ok(html.includes('data-record-url="/api/whs-monitor/record?kind=form&amp;id=form-fixture"'), 'Queue uses the exact saved-form print reader');
+  assert.ok(html.includes('data-record-url="/api/whs-monitor/record?kind=first_aid&amp;id=first-aid-fixture"'));
   const compliance = hooks(load('components/WhsComplianceDashboard.js').default);
   const emptyCompliance = { byForm: {}, failedByCat: {}, reviewStatus: {}, openActions: [], totals: { submitted: 0, awaiting: 0, failedChecks: 0, audited: 0 }, passed: 0, failed: 0, overall: null, medianReviewHours: null, partial: false };
   compliance.set(2, 'Synthetic compliance failure'); compliance.render();
@@ -287,6 +356,22 @@ async function dashboardUI() {
   compliance.set(0, null); compliance.set(2, 'Read unavailable'); compliance.render(); global.fetch = async () => reply({ error: 'Read unavailable' }, 503); await button(compliance, 'Retry compliance dashboard').props.onClick();
   html = compliance.html(); assert.ok(html.includes('Read unavailable') && !html.includes('wcd-metric-v'));
   pass('WHG-006: dashboard retry recovery, stale total suppression, truthful empty queues and partial-result warnings');
+
+  let events = 0;
+  const previousWindow = global.window;
+  global.window = { dispatchEvent: event => { assert.equal(event.type, 'ecology:whs-records-changed'); events += 1; }, Event };
+  try {
+    const updated = hooks(load('components/WhsComplianceDashboard.js').default);
+    updated.set(0, emptyCompliance); updated.set(3, { id: 'audit-fixture', form_type: 'near_miss', title: 'Synthetic form', details: {} });
+    updated.render();
+    global.fetch = async url => url.endsWith('/whs-compliance') ? reply(emptyCompliance) : reply({ forms: [] });
+    await button(updated, 'Record audit').props.onClick();
+    assert.equal(events, 1, 'A saved audit refreshes the parent monitoring dashboard');
+    assert.equal(updated.html().includes('Synthetic compliance failure'), false);
+  } finally {
+    if (previousWindow === undefined) delete global.window; else global.window = previousWindow;
+  }
+  pass('WHG-010: saved audit completion broadcasts one cross-dashboard refresh event');
 }
 
 async function supportUI() {
@@ -304,7 +389,7 @@ async function supportUI() {
 (async () => {
   try {
     global.fetch = () => { throw new Error('No network adapter exists in this test'); };
-    await incidentRoutes(); await rollups(); await incidentUI(); await governanceUI(); await dashboardUI(); await supportUI();
+    await incidentRoutes(); await rollups(); await incidentUI(); await governanceUI(); await submittedRecordReader(); await dashboardUI(); await supportUI();
     console.log('WHS audit fixes: all targeted synthetic route, handler and static-render regressions passed.');
   } finally {
     global.fetch = originalFetch;
