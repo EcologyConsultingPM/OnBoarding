@@ -1,5 +1,6 @@
 import { requireSession, serverError } from "../../../lib/serverAuth";
 import { requirePortalResource } from "../../../lib/portalVisibility";
+import { FIRST_AID_INVENTORY, firstAidDueDate, firstAidQuantity, firstAidKitDefects, firstAidKitNeedsReplacing } from "../../../lib/firstAidKitChecks.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,23 +24,13 @@ const CHECK_TYPES = new Set([
   "Annual audit",
 ]);
 const ISSUES = new Set(["expired", "missing", "used", "damaged", "other"]);
+const DEFECT_ISSUES = new Set(["expired", "missing", "used", "failed"]);
 const ACTIONS = new Set(["restocked_on_spot", "restock_ordered", "removed_from_service"]);
 
-// The client renders the same controlled inventory. Server validation uses refs
-// and canonical descriptions so an altered browser payload cannot omit an item
-// or change a controlled record after the physical check.
-const inventory = {
-  A: [
-    "AEROPLAST Plastic Fabric Plasters 72mm × 19mm", "AEROPLAST Plastic Plasters 72mm × 19mm", "AEROAID Antiseptic Spray 50ml", "AEROWIPE Cleansing Wipe", "AEROSWAB Gauze Swabs 7.5cm × 7.5cm, 3s", "AEROPAD™ Low Adherent Dressings 5cm × 5cm", "AEROPAD™ Low Adherent Dressings 10cm × 10cm", "AEROFORM Conforming Bandage 7.5cm × 4M", "AEROPORE Microporous Tape 2.5cm × 5M", "AEROGLOVE Nitrile Examination Gloves", "AEROINSTRUMENTS Scissor 10cm", "AEROINSTRUMENTS Tweezer 12cm", "AEROPROBE Splinter Probes 3.7cm", "AEROPINS Safety Pins", "AEROSUPPLIES Notebook & Pen", "First Aid Leaflet",
-    "AEROFORM™ Heavyweight Conforming Bandage 10cm × 4m", "AEROBAND™ Triangular Bandage 110 × 110 × 155cm", "AEROPAD™ Low Adherent Dressings 5cm × 5cm", "AEROWOUND™ BPC Wound Dressing #15", "AEROWOUND™ Combine Dressing 10cm × 20cm", "AEROSWAB™ Gauze Swabs 7.5 × 7.5cm, 3s", "AERORESCUE™ Emergency Rescue Blanket (silver)", "AEROPLAST™ Instant Ice Pack 80g", "AEROPLAST™ Amputated Parts Bag", "AEROSHIELD™ CPR Face Shield", "AEROGLOVE™ Nitrile Examination Gloves",
-    "AEROBURN™ Burn Gel Sachets 3.5g", "AEROBURN™ Burn Dressing 10cm × 10cm", "AEROBURN™ PE Burn Sheet 10cm × 10cm", "AEROBURN™ PE Burn Sheet 20cm × 20cm", "AEROBURN™ PE Burn Sheet 60cm × 90cm", "AEROFORM™ Conforming Bandage 7.5cm × 4m", "AEROGLOVE™ Nitrile Examination Gloves", "AEROGUIDE Burns First Aid Card",
-    "AEROWASH™ Eye Wash Ampoule", "AEROPAD™ Eye Pads", "AEROFORM™ Conforming Bandage", "AEROPORE™ Microporous Tape", "AEROGLOVE™ Nitrile Examination Gloves", "Eye Wound Treatment Card", "AEROFORM Indicator Bandage", "AEROBAND™ Triangular Bandage 110 × 110 × 155cm", "AEROPAD™ Low Adherent Dressings 5cm × 5cm", "AEROPAD™ Low Adherent Dressings 7.5cm × 10cm", "AEROGLOVE™ Nitrile Examination Gloves", "Snake Bite Treatment Leaflet", "AEROFORM™ Conforming Bandage", "AEROFORM™ Conforming Bandage", "AEROPAD™ Low Adherent Dressings", "AEROPAD™ Low Adherent Dressings", "AEROPAD™ Low Adherent Dressings", "AEROSWAB™ Gauze Swabs 7.5 × 7.5cm", "AEROWOUND™ BPC Wound Dressing",
-  ],
-  B: ["Adhesive Plasters, plastic, 72 × 19mm", "Wound Wipe, alcohol swab", "Wound Wipe, povidone iodine swab", "Wound Wipe, non-sting wipe", "Gauze Swabs, 7.5 × 7.5cm, 5pk", "Non-Adherent Dressing, 5 × 5cm", "Wound Dressing, No.13", "Conforming Bandage, 7.5cm", "Triangular Bandage, disposable", "Paper Tape, hypoallergenic, 1.25cm", "Assorted Safety Pins", "Eye Pads, non-adherent", "Eye Wash, 15ml ampoule", "Hydrogel Burn Gel, 3.5g sachet", "Cotton Tip Applicators", "Disposable Splinter Probes", "Tweezers, 9cm steel", "Scissors, 9cm steel", "Nitrile Disposable Gloves, large", "Resuscitation Face Shield, disposable, with valve", "Plastic Bag, resealable, medium", "Plastic Bag, resealable, small", "Emergency First Aid Information Booklet"],
-  C: ["Heavy Crepe Bandage, 10cm", "Triangular Bandage, cotton", "Instant Cold Pack, small", "Emergency First Aid Information Booklet", "Snake and Spider Bite Guide"],
-};
-const canonical = Object.fromEntries(Object.entries(inventory).map(([kit, items]) => [kit, items.map((name, index) => ({ ref: `${kit}${index + 1}`, name }))]));
-const SELECT_COLUMNS = "id, checked_by, check_date, next_check_due, check_type, checked_by_name, checked_by_position, selected_kits, restock_register, usage_notes, created_at";
+// Both the server and form use the controlled inventory module. Browser fields
+// are still revalidated against its canonical refs, descriptions and quantities.
+const canonical = FIRST_AID_INVENTORY;
+const SELECT_COLUMNS = "id, checked_by, check_date, next_check_due, check_type, checked_by_name, checked_by_position, selected_kits, restock_register, usage_notes, inventory_revision, created_at";
 
 function jsonError(error, status = 400) {
   return Response.json({ error }, { status });
@@ -64,10 +55,13 @@ function validationFailure(message) {
 }
 
 function validatePayload(body) {
-  const allowed = ["check_date", "next_check_due", "check_type", "checked_by_name", "checked_by_position", "selected_kits", "restock_register", "usage_notes", "signature"];
+  if (!isObject(body)) return validationFailure("The submission must be a JSON object.");
+  const revision = body.inventory_revision === undefined ? 1 : body.inventory_revision;
+  if (![1, 2].includes(revision)) return validationFailure("Use a supported controlled inventory revision.");
+  const allowed = ["check_date", "next_check_due", "check_type", "checked_by_name", "checked_by_position", "selected_kits", "restock_register", "usage_notes", "signature", ...(revision === 2 ? ["inventory_revision"] : [])];
   if (!hasOnlyKeys(body, allowed)) return validationFailure("The submission has an invalid field.");
   if (!hasValidDate(body.check_date)) return validationFailure("A valid check date is required.");
-  if (!hasValidDate(body.next_check_due) || body.next_check_due <= body.check_date) return validationFailure("Next check due must be a valid date after the check date.");
+  if (!hasValidDate(body.next_check_due) || (revision === 2 ? body.next_check_due !== firstAidDueDate(body.check_date) : body.next_check_due <= body.check_date)) return validationFailure(revision === 2 ? "Next check due must be exactly 180 days after the check date." : "Next check due must be a valid date after the check date.");
   if (!CHECK_TYPES.has(body.check_type)) return validationFailure("Choose a valid check type.");
   const checkedByName = text(body.checked_by_name, 100);
   const checkedByPosition = text(body.checked_by_position, 100);
@@ -81,34 +75,46 @@ function validatePayload(body) {
   const selectedKits = [];
   const failures = new Set();
   for (const kit of body.selected_kits) {
-    if (!hasOnlyKeys(kit, ["kit", "kit_number", "outcome", "items"]) || !Object.prototype.hasOwnProperty.call(canonical, kit.kit) || seenKits.has(kit.kit)) return validationFailure("Selected kits must be unique controlled kits.");
+    if (!isObject(kit) || !hasOnlyKeys(kit, ["kit", "kit_number", "outcome", "items", ...(revision === 2 ? ["not_used_since_last_check", "items_need_replacing", "defect_count"] : [])]) || !Object.prototype.hasOwnProperty.call(canonical, kit.kit) || seenKits.has(kit.kit)) return validationFailure("Selected kits must be unique controlled kits.");
     seenKits.add(kit.kit);
     const kitNumber = text(kit.kit_number, 80);
     if (kitNumber.length < 2 || !OUTCOMES.has(kit.outcome) || !Array.isArray(kit.items) || kit.items.length !== canonical[kit.kit].length) return validationFailure(`Kit ${kit.kit} is incomplete.`);
+    if (revision === 2 && (typeof kit.not_used_since_last_check !== "boolean" || typeof kit.items_need_replacing !== "boolean" || !Number.isInteger(kit.defect_count) || kit.defect_count < 0 || kit.defect_count > 100 || (kit.kit !== "A" && kit.not_used_since_last_check))) return validationFailure(`Kit ${kit.kit} has an invalid use or replacement summary.`);
     const items = [];
     for (let index = 0; index < kit.items.length; index += 1) {
       const item = kit.items[index];
+      if (!isObject(item)) return validationFailure(`Kit ${kit.kit} inventory does not match the controlled register.`);
       const expected = canonical[kit.kit][index];
-      if (!hasOnlyKeys(item, ["ref", "qty_in_kit", "batch_no", "expiry_date", "ok"]) || item.ref !== expected.ref || typeof item.ok !== "boolean") return validationFailure(`Kit ${kit.kit} inventory does not match the controlled register.`);
-      const quantity = text(item.qty_in_kit, 30);
+      if (!hasOnlyKeys(item, ["ref", "qty_in_kit", "batch_no", "expiry_date", "ok", ...(revision === 2 ? ["batch_not_applicable"] : [])]) || item.ref !== expected.ref || typeof item.ok !== "boolean") return validationFailure(`Kit ${kit.kit} inventory does not match the controlled register.`);
+      const parsedQuantity = revision === 2 ? firstAidQuantity(item.qty_in_kit) : null;
+      const quantity = revision === 2 ? parsedQuantity === null ? null : String(parsedQuantity) : text(item.qty_in_kit, 30);
       const batch = text(item.batch_no, 80);
       const expiry = text(item.expiry_date, 7);
-      if (!quantity || (item.expiry_date && expiry !== item.expiry_date.trim()) || (expiry && !MONTH_YEAR.test(expiry))) return validationFailure(`Complete quantity and valid expiry (MM/YYYY) for ${expected.ref}.`);
+      if (revision === 2 && (quantity === null || typeof item.batch_not_applicable !== "boolean" || (item.batch_not_applicable && batch) || (item.expiry_date !== "" && typeof item.expiry_date !== "string"))) return validationFailure(`Use a whole-number quantity (blank = zero), and select N/A or enter a batch for ${expected.ref}.`);
+      if ((revision === 1 && !quantity) || (typeof item.expiry_date !== "string" || item.expiry_date.trim().length > 7 || (expiry && !MONTH_YEAR.test(expiry)))) return validationFailure(`Complete quantity and valid expiry (MM/YYYY) for ${expected.ref}.`);
       if (!item.ok) failures.add(`${kit.kit}:${expected.ref}`);
-      items.push({ ref: expected.ref, qty_in_kit: quantity, batch_no: batch, expiry_date: expiry, ok: item.ok });
+      items.push({ ref: expected.ref, qty_in_kit: quantity, batch_no: batch, expiry_date: expiry, ok: item.ok, ...(revision === 2 ? { batch_not_applicable: item.batch_not_applicable } : {}) });
     }
-    selectedKits.push({ kit: kit.kit, kit_number: kitNumber, outcome: kit.outcome, items });
+    const controlledKit = { kit: kit.kit, outcome: kit.outcome, items };
+    const defectCount = firstAidKitDefects(controlledKit, body.check_date).length;
+    const needsReplacing = firstAidKitNeedsReplacing(controlledKit, body.check_date);
+    if (revision === 2 && (defectCount !== kit.defect_count || needsReplacing !== kit.items_need_replacing)) return validationFailure(`Kit ${kit.kit} replacement summary does not match the physical checklist.`);
+    selectedKits.push({ kit: kit.kit, kit_number: kitNumber, outcome: kit.outcome, items, ...(revision === 2 ? { not_used_since_last_check: kit.not_used_since_last_check, items_need_replacing: needsReplacing, defect_count: defectCount } : {}) });
   }
 
   const actions = [];
   const actionKeys = new Set();
   for (const row of body.restock_register) {
-    if (!hasOnlyKeys(row, ["kit", "item_ref", "item", "issue", "action", "qty_needed", "action_owner", "date_required"]) || !seenKits.has(row.kit)) return validationFailure("An action references a kit that was not selected.");
+    if (!isObject(row) || !hasOnlyKeys(row, ["kit", "item_ref", "item", "issue", "action", "qty_needed", "action_owner", "date_required"]) || !seenKits.has(row.kit)) return validationFailure("An action references a kit that was not selected.");
     const validRef = row.item_ref === "KIT" || canonical[row.kit].some((item) => item.ref === row.item_ref);
     const item = text(row.item, 160);
     const quantity = text(row.qty_needed, 30);
     const owner = text(row.action_owner, 100);
-    if (!validRef || item.length < 2 || !ISSUES.has(row.issue) || !ACTIONS.has(row.action) || !quantity || owner.length < 2 || !hasValidDate(row.date_required)) return validationFailure("Every restock or removal action must be complete and valid.");
+    const kit = selectedKits.find((record) => record.kit === row.kit);
+    const controlledItem = kit.items.find((record) => record.ref === row.item_ref);
+    const controlledExpected = canonical[row.kit].find((record) => record.ref === row.item_ref);
+    if (!validRef || item.length < 2 || !(revision === 2 ? DEFECT_ISSUES : ISSUES).has(row.issue) || !ACTIONS.has(row.action) || !quantity || (revision === 2 && !(/^\d{1,7}$/.test(quantity) && Number(quantity) > 0 && Number(quantity) <= 1000000)) || owner.length < 2 || owner.length > 100 || !hasValidDate(row.date_required)) return validationFailure("Every restock or removal action must be complete and valid.");
+    if (revision === 2 && row.item_ref !== "KIT" && !firstAidKitDefects({ kit: row.kit, items: [{ ...controlledItem, name: controlledExpected.name }] }, body.check_date).length) return validationFailure("Actions may reference only items requiring replacement.");
     const key = `${row.kit}:${row.item_ref}`;
     if (actionKeys.has(key)) return validationFailure("Only one action may be recorded for each kit item.");
     actionKeys.add(key);
@@ -122,7 +128,7 @@ function validatePayload(body) {
     if (kit.outcome === "Failed — kit removed from service" && !actions.some((row) => row.kit === kit.kit && row.item_ref === "KIT" && row.action === "removed_from_service")) return validationFailure(`Kit ${kit.kit} failed and needs a kit-level removal-from-service action.`);
     if (kit.outcome === "Items ordered — kit still serviceable" && !actions.some((row) => row.kit === kit.kit && row.action === "restock_ordered")) return validationFailure(`Kit ${kit.kit} has items ordered and needs a restock-order action.`);
   }
-  return { value: { check_date: body.check_date, next_check_due: body.next_check_due, check_type: body.check_type, checked_by_name: checkedByName, checked_by_position: checkedByPosition, selected_kits: selectedKits, restock_register: actions, usage_notes: text(body.usage_notes, 2000) || null, signature: body.signature } };
+  return { value: { inventory_revision: revision, check_date: body.check_date, next_check_due: body.next_check_due, check_type: body.check_type, checked_by_name: checkedByName, checked_by_position: checkedByPosition, selected_kits: selectedKits, restock_register: actions, usage_notes: text(body.usage_notes, 2000) || null, signature: body.signature } };
 }
 
 async function notifyWHS(admin, check) {

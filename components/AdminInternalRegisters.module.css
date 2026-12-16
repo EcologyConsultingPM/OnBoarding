@@ -170,3 +170,8 @@
 .summaryActions h4, .summaryActions p { margin-bottom: 4px; }
 .dateFilter { flex: 0 1 180px; }
 @media (max-width: 600px) { .summaryActions { align-items: stretch; flex-direction: column; } .dateFilter { flex: 1 1 100%; } }
+
+/* First Aid register status is derived from the submitted signed kit check. */
+.root .replacementYes { color: #FFB0A9; }
+.root .replacementNo { color: #A6E3B4; }
+.root .replacementMeta { display: block; margin-top: 5px; color: var(--register-muted); font-size: 11px; line-height: 1.5; }
