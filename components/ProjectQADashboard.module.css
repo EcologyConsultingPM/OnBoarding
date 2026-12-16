@@ -386,3 +386,97 @@
   .qaSetupSummaryHead { flex-direction: column; }
   .qaSetupSummaryGrid, .qaSetupStageList { grid-template-columns: 1fr; }
 }
+
+/* QA plan setup: landscape tables and inline editing using the existing portal tokens. */
+.setupRoot .workspaceGrid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.setupRoot .workspaceGrid > aside { display: none; }
+.setupExplorer { display: block; background: transparent; border: 0; border-radius: 0; overflow: visible; }
+.setupExplorer .stageRail { display: flex; gap: 7px; padding: 10px; overflow-x: auto; border: 1px solid var(--qa-border); border-radius: 9px; background: var(--qa-elevated); margin-bottom: 18px; scrollbar-width: thin; }
+.setupExplorer .railHeading { flex: 0 0 100%; margin: 2px 4px 8px !important; }
+.setupExplorer .stageButton { flex: 0 0 205px; width: 205px; margin: 0; }
+.setupExplorer .stageContent { padding: 20px; }
+.setupWorkspaceHeading { margin-bottom: 15px; }
+.setupWorkspaceHeading h2 { font-size: 22px; letter-spacing: -.035em; }
+.setupWorkspaceHeading p:not(.eyebrow) { color: var(--qa-muted); font-size: 12px; margin-top: 5px; }
+.setupSectionLinks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 22px; }
+.setupSectionLinks button { display: flex; align-items: center; gap: 9px; padding: 12px 14px; background: var(--qa-surface); border: 1px solid var(--qa-border); border-radius: 8px; color: var(--qa-text); font-weight: 700; font-size: 12px; text-align: left; }
+.setupSectionLinks button > svg:first-child { color: var(--qa-green); flex: 0 0 auto; }
+.setupSectionLinks button > svg:last-child { margin-left: auto; color: var(--qa-muted); }
+.setupSectionLinks button:hover { background: var(--qa-hover); border-color: var(--qa-green); }
+.setupSelectionBar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin: 14px 0; padding: 12px 14px; border: 1px solid var(--qa-border); border-radius: 8px; background: var(--qa-hover); }
+.setupSelectionBar > div:first-child { display: grid; gap: 2px; }
+.setupSelectionBar strong { font-size: 12px; color: var(--qa-green); }
+.setupSelectionBar span { font-size: 10px; color: var(--qa-muted); }
+.setupSelectionBar .actions { gap: 7px; }
+.setupSelectionBar .button, .setupSelectionBar .primary { min-height: 32px; padding: 6px 10px; font-size: 11px; }
+.setupGroup { margin: 20px 0; }
+.setupGroupHeading { display: inline-block; font-size: 12px; margin: 0 10px 9px 0 !important; }
+.setupGroup .count { display: inline-block; }
+.setupTableWrap { max-width: 100%; overflow: auto; border: 1px solid var(--qa-border); border-radius: 8px; scrollbar-width: thin; }
+.root .setupTable { width: 100%; min-width: 1550px; table-layout: fixed; }
+.root .setupTable th { font-size: 10px; padding: 11px 9px; }
+.root .setupTable td { padding: 10px 9px; vertical-align: top; }
+.root .setupTable th:nth-child(1), .root .setupTable td:nth-child(1) { width: 48px; min-width: 48px; }
+.root .setupTable th:nth-child(2), .root .setupTable td:nth-child(2) { width: 355px; min-width: 355px; }
+.root .setupTable th:nth-child(3), .root .setupTable td:nth-child(3) { width: 205px; min-width: 205px; }
+.root .setupTable th:nth-child(4), .root .setupTable td:nth-child(4) { width: 150px; min-width: 150px; }
+.root .setupTable th:nth-child(5), .root .setupTable td:nth-child(5) { width: 155px; min-width: 155px; }
+.root .setupTable th:nth-child(6), .root .setupTable td:nth-child(6) { width: 205px; min-width: 205px; }
+.root .setupTable th:nth-child(7), .root .setupTable td:nth-child(7) { width: 235px; min-width: 235px; }
+.root .setupTable th:nth-child(8), .root .setupTable td:nth-child(8) { width: 80px; min-width: 80px; }
+.setupTable .check { padding-top: 7px; }
+.setupTable .taskButton { font-size: 12px; line-height: 1.45; }
+.setupTable .taskId { font-size: 11px; }
+.setupTable .taskNote { font-size: 10px; }
+.setupTable .setupRequirement { overflow-wrap: anywhere; }
+.setupSelect, .setupNoteInput { width: 100%; border: 1px solid var(--qa-border); border-radius: 6px; background: var(--qa-elevated); color: var(--qa-text); min-height: 35px; font-size: 12px; padding: 7px; }
+.setupNoteInput { min-height: 62px; resize: vertical; line-height: 1.45; }
+.setupSelect:hover, .setupNoteInput:hover { border-color: var(--qa-muted); }
+.root .setupStatusSelect { font-weight: 700; }
+.root .setupStatusSelect.blue { background: var(--qa-blue-bg); color: var(--qa-blue); }
+.root .setupStatusSelect.amber { background: var(--qa-amber-bg); color: var(--qa-earth); }
+.root .setupStatusSelect.red { background: var(--qa-red-bg); color: var(--qa-red); }
+.root .setupStatusSelect.green { background: var(--qa-good-bg); color: var(--qa-green); }
+.dateField { display: block; min-width: 0; }
+.fieldLabel { display: block; color: var(--qa-muted); font-size: 11px; font-weight: 700; margin-bottom: 6px; }
+.dateControl { position: relative; display: flex; align-items: center; min-width: 0; }
+.dateControl .input { padding-right: 28px; min-width: 0; font-size: 12px; }
+.datePickerButton { position: absolute; right: 3px; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 4px; background: transparent; color: var(--qa-green); padding: 0; }
+.datePickerButton:hover { background: var(--qa-hover); }
+.nativeDatePicker { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; border: 0; padding: 0; }
+.setupSaveButton { width: 100%; min-height: 35px; padding: 7px 6px; border: 1px solid var(--qa-border); border-radius: 6px; background: #326331; color: var(--qa-text); font-size: 11px; font-weight: 700; }
+.setupSaveButton:disabled { background: var(--qa-surface); color: var(--qa-muted); }
+.setupInlineError { color: var(--qa-red) !important; font-size: 10px; margin-top: 6px !important; }
+.setupRowSelected td { background: var(--qa-hover); }
+.setupRowSelected td:first-child { box-shadow: inset 3px 0 var(--qa-green); }
+.setupBulkOptions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px 0 18px; }
+.setupBulkOptions .check { font-size: 12px; }
+.setupApplicabilityBar { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin: 16px 0; padding: 12px 14px; border: 1px solid var(--qa-border); border-radius: 8px; background: var(--qa-hover); }
+.setupApplicabilityBar > div > strong { display: block; font-size: 13px; color: var(--qa-text); }
+.setupApplicabilityBar .note { margin-top: 5px !important; }
+@media (min-width: 1500px) { .setupExplorer { display: block; } .setupExplorer .stageButton { flex-basis: 220px; } }
+@media (max-width: 1050px) { .setupSectionLinks { grid-template-columns: repeat(2, minmax(0, 1fr)); } .setupSelectionBar { align-items: flex-start; } }
+@media (max-width: 760px) {
+  .root .setupTableWrap { overflow-x: auto; overflow-y: visible; }
+  .root .setupTable { display: table; min-width: 1550px; }
+  .root .setupTable thead { display: table-header-group; }
+  .root .setupTable tbody { display: table-row-group; }
+  .root .setupTable tr { display: table-row; padding: 0; gap: 0; border: 0; }
+  .root .setupTable td { display: table-cell; padding: 10px 9px; border-bottom: 1px solid var(--qa-border); font-size: 12px; }
+  .root .setupTable td:not(:first-child)::before { content: none; display: none; }
+  .root .setupTable th { display: table-cell; }
+  .setupSectionLinks { grid-template-columns: 1fr; }
+  .setupSelectionBar > div:first-child { width: 100%; }
+  .setupBulkOptions { grid-template-columns: 1fr 1fr; }
+  .setupExplorer .stageContent { padding: 14px; }
+  .setupApplicabilityBar { align-items: flex-start; flex-direction: column; }
+}
+@media print {
+  .setupRoot .stageRail, .setupSaveButton, .datePickerButton, .nativeDatePicker, .setupSelectionBar { display: none !important; }
+  .setupTableWrap { overflow: visible; border: 0; }
+  .root .setupTable { min-width: 0; table-layout: auto; font-size: 9px; }
+  .setupTable td, .setupTable th { width: auto !important; min-width: 0 !important; }
+  .setupSelect, .setupNoteInput { border: 0; background: transparent; color: var(--qa-text); appearance: none; }
+  .setupNoteInput { height: auto; overflow: visible; resize: none; }
+  .setupSectionLinks { display: none; }
+}

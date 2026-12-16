@@ -26,7 +26,7 @@ function load(file, extra = '') {
 }
 function check(condition, message) { if (!condition) throw new Error(message); console.log('PASS', message); }
 async function main() {
-  dashboard = load('components/ProjectQADashboard.js', '\nexport { QAActionForm, commentAction, releaseLifecycle, acceptedSummary };');
+  dashboard = load('components/ProjectQADashboard.js', '\nexport { QAActionForm, commentAction, releaseLifecycle, acceptedSummary, dueDateISO, displayDueDate, QASetupTaskRow, QASetupBulkForm };');
   const page = load('app/qa-preview/page.js');
   const previewProps = page.default().props.children.find(child => child?.type === dashboard.default).props;
   check(Object.keys(previewProps.initialWorkspace.tasks).length === 251, 'preview retains exactly 251 source task IDs');
@@ -35,6 +35,40 @@ async function main() {
   check(tabIndex >= 0, 'locate tab hook for local rendering tests');
   const stageIndex = states.findIndex(value => value === (previewProps.initialWorkspace.previewStageId || '00'));
   check(stageIndex >= 0, 'locate stage hook for regulatory establishment rendering');
+  check(dashboard.dueDateISO('20/01/2027') === '2027-01-20' && dashboard.displayDueDate('2027-01-20') === '20/01/2027', 'setup dates round-trip dd/mm/yyyy and canonical ISO');
+  for (const invalid of ['30/02/2027', '31/04/2027', '01/01/0000', 'not-a-date']) check(dashboard.dueDateISO(invalid) === null, 'setup rejects invalid date ' + invalid);
+  const setupTask = Object.values(previewProps.initialWorkspace.tasks).find(item => item.status === 'not_started' && !['00.07.08', '02.5.10', '02.8.AC10', '10.09', '10.11', '10.12'].includes(item.id));
+  check(Boolean(setupTask), 'setup regression fixture has an eligible catalogue control');
+  const draft = { ownerId: 'alpha', reviewerId: 'beta', dueDate: '20/01/2027', setupNote: 'Delivery sequence agreed', status: 'assigned' };
+  const rowSave = dashboard.setupRowPatch(setupTask, draft, { isAdmin: true });
+  check(rowSave.error === '' && rowSave.payload.type === 'update_setup' && rowSave.payload.taskIds.length === 1 && rowSave.payload.taskIds[0] === setupTask.id && rowSave.payload.dueDate === '2027-01-20' && rowSave.payload.ownerId === 'alpha' && rowSave.payload.reviewerId === 'beta' && rowSave.payload.status === 'assigned', 'single-row setup payload contains exact control, staff and ISO date');
+  const noteDraft = { ...draft, setupNote: 'Note-only change' };
+  const noteSave = dashboard.setupRowPatch({ ...setupTask, ...draft, dueDate: '2027-01-20' }, noteDraft, { isAdmin: true });
+  check(noteSave.payload && Object.keys(noteSave.payload).filter(key => ['ownerId', 'reviewerId', 'status', 'dueDate'].includes(key)).length === 0 && noteSave.payload.setupNote === 'Note-only change', 'setup note-only save does not reset staff, status or date');
+  check(dashboard.setupRowPatch(setupTask, { ...draft, ownerId: 'alpha', reviewerId: 'alpha' }, { isAdmin: true }).error.includes('must be different'), 'setup blocks same responsible and reviewer');
+  check(dashboard.setupRowPatch(setupTask, { ...draft, dueDate: '30/02/2027' }, { isAdmin: true }).error.includes('valid date'), 'setup blocks calendar-invalid date');
+  check(dashboard.setupRowPatch(setupTask, { ...draft, reviewerId: '', dueDate: '' }, { isAdmin: true }).error.includes('need a responsible person'), 'setup blocks incomplete allocation');
+  for (const options of [{ readOnly: true }, { isAdmin: false }, { isAdmin: true, busy: true }, { isAdmin: true, conflict: true }]) check(dashboard.setupRowPatch(setupTask, draft, options).payload === null, 'setup read-only/busy/permission guards prevent mutation');
+  check(dashboard.setupRowPatch({ ...setupTask, id: '00.07.08' }, draft, { isAdmin: true }).payload === null, 'controlled gate control cannot be changed through setup');
+  check(dashboard.setupRowPatch({ ...setupTask, status: 'in_progress' }, draft, { isAdmin: true }).payload === null, 'live work cannot be changed through setup');
+  check(dashboard.setupRowPatch(setupTask, { ownerId: setupTask.ownerId || '', reviewerId: setupTask.reviewerId || '', dueDate: dashboard.displayDueDate(setupTask.dueDate), setupNote: setupTask.setupNote || '', status: setupTask.status }, { isAdmin: true }).payload === null, 'unchanged setup row does not submit');
+  index = 0;
+  overrides = { 0: { ...draft }, 1: '', 2: false };
+  const setupRow = render(React.createElement(dashboard.QASetupTaskRow, { task: { ...setupTask, status: 'assigned' }, staff: [{ id: 'alpha', name: 'Alpha Ecologist' }, { id: 'beta', name: 'Beta Ecologist' }], today: '2026-12-16', selected: true, selectable: true, removable: true, busy: false, conflict: false, readOnly: false, isAdmin: true, onToggle: () => {}, onSave: () => {}, onInspect: () => {} }));
+  check(setupRow.includes('aria-label="Select ' + setupTask.id) && setupRow.includes('Alpha Ecologist') && setupRow.includes('Beta Ecologist'), 'setup row exposes selection and the full allocated staff dropdown');
+  check(setupRow.includes(`aria-label="Responsible person for ${setupTask.id}"`) && setupRow.includes(`aria-label="Independent reviewer for ${setupTask.id}"`) && setupRow.includes(`aria-label="Due date for ${setupTask.id}"`) && setupRow.includes('placeholder="dd/mm/yyyy"') && setupRow.includes(`aria-label="Setup note for ${setupTask.id}"`), 'setup row exposes responsible, reviewer, typed date, calendar picker and note');
+  check(setupRow.includes('type="date"') && setupRow.includes('value="2027-01-20"') && setupRow.includes('value="20/01/2027"') && setupRow.includes('setupStatusSelect') && setupRow.includes('>Save</button>'), 'setup row has native calendar, dd/mm/yyyy entry, colour status class and Save');
+  index = 0; overrides = { 0: { ...draft }, 1: '', 2: false };
+  const inertRow = render(React.createElement(dashboard.QASetupTaskRow, { task: { ...setupTask, status: 'in_progress' }, staff: [], busy: false, conflict: false, readOnly: false, isAdmin: true, onToggle: () => {}, onSave: () => {}, onInspect: () => {} }));
+  check((inertRow.match(/disabled=""/g) || []).length >= 6 && /<input[^>]*aria-label="Select [^"]+"[^>]*disabled=""/.test(inertRow) && /<button[^>]*disabled=""[^>]*>Save<\/button>/.test(inertRow), 'started or controlled setup work renders read-only without row selection');
+  const qaSource = fs.readFileSync(path.join(base, 'components/ProjectQADashboard.js'), 'utf8');
+  check(/Select all shown/.test(qaSource) && /Clear selection/.test(qaSource) && /Edit selected/.test(qaSource) && /Remove eligible/.test(qaSource), 'setup offers select all, clear selection and bulk edit/remove actions');
+  check(/slice\(0, 100\)/.test(qaSource) && /current.length < 100/.test(qaSource) && /selectedControlIds.length === selectableSetupRows.length/.test(qaSource), 'setup select-all is bounded to the current stage and 100 eligible controls');
+  check(/const removableControl =.*task.source_type === "added_control" \|\| task.applicability === "conditional".*!CONTROLLED_TASKS/.test(qaSource), 'bulk removal is restricted to added or conditional non-controlled controls');
+  check(/\[[\"']reviews[\"'], [\"']fieldwork[\"'], [\"']evidence[\"'], [\"']issues[\"']\]\.includes\(id\)/.test(qaSource), 'setup section links retain the four requested QA topic headings');
+  const setupCss = fs.readFileSync(path.join(base, 'components/ProjectQADashboard.module.css'), 'utf8');
+  check(/\.setupRoot \.workspaceGrid\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\)[^}]*\}/s.test(setupCss) && /\.setupRoot \.workspaceGrid > aside\s*\{[^}]*display: none/s.test(setupCss) && /\.setupExplorer \.stageRail\s*\{[^}]*display: flex[^}]*overflow-x: auto/s.test(setupCss) && /\.root \.setupTable\s*\{[^}]*min-width: 1550px/s.test(setupCss), 'setup uses full-width landscape table and horizontal lifecycle rail');
+  check(/\.setupTableWrap\s*\{[^}]*overflow: auto/s.test(setupCss) && /@media \(max-width: 760px\)[^{}]*\{[^{}]*\{[^}]*\}[^}]*\.root \.setupTable\s*\{[^}]*display: table/s.test(setupCss), 'setup table scrolls horizontally at narrow widths');
   for (const setupMode of [false, true]) {
     index = 0; overrides = { [stageIndex]: '00' };
     const embedded = render(React.createElement(dashboard.default, { ...previewProps, embedded: true, setupMode }));
