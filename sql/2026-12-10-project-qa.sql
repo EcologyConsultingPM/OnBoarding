@@ -135,7 +135,8 @@ begin
     or p_workspace->>'templateVersion' is distinct from 'EC-QA-2026-12-10.1'
     or p_workspace->>'projectType' is null or p_workspace->>'projectType' not in ('BDAR','NON_BAM')
     or jsonb_typeof(p_workspace->'tasks') is distinct from 'object'
-    or (select count(*) from jsonb_object_keys(p_workspace->'tasks')) <> 251
+    or (select count(*) from jsonb_object_keys(p_workspace->'tasks')) < 251
+    or (select count(*) from jsonb_object_keys(p_workspace->'tasks')) > 351
     or jsonb_typeof(p_workspace->'gates') is distinct from 'object'
     or (select count(*) from jsonb_object_keys(p_workspace->'gates')) <> 6
     or octet_length(p_workspace::text) > 16000000 then raise exception 'QA_STATE_CONFLICT: Invalid engine workspace envelope.'; end if;
@@ -146,7 +147,7 @@ begin
     or (p_audit->'before'->>'version')::integer is distinct from current_version
     or (current_version > 0 and p_audit->'before' is distinct from old_state.workspace) then raise exception 'QA_STATE_CONFLICT: Audit must exactly match actor, before-state and persisted after-state.'; end if;
   action_name := p_audit->>'action';
-  if action_name is null or action_name not in ('set_governance','assign_task','assign_gate','grant_delegation','accept_delegation','revoke_delegation','start_task','add_evidence','submit_task','review_task','approve_task','close_task','propose_na','approve_na','add_comment','resolve_comment','verify_comment','create_plan','revise_plan','submit_plan','review_plan','approve_plan','set_plan_requirements','verify_readiness','acknowledge_plan','submit_gate','review_gate','approve_gate','raise_issue','resolve_issue','verify_issue','reopen_issue','certify_release','submit_release','archive_release') then raise exception 'QA_STATE_CONFLICT: Unsupported audited action.'; end if;
+  if action_name is null or action_name not in ('set_governance','add_control','remove_controls','assign_task','assign_gate','grant_delegation','accept_delegation','revoke_delegation','start_task','add_evidence','submit_task','review_task','approve_task','close_task','propose_na','approve_na','add_comment','resolve_comment','verify_comment','create_plan','revise_plan','submit_plan','review_plan','approve_plan','set_plan_requirements','verify_readiness','acknowledge_plan','submit_gate','review_gate','approve_gate','raise_issue','resolve_issue','verify_issue','reopen_issue','certify_release','submit_release','archive_release') then raise exception 'QA_STATE_CONFLICT: Unsupported audited action.'; end if;
   if coalesce(old_state.workspace->'release'->>'status','draft') = 'archived' then raise exception 'QA_STATE_CONFLICT: Archived workspace is immutable.'; end if;
   -- CAS freezes all internal prerequisites. Recheck directory membership and
   -- authority expiry under the lock for the exact new technical decision.

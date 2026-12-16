@@ -398,6 +398,7 @@ export default function ProjectQADashboard({
   const [queue, setQueue] = useState("all");
   const [detail, setDetail] = useState(null);
   const [action, setAction] = useState(null);
+  const [selectedControlIds, setSelectedControlIds] = useState([]);
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [calendarView, setCalendarView] = useState("list");
@@ -717,14 +718,10 @@ export default function ProjectQADashboard({
       });
     }
   }, [workspace, readOnly]);
-  const tasks = useMemo(() => DEFINITIONS.map(def => ({
-    ...def,
-    ...(workspace?.tasks?.[def.id] || {
-      id: def.id,
-      status: "not_started"
-    }),
-    definition: def
-  })), [workspace]);
+  const tasks = useMemo(() => Object.values(workspace?.tasks || {}).filter(task => !task.removedAt).map(task => {
+    const def = DEFINITION_MAP[task.id] || task.definition || task;
+    return { ...def, ...task, definition: def, sectionTitle: def.sectionTitle || (def.sectionId === "manual" ? "Added QA controls" : "QA controls") };
+  }), [workspace]);
   const localSummary = acceptedSummary(workspace, today);
   const summary = !readOnly && data?.summary ? (() => {
     const naValue = data.summary.approvedNATasks ?? data.summary.naApprovedTasks;
@@ -822,7 +819,9 @@ export default function ProjectQADashboard({
     const target = DEFINITION_MAP[value.trim()];
     if (target) { setStageId(target.stageId); setStatusFilter("all"); setRoleFilter("all"); setTab("stages"); openDetail({ kind: "task", id: target.id }); }
   }} /></label><select className={styles.select} aria-label="Filter task status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="outstanding">Outstanding</option><option value="overdue">Overdue</option>{Object.entries(LABELS).filter(([key]) => ["assigned", "in_progress", "submitted", "resubmitted", "amendments_required", "awaiting_approval", "approved", "closed", "na_proposed", "na_approved", "not_started"].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>{!readOnly && userId && <select className={styles.select} aria-label="Filter my task role" value={roleFilter} onChange={event => setRoleFilter(event.target.value)}><option value="all">All authorised tasks</option><option value="mine">My allocations</option><option value="owner">I am responsible</option><option value="reviewer">I am reviewer</option><option value="approver">I am approver</option></select>}</div>;
-  const taskTable = rows => rows.length ? <div className={styles.tableWrap}><table className={styles.table}><thead><tr>{["Requirement", "Responsible", "Due", "Status", "Reviewer", "Approver"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{rows.map(task => <tr key={task.id}><td><button type="button" className={styles.taskButton} onClick={() => openDetail({
+  const removableControl = task => setupMode && isAdmin && (task.source_type === "added_control" || task.applicability === "conditional") && !CONTROLLED_TASKS[task.id];
+  const toggleControl = id => setSelectedControlIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
+  const taskTable = rows => rows.length ? <div className={styles.tableWrap}><table className={styles.table}><thead><tr>{setupMode && <th scope="col">Select</th>}{["Requirement", "Responsible", "Due", "Status", "Reviewer", "Approver"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{rows.map(task => <tr key={task.id}>{setupMode && <td data-label="Select"><label className={styles.check}><input type="checkbox" aria-label={`Select ${task.id} ${task.title}`} checked={selectedControlIds.includes(task.id)} disabled={!removableControl(task) || busy || conflict} onChange={() => toggleControl(task.id)} /><span className={styles.srOnly}>Select for removal</span></label></td>}<td><button type="button" className={styles.taskButton} onClick={() => openDetail({
               kind: "task",
               id: task.id
             })}><span className={styles.taskId}>{task.id}</span>{task.title}</button><span className={styles.taskNote}>{task.applicability === "mandatory" ? "Mandatory" : "Conditional"}{task.source_type === "added_control" ? " · Added control" : ""}{task.evidence?.length ? ` · ${task.evidence.length} evidence record${task.evidence.length === 1 ? "" : "s"}` : ""}</span></td><td data-label="Responsible">{name(task.ownerId)}</td><td data-label="Due" className={overdue(task) ? styles.overdue : ""}>{task.dueDate ? date(task.dueDate).replace(/ 2026$/, "") : "Not set"}{overdue(task) && <span className={styles.taskNote}>Overdue</span>}</td><td data-label="Status"><Status value={task.status} /></td><td data-label="Reviewer">{name(task.reviewerId)}</td><td data-label="Approver">{task.approverId ? name(task.approverId) : "Not allocated"}</td></tr>)}</tbody></table></div> : <Empty title="No matching requirements">Adjust the search or filters to see this section’s controls.</Empty>;
@@ -874,11 +873,11 @@ export default function ProjectQADashboard({
         const count = stageTasks.filter(isApplicableAccepted).length;
         const naCount = stageTasks.filter(task => task.status === "na_approved").length;
         return <button type="button" key={item.id} className={`${styles.stageButton} ${item.id === stageId ? styles.stageSelected : ""}`} aria-pressed={item.id === stageId} onClick={() => setStageId(item.id)}><span className={styles.stageNum}>{item.id}</span><span><strong>{item.title}</strong><small>{count} / {stageTasks.length - naCount} applicable · {naCount} N/A</small></span></button>;
-      })}</aside><section className={styles.stageContent}><div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Stage {stage.id}</p><h2>{stage.title}</h2></div><span className={styles.pill}>{tasks.filter(task => task.stageId === stage.id).length} controls</span></div><p className={styles.objective}>{stage.objective}</p>{stage.id === "00" && !setupMode && renderRegulatory}{stage.id !== "00" && gateStatus(gateRecord("G0")) !== "approved" && <div className={styles.notice}><LockKeyhole size={13} aria-hidden="true" /> G0 has not authorised technical commencement. Permitted planning can be prepared; acceptance remains subject to gate prerequisites.</div>}{filters}{stage.sections.map((section, index) => {
+      })}</aside><section className={styles.stageContent}><div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Stage {stage.id}</p><h2>{stage.title}</h2></div><div className={styles.actions}><span className={styles.pill}>{tasks.filter(task => task.stageId === stage.id).length} controls</span>{setupMode && isAdmin && <Button icon={Plus} onClick={() => openAction({ type: "add_control", title: "Add a manual QA control" })}>Add control</Button>}{setupMode && isAdmin && selectedControlIds.length > 0 && <Button icon={X} onClick={() => openAction({ type: "remove_controls", controlIds: selectedControlIds, title: `Remove ${selectedControlIds.length} selected control${selectedControlIds.length === 1 ? "" : "s"}` })}>Remove selected ({selectedControlIds.length})</Button>}</div></div><p className={styles.objective}>{stage.objective}</p>{stage.id === "00" && !setupMode && renderRegulatory}{stage.id !== "00" && gateStatus(gateRecord("G0")) !== "approved" && <div className={styles.notice}><LockKeyhole size={13} aria-hidden="true" /> G0 has not authorised technical commencement. Permitted planning can be prepared; acceptance remains subject to gate prerequisites.</div>}{filters}{stage.sections.map((section, index) => {
         const rows = filtered.filter(task => task.sectionId === section.id);
         const allRows = tasks.filter(task => task.sectionId === section.id);
         return <details className={styles.taskSection} key={`${stage.id}:${section.id}`} open={index === 0 || Boolean(search)}><summary><span className={styles.sectionSummary}><ChevronRight size={14} aria-hidden="true" />{section.title}</span><span className={styles.count}>{allRows.filter(isApplicableAccepted).length}/{allRows.filter(task => task.status !== "na_approved").length} applicable · {allRows.filter(task => task.status === "na_approved").length} N/A · {rows.length} shown</span></summary>{taskTable(rows)}</details>;
-      })}<p className={styles.note}>Completion, independent review and delegated approval are separate records. N/A remains outstanding until authorised.</p></section></div>;
+      })}{tasks.filter(task => task.stageId === stage.id && task.sectionId === "manual").length > 0 && <details className={styles.taskSection} open><summary><span className={styles.sectionSummary}><ChevronRight size={14} aria-hidden="true" />Added QA controls</span><span className={styles.count}>{tasks.filter(task => task.stageId === stage.id && task.sectionId === "manual").length} added</span></summary>{taskTable(tasks.filter(task => task.stageId === stage.id && task.sectionId === "manual"))}</details>}<p className={styles.note}>Completion, independent review and delegated approval are separate records. N/A remains outstanding until authorised. Mandatory and controlled catalogue requirements cannot be removed from setup.</p></section></div>;
   const actionRows = qaCurrentActions(workspace, readOnly ? null : { projectMemberIds: staff.map(person => person.id || person.user_id), activeUserIds: staff.map(person => person.id || person.user_id) }).map(item => ({ ...item, title: item.kind === "task" ? DEFINITION_MAP[item.id]?.title || item.title : item.title }));
   const matchesCurrentAction = item => {
     const roleMatches = roleFilter === "all" || item.actorId === userId && (roleFilter === "mine" || roleFilter === "owner" && item.phase === "completion" || roleFilter === "reviewer" && item.phase === "review" || roleFilter === "approver" && item.phase === "approval");
@@ -1046,7 +1045,7 @@ export default function ProjectQADashboard({
   const renderSetupSummary = <section className={styles.qaSetupSummary} aria-label="QA plan setup summary">
     <div className={styles.qaSetupSummaryHead}><div><p className={styles.eyebrow}>Step 6 of 7 · QA process setup</p><h2>Set up the QA plan</h2><p>Confirm governance, allocate the staged QA pathway and prepare commencement. Saving setup does not approve release.</p></div><span className={`${styles.status} ${setup.configured ? styles.green : styles.amber}`}>{setup.configured ? "Configuration saved" : "Setup required"}</span></div>
     <div className={styles.qaSetupSummaryGrid}><div><span className={styles.label}>Governance</span><strong>{setup.configured ? "Named governance saved" : "Required"}</strong><small>Project Manager, Senior Ecologist and delegates</small></div><div><span className={styles.label}>QA pathway</span><strong>{setup.allocated} / {setup.applicable} allocations</strong><small>{setup.undated} controls still need dates</small></div><div><span className={styles.label}>Commencement gate</span><strong>{qaConfigurationSummary(workspace, data?.summary).g0Approved ? "Approved" : "Blocked"}</strong><small>G0 approval remains separate from setup</small></div></div>
-    <div className={styles.qaSetupStageList}>{setupStageRows.map(item => <button type="button" key={item.id} className={`${styles.qaSetupStage} ${styles[`qaSetupStage${item.status[0].toUpperCase()}${item.status.slice(1)}`]}`} onClick={() => { setStageId(item.id); setTab("stages"); }}><span className={styles.qaSetupStageCode}>{item.id}</span><span><strong>{item.title}</strong><small>{item.accepted} / {item.total} applicable accepted</small></span><Status value={item.status} /></button>)}</div>
+    <p className={styles.note}>Use the Project lifecycle · 11 stages rail below to move between stages. The setup summary stays focused on readiness, allocation and commencement.</p>
     <div className={styles.actions}><Button icon={Users} onClick={() => openDetail({ kind: "governance" })}>Configure governance</Button><Button icon={ListChecks} onClick={() => setTab("stages")}>Allocate stage controls</Button><Button icon={ShieldCheck} onClick={() => openDetail({ kind: "gate", id: "G0" })}>Configure G0 gate</Button></div>
     <details className={styles.qaSetupDetails}><summary>Open detailed QA plan setup</summary><p>Use the detailed controls only when you need to edit allocations, dates, evidence, regulatory checks or independent decisions.</p>{renderSetup}{renderRegulatory}</details>
   </section>;
@@ -1118,6 +1117,12 @@ function QAActionForm({
     expiresAt: "",
     severity: "major",
     stageId: "00",
+    controlTitle: "",
+    controlDescription: "",
+    acceptanceCriteria: "",
+    requiredEvidence: "",
+    applicability: "conditional",
+    requiresApproval: false,
     requirements: list(record.requirements).map(req => `${req.userId},${req.activityId}`).join("\n"),
     requirementRows: list(record.requirements).length ? list(record.requirements).map(req => ({
       userId: req.userId,
@@ -1252,6 +1257,24 @@ function QAActionForm({
         reviewerId: values.reviewerId,
         approverId: values.approverId || null,
         dueDate: values.dueDate || null,
+        reason: values.reason
+      };else if (action.type === "add_control") payload = {
+        ...payload,
+        title: values.controlTitle,
+        description: values.controlDescription,
+        acceptanceCriteria: values.acceptanceCriteria,
+        requiredEvidence: values.requiredEvidence,
+        stageId: values.stageId,
+        applicability: values.applicability,
+        requiresApproval: Boolean(values.requiresApproval),
+        ownerId: values.ownerId,
+        reviewerId: values.reviewerId,
+        approverId: values.approverId || null,
+        dueDate: values.dueDate || null,
+        reason: values.reason
+      };else if (action.type === "remove_controls") payload = {
+        ...payload,
+        taskIds: action.controlIds || [],
         reason: values.reason
       };else if (action.type === "set_governance") payload = {
         ...payload,
@@ -1389,7 +1412,9 @@ function QAActionForm({
       setFormError(err.message);
     }
   };
-  return <form onSubmit={submit} className={styles.stack}><div className={styles.notice}>Changes are saved only after the server validates your authenticated identity, project authority and current workspace version. Workspace v{workspace.version}{record.version != null ? ` · Record v${record.version}` : ""}.</div>{formError && <p className={styles.error} role="alert">{formError}</p>}{["assign_task", "assign_gate"].includes(action.type) ? allocation : action.type === "set_governance" ? <><div className={styles.formGrid}>{f("projectManagerId", "Project Manager", {
+  const addControl = <><div className={styles.formGrid}>{f("controlTitle", "Control title", { required: true })}{f("stageId", "Lifecycle stage", { options: catalogue.stages.map(item => ({ value: item.id, label: `${item.id} · ${item.title}` })) })}{f("ownerId", "Responsible person", { options: people, required: true })}{f("reviewerId", "Independent reviewer", { options: people, required: true })}{f("approverId", "Delegated approver", { options: people })}{f("dueDate", "QA due date", { type: "date" })}</div>{f("controlDescription", "Control description", { multiline: true, required: true })}{f("acceptanceCriteria", "Acceptance criteria", { multiline: true, required: true })}{f("requiredEvidence", "Required evidence reference", { multiline: true, required: true })}<label className={styles.check}><input type="checkbox" checked={Boolean(values.requiresApproval)} disabled={busy} onChange={event => setValues(current => ({ ...current, requiresApproval: event.target.checked }))} /><span>Require delegated approval for this control</span></label>{f("reason", "Reason for adding this control", { multiline: true, required: true })}<p className={styles.note}>Manual controls are conditional and remain subject to the same active-staff, independence, due-date, audit and notification rules as catalogue controls.</p></>;
+  const removeControls = <>{<p>Selected controls: <strong>{(action.controlIds || []).join(", ")}</strong></p>}{f("reason", "Reason for removing selected controls", { multiline: true, required: true })}<p className={styles.note}>Removal is retained as an audited setup disposition. Mandatory and controlled gate requirements are never removed.</p></>;
+  return <form onSubmit={submit} className={styles.stack}><div className={styles.notice}>Changes are saved only after the server validates your authenticated identity, project authority and current workspace version. Workspace v{workspace.version}{record.version != null ? ` · Record v${record.version}` : ""}.</div>{formError && <p className={styles.error} role="alert">{formError}</p>}{action.type === "add_control" ? addControl : action.type === "remove_controls" ? removeControls : ["assign_task", "assign_gate"].includes(action.type) ? allocation : action.type === "set_governance" ? <><div className={styles.formGrid}>{f("projectManagerId", "Project Manager", {
           options: people,
           required: true
         })}{f("seniorEcologistId", "Overseeing Senior Ecologist", {

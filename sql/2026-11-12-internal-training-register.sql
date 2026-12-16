@@ -1,3 +1,5 @@
+-- Forward extension for the live internal training register: workbook-aligned categories.
+-- Existing rows are retained and assigned the explicit Other category where no category exists.
 -- Additive, initially empty register. Depends on existing auth.users,
 -- admin_emails, portal_visibility_overrides and admin_audit_log.
 -- Apply only through the approved deployment; no account metadata is changed.
@@ -18,6 +20,7 @@ create unique index if not exists internal_register_staff_active_name_idx
 create table if not exists public.internal_training_records (
   id uuid primary key default gen_random_uuid(),
   staff_id uuid not null references public.internal_register_staff(id) on delete restrict,
+  category text not null default 'Other' check (length(btrim(category)) between 1 and 80 and category in ('Electrical Safety','Education','First Aid & CPR','Rail Corridor','Traffic Management','Chemical Application','General Construction','Working at Heights','Confined Spaces','Snake Handling','General Wildlife Handling','Asbestos and Silica','Other')),
   qualification text not null check (length(btrim(qualification)) between 1 and 200 and qualification !~ '[<>[:cntrl:]]'),
   training_organisation text not null check (length(btrim(training_organisation)) between 1 and 200 and training_organisation !~ '[<>[:cntrl:]]'),
   completion_date date not null,
@@ -29,6 +32,17 @@ create table if not exists public.internal_training_records (
 );
 create index if not exists internal_training_records_staff_idx on public.internal_training_records(staff_id,id);
 -- Immutable snapshots bind each retry key to its complete canonical request.
+alter table public.internal_training_records add column if not exists category text;
+update public.internal_training_records set category='Other' where category is null;
+alter table public.internal_training_records alter column category set default 'Other';
+alter table public.internal_training_records alter column category set not null;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname='internal_training_records_category_check') then
+    alter table public.internal_training_records add constraint internal_training_records_category_check
+      check (length(btrim(category)) between 1 and 80 and category in ('Electrical Safety','Education','First Aid & CPR','Rail Corridor','Traffic Management','Chemical Application','General Construction','Working at Heights','Confined Spaces','Snake Handling','General Wildlife Handling','Asbestos and Silica','Other'));
+  end if;
+end $$;
+
 create table if not exists public.internal_register_mutations (
   actor_id uuid not null references auth.users(id) on delete restrict,
   mutation_key uuid not null,
@@ -109,7 +123,7 @@ begin
   if p_action <> 'archive' then
     if exists (select 1 from jsonb_object_keys(vals) as k(key) where
       (p_entity='staff' and key not in ('staff_name','position','employment_type','linked_user_id')) or
-      (p_entity='training' and key not in ('staff_id','qualification','training_organisation','completion_date','expiry_date'))) then
+      (p_entity='training' and key not in ('staff_id','category','qualification','training_organisation','completion_date','expiry_date'))) then
       raise exception 'IR_INVALID_INPUT: Unexpected fields.';
     end if;
     foreach key_name in array (case when p_entity='staff' then array['staff_name','position'] else array['qualification','training_organisation'] end) loop
@@ -132,6 +146,7 @@ begin
           and coalesce(u.raw_user_meta_data->>'staff_directory_active','true') <> 'false') then raise exception 'IR_INVALID_INPUT: Active directory account required.'; end if;
       end if;
     else
+      if vals->>'category' is null or vals->>'category' not in ('Electrical Safety','Education','First Aid & CPR','Rail Corridor','Traffic Management','Chemical Application','General Construction','Working at Heights','Confined Spaces','Snake Handling','General Wildlife Handling','Asbestos and Silica','Other') then raise exception 'IR_INVALID_INPUT: Choose a training category.'; end if;
       begin
         if jsonb_typeof(vals->'staff_id') is distinct from 'string' or (vals->>'staff_id') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then raise exception 'Invalid'; end if;
         staff_uuid := (vals->>'staff_id')::uuid;
@@ -180,10 +195,10 @@ begin
     end if;
   else
     if p_action='create' then
-      insert into public.internal_training_records(staff_id,qualification,training_organisation,completion_date,expiry_date)
-        values(staff_uuid,vals->>'qualification',vals->>'training_organisation',completed,expires) returning to_jsonb(internal_training_records) into after_row;
+      insert into public.internal_training_records(staff_id,category,qualification,training_organisation,completion_date,expiry_date)
+        values(staff_uuid,vals->>'category',vals->>'qualification',vals->>'training_organisation',completed,expires) returning to_jsonb(internal_training_records) into after_row;
     else
-      update public.internal_training_records set staff_id=staff_uuid,qualification=vals->>'qualification',training_organisation=vals->>'training_organisation',completion_date=completed,expiry_date=expires,updated_at=now(),version=version+1
+      update public.internal_training_records set staff_id=staff_uuid,category=vals->>'category',qualification=vals->>'qualification',training_organisation=vals->>'training_organisation',completion_date=completed,expiry_date=expires,updated_at=now(),version=version+1
         where id=p_id returning to_jsonb(internal_training_records) into after_row;
     end if;
   end if;

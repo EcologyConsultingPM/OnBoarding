@@ -8,7 +8,7 @@ const model = await import(url(await read('lib/internalTrainingRegister.js')));
 const id = n => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
 const actor = id(1), worker = id(2), primary = id(3), linked = id(4);
 const staffValues = { staff_name: 'Test Worker', position: 'Ecologist', employment_type: 'full_time' };
-const trainingValues = { staff_id: id(10), qualification: 'Test training', training_organisation: 'Test provider', completion_date: '2026-11-12', expiry_date: '' };
+const trainingValues = { staff_id: id(10), category: 'Education', qualification: 'Test training', training_organisation: 'Test provider', completion_date: '2026-11-12', expiry_date: '' };
 assert.deepEqual(model.EMPLOYMENT_TYPES.map(x => x.value), ['full_time','part_time','casual']);
 assert.equal(model.getRegisterToday('2026-11-11T13:30:00Z'), '2026-11-12');
 assert.equal(model.getRegisterToday('2026-06-01T13:30:00Z'), '2026-06-01');
@@ -23,6 +23,7 @@ assert.equal(model.normaliseRegisterStaff({ ...staffValues, employment_type:'gue
 assert.equal(model.normaliseRegisterStaff({ ...staffValues, linked_user_id:'invalid' }).value,null);
 assert.equal(model.normaliseRegisterStaff({ ...staffValues, metadata:{} }).value,null);
 assert.equal(model.normaliseTrainingRecord(trainingValues).value.expiry_date,null);
+assert.equal(model.normaliseTrainingRecord(trainingValues).value.category,'Education');
 for (const values of [{ ...trainingValues, completion_date:'2026-02-30' }, { ...trainingValues, expiry_date:'2026-11-11' }, { ...trainingValues, qualification:'x'.repeat(201) }, { ...trainingValues, training_organisation:'<script>' }, { ...trainingValues, completion_date:null }]) assert.equal(model.normaliseTrainingRecord(values).value,null);
 const summary = model.summariseTrainingRecords([{ id:id(20),staff_id:id(10),expiry_date:'2026-11-12' },{ id:id(21),staff_id:id(10),expiry_date:'2026-11-11' },{ id:id(22),staff_id:id(10),expiry_date:'2026-11-27' },{ id:id(23),staff_id:id(10),archived_at:'archived',expiry_date:'2026-11-11' },{ id:id(24),staff_id:id(11),expiry_date:'2026-11-11' }],[{ id:id(10),staff_name:'A' },{ id:id(11),staff_name:'B',archived_at:'archived' }],'2026-11-12');
 assert.deepEqual([summary.total,summary.expired,summary.dueWithin14,summary.dueWithin30,summary.alerts.length],[3,1,1,1,3]);

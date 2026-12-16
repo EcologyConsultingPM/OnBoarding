@@ -6,7 +6,7 @@ import { REGISTER_UUID, normaliseRegisterStaff, normaliseTrainingRecord, normali
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const STAFF_COLUMNS = "id,staff_name,position,employment_type,linked_user_id,version,archived_at,created_at,updated_at";
-const TRAINING_COLUMNS = "id,staff_id,qualification,training_organisation,completion_date,expiry_date,version,archived_at,created_at,updated_at";
+const TRAINING_COLUMNS = "id,staff_id,category,qualification,training_organisation,completion_date,expiry_date,version,archived_at,created_at,updated_at";
 const MAX_BODY = 50000;
 const reply = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
 const invalid = (message, errors) => reply({ code: "IR_INVALID_INPUT", error: message, ...(errors ? { errors } : {}) }, 400);

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useAuth } from "../lib/AuthProvider";
-import { EMPLOYMENT_TYPES, getRegisterToday, trainingExpiry, summariseTrainingRecords, normaliseRegisterStaff, normaliseTrainingRecord } from "../lib/internalTrainingRegister";
+import { EMPLOYMENT_TYPES, TRAINING_CATEGORIES, getRegisterToday, trainingExpiry, summariseTrainingRecords, normaliseRegisterStaff, normaliseTrainingRecord } from "../lib/internalTrainingRegister";
 import styles from "./AdminInternalRegisters.module.css";
 
 const API = "/api/internal-registers";
@@ -37,8 +37,9 @@ function staffValues(row = {}) {
   return { staff_name: row.staff_name || "", position: row.position || "", employment_type: row.employment_type || "", ...(row.linked_user_id ? { linked_user_id: row.linked_user_id } : {}) };
 }
 function trainingValues(row = {}) {
-  return { staff_id: row.staff_id || "", qualification: row.qualification || "", training_organisation: row.training_organisation || "", completion_date: (row.completion_date || "").slice(0, 10), expiry_date: (row.expiry_date || "").slice(0, 10) };
+  return { staff_id: row.staff_id || "", category: row.category || "", qualification: row.qualification || "", training_organisation: row.training_organisation || "", completion_date: (row.completion_date || "").slice(0, 10), expiry_date: (row.expiry_date || "").slice(0, 10) };
 }
+const csvCell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
 
 export default function AdminInternalRegisters({ onToast }) {
   const { session, isAdmin, loading, portal } = useAuth();
@@ -58,6 +59,9 @@ function RegisterWorkspace({ token, onToast }) {
   const [lastRefresh, setLastRefresh] = useState(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [expiryFrom, setExpiryFrom] = useState("");
+  const [expiryTo, setExpiryTo] = useState("");
   const [page, setPage] = useState(0);
   const [editor, setEditor] = useState(null);
   const [values, setValues] = useState({});
@@ -158,7 +162,12 @@ function RegisterWorkspace({ token, onToast }) {
   const filtered = source.filter((row) => {
     const isStaff = location.view === "staff";
     const text = isStaff ? [row.staff_name, row.position, employmentLabel(row.employment_type)] : [staffMap.get(row.staff_id)?.staff_name, row.qualification, row.training_organisation];
-    return (!query || text.join(" ").toLocaleLowerCase("en-AU").includes(query)) && (!filter || (isStaff ? row.employment_type === filter : trainingExpiry(row.expiry_date, today).key === filter));
+    const expiry = !isStaff ? trainingExpiry(row.expiry_date, today) : null;
+    return (!query || text.join(" ").toLocaleLowerCase("en-AU").includes(query))
+      && (!filter || (isStaff ? row.employment_type === filter : expiry.key === filter))
+      && (!categoryFilter || isStaff || row.category === categoryFilter)
+      && (!expiryFrom || isStaff || (row.expiry_date && row.expiry_date >= expiryFrom))
+      && (!expiryTo || isStaff || (row.expiry_date && row.expiry_date <= expiryTo));
   });
   const pages = Math.max(1, Math.ceil(filtered.length / DISPLAY_SIZE));
   const currentPage = Math.min(page, pages - 1);
@@ -166,7 +175,25 @@ function RegisterWorkspace({ token, onToast }) {
 
   const navigate = (register, view = location.view) => {
     if (editor) return;
-    setLocation({ register, view }); setSearch(""); setFilter(""); setPage(0); setNotice("");
+    setLocation({ register, view }); setSearch(""); setFilter(""); setCategoryFilter(""); setExpiryFrom(""); setExpiryTo(""); setPage(0); setNotice("");
+  };
+  const exportComplianceSummary = () => {
+    const lines = [
+      ["Ecology Consulting", "Training & Competency Compliance Summary"],
+      ["As of", asOf],
+      ["Active staff", staff.length], ["Active training records", summary.total],
+      ["Expired", summary.expired], ["Due within 14 days", summary.dueWithin14], ["Due within 15–30 days", summary.dueWithin30],
+      [], ["Category", "Records", "Expired", "Due within 14 days", "Due within 15–30 days", "Current / no expiry"],
+      ...TRAINING_CATEGORIES.map((category) => {
+        const records = training.filter((row) => (row.category || "Other") === category);
+        const counts = records.reduce((acc, row) => { acc[trainingExpiry(row.expiry_date, today).key] += 1; return acc; }, { expired: 0, amber: 0, yellow: 0, current: 0, no_expiry: 0 });
+        return [category, records.length, counts.expired, counts.amber, counts.yellow, counts.current + counts.no_expiry];
+      }),
+      [], ["Staff name", "Category", "Qualification / training", "Training organisation", "Completion date", "Expiry date", "Days remaining", "Status"],
+      ...training.map((row) => { const expiry = trainingExpiry(row.expiry_date, today); return [staffMap.get(row.staff_id)?.staff_name || "Staff record unavailable", row.category || "Other", row.qualification, row.training_organisation, dateLabel(row.completion_date), dateLabel(row.expiry_date), expiry.daysRemaining ?? "", expiry.status]; }),
+    ];
+    const blob = new Blob(["\uFEFF", lines.map((line) => line.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `training-compliance-summary-${today}.csv`; link.click(); URL.revokeObjectURL(url);
   };
   const openEditor = (entity, action, row = null) => {
     if (mutationBusy.current || pending.current) return;
@@ -266,6 +293,7 @@ function RegisterWorkspace({ token, onToast }) {
               <label className={styles.field} htmlFor={`${id}-employment`}>Employment type (required)<select id={`${id}-employment`} name="employment_type" required value={values.employment_type} onChange={(event) => updateValue("employment_type", event.target.value)}><option value="">Select employment type</option>{EMPLOYMENT_TYPES.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}</select></label>
             </> : <>
               <label className={styles.field} htmlFor={`${id}-training-staff`}>Staff member (required)<select id={`${id}-training-staff`} name="staff_id" required value={values.staff_id} onChange={(event) => updateValue("staff_id", event.target.value)}><option value="">Select staff member</option>{staff.map((row) => <option key={row.id} value={row.id}>{row.staff_name}</option>)}</select></label>
+              <label className={styles.field} htmlFor={`${id}-training-category`}>Category (required)<select id={`${id}-training-category`} name="category" required value={values.category} onChange={(event) => updateValue("category", event.target.value)}><option value="">Select category</option>{TRAINING_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}</select></label>
               <label className={styles.field} htmlFor={`${id}-qualification`}>Qualification (required)<input id={`${id}-qualification`} name="qualification" required maxLength={200} value={values.qualification} onChange={(event) => updateValue("qualification", event.target.value)} /></label>
               <label className={styles.field} htmlFor={`${id}-organisation`}>Training organisation (required)<input id={`${id}-organisation`} name="training_organisation" required maxLength={200} value={values.training_organisation} onChange={(event) => updateValue("training_organisation", event.target.value)} /></label>
               <label className={styles.field} htmlFor={`${id}-completion`}>Completion date (required)<input id={`${id}-completion`} name="completion_date" type="date" required value={values.completion_date} onChange={(event) => updateValue("completion_date", event.target.value)} /></label>
@@ -277,11 +305,11 @@ function RegisterWorkspace({ token, onToast }) {
         </form>
       </section>}
       {complete && !loading && <>
-        {location.view === "summary" && <><div className={styles.counts} aria-label="Full active register totals"><span><strong>{staff.length}</strong> staff</span><span><strong>{summary.total}</strong> training records</span><span className={styles.expired}><strong>{summary.expired}</strong> expired</span><span className={styles.amber}><strong>{summary.dueWithin14}</strong> due within 14 days</span><span className={styles.yellow}><strong>{summary.dueWithin30}</strong> due in 15–30 days</span></div><h4>Flagged training records</h4><p className={styles.formHint}>Totals include all active authorised records, not just the table page or search results.</p></>}
+        {location.view === "summary" && <><div className={styles.counts} aria-label="Full active register totals"><span><strong>{staff.length}</strong> staff</span><span><strong>{summary.total}</strong> training records</span><span className={styles.expired}><strong>{summary.expired}</strong> expired</span><span className={styles.amber}><strong>{summary.dueWithin14}</strong> due within 14 days</span><span className={styles.yellow}><strong>{summary.dueWithin30}</strong> due in 15–30 days</span></div><div className={styles.summaryActions}><div><h4>Compliance summary</h4><p className={styles.formHint}>Export the complete active register, category totals, expiry status counts and record detail from the authorised dataset.</p></div><button type="button" className={styles.primary} onClick={exportComplianceSummary}>Export compliance summary (CSV)</button></div><h4>Flagged training records</h4><p className={styles.formHint}>Totals include all active authorised records, not just the table page or search results.</p></>}
         {!staff.length && <div className={styles.empty}><h4>No staff records yet</h4><p>Start with Add staff and enter the staff name, position and employment type. Then add training records using the staff dropdown. No existing accounts or training content have been seeded.</p><button type="button" className={`${styles.primary} ${styles.noPrint}`} disabled={!!editor || saving} onClick={() => openEditor("staff", "create")}>Add staff</button></div>}
-        <div className={`${styles.toolbar} ${styles.noPrint}`}><label className={styles.searchField} htmlFor={`${id}-search`}>Search {location.view === "staff" ? "staff" : "staff, qualification or organisation"}<input ref={searchInput} id={`${id}-search`} type="search" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} placeholder="Search records…" /></label><label className={styles.filterField} htmlFor={`${id}-filter`}>{location.view === "staff" ? "Employment type" : "Expiry status"}<select id={`${id}-filter`} value={filter} onChange={(event) => { setFilter(event.target.value); setPage(0); }}><option value="">All {location.view === "staff" ? "employment types" : "statuses"}</option>{(location.view === "staff" ? EMPLOYMENT_TYPES : STATUSES).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label></div>
+        <div className={`${styles.toolbar} ${styles.noPrint}`}><label className={styles.searchField} htmlFor={`${id}-search`}>Search {location.view === "staff" ? "staff" : "staff, category, qualification or organisation"}<input ref={searchInput} id={`${id}-search`} type="search" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} placeholder="Search records…" /></label><label className={styles.filterField} htmlFor={`${id}-filter`}>{location.view === "staff" ? "Employment type" : "Training status"}<select id={`${id}-filter`} value={filter} onChange={(event) => { setFilter(event.target.value); setPage(0); }}><option value="">All {location.view === "staff" ? "employment types" : "statuses"}</option>{(location.view === "staff" ? EMPLOYMENT_TYPES : STATUSES).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>{location.view === "training" && <><label className={styles.filterField} htmlFor={`${id}-category-filter`}>Category<select id={`${id}-category-filter`} value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setPage(0); }}><option value="">All categories</option>{TRAINING_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}</select></label><label className={styles.dateFilter} htmlFor={`${id}-expiry-from`}>Expiry from<input id={`${id}-expiry-from`} type="date" value={expiryFrom} onChange={(event) => { setExpiryFrom(event.target.value); setPage(0); }} /></label><label className={styles.dateFilter} htmlFor={`${id}-expiry-to`}>Expiry to<input id={`${id}-expiry-to`} type="date" value={expiryTo} onChange={(event) => { setExpiryTo(event.target.value); setPage(0); }} /></label></>}</div>
         <p className={styles.selectedCount} role="status">{filtered.length} {location.view === "staff" ? "staff" : "records"} selected · Staff name A–Z{filtered.length > DISPLAY_SIZE ? ` · Showing ${currentPage * DISPLAY_SIZE + 1}–${Math.min((currentPage + 1) * DISPLAY_SIZE, filtered.length)}` : ""}</p>
-        {displayed.length ? <div className={styles.tableScroll} role="region" aria-label={`${VIEWS.find((view) => view.value === location.view)?.label} table`} tabIndex={0}><table className={styles.table}><caption>{location.view === "summary" ? "Active training records requiring expiry review" : location.view === "staff" ? "Active staff register" : "Active training and competency register"}</caption><thead><tr><th scope="col">Staff name</th>{location.view === "staff" ? <><th scope="col">Position</th><th scope="col">Employment type</th></> : <><th scope="col">Qualification</th><th scope="col">Training organisation</th><th scope="col">Completion date</th><th scope="col">Expiry date</th><th scope="col">Days remaining</th><th scope="col">Expiry status</th></>}<th scope="col" className={styles.noPrint}>Actions</th></tr></thead><tbody>{displayed.map((row) => <tr key={row.id}><th scope="row">{location.view === "staff" ? row.staff_name : staffMap.get(row.staff_id)?.staff_name || "Staff record unavailable"}</th>{location.view === "staff" ? <><td>{row.position}</td><td>{employmentLabel(row.employment_type)}</td></> : <><td>{row.qualification}</td><td>{row.training_organisation}</td><td>{dateLabel(row.completion_date)}</td>{expiryCell(row)}</>}{rowActions(location.view === "staff" ? "staff" : "training", row)}</tr>)}</tbody></table></div> : <p className={styles.empty} role="status">{query || filter ? "No records match your search or filter." : location.view === "summary" ? training.length ? "No active training records are expired or due within 30 days." : "No training records yet. Add staff first, then add a training record." : location.view === "staff" ? "The staff register is empty." : "No training records yet. Add staff first, then use Add training record."}</p>}
+        {displayed.length ? <div className={styles.tableScroll} role="region" aria-label={`${VIEWS.find((view) => view.value === location.view)?.label} table`} tabIndex={0}><table className={styles.table}><caption>{location.view === "summary" ? "Active training records requiring expiry review" : location.view === "staff" ? "Active staff register" : "Active training and competency register"}</caption><thead><tr><th scope="col">Staff name</th>{location.view === "staff" ? <><th scope="col">Position</th><th scope="col">Employment type</th></> : <><th scope="col">Category</th><th scope="col">Qualification</th><th scope="col">Training organisation</th><th scope="col">Completion date</th><th scope="col">Expiry date</th><th scope="col">Days remaining</th><th scope="col">Training status</th></>}<th scope="col" className={styles.noPrint}>Actions</th></tr></thead><tbody>{displayed.map((row) => <tr key={row.id}><th scope="row">{location.view === "staff" ? row.staff_name : staffMap.get(row.staff_id)?.staff_name || "Staff record unavailable"}</th>{location.view === "staff" ? <><td>{row.position}</td><td>{employmentLabel(row.employment_type)}</td></> : <><td>{row.category || "Other"}</td><td>{row.qualification}</td><td>{row.training_organisation}</td><td>{dateLabel(row.completion_date)}</td>{expiryCell(row)}</>}{rowActions(location.view === "staff" ? "staff" : "training", row)}</tr>)}</tbody></table></div> : <p className={styles.empty} role="status">{query || filter || categoryFilter || expiryFrom || expiryTo ? "No records match your search or filters." : location.view === "summary" ? training.length ? "No active training records are expired or due within 30 days." : "No training records yet. Add staff first, then add a training record." : location.view === "staff" ? "The staff register is empty." : "No training records yet. Add staff first, then use Add training record."}</p>}
         {pages > 1 && <nav className={`${styles.pagination} ${styles.noPrint}`} aria-label="Register table pages"><button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</button><span>Page {currentPage + 1} of {pages}</span><button type="button" disabled={currentPage >= pages - 1} onClick={() => setPage(currentPage + 1)}>Next</button></nav>}
         <p className={styles.printNote}>Printed view includes the current search and displayed table page only. Summary totals cover the complete active register. As of {asOf} (Australia/Sydney).</p>
       </>}
