@@ -56,7 +56,7 @@ function harness(compiled, props = {}) {
     useAuth: () => ({ session, isAdmin: true, loading: false }),
     fetch(url, init = {}) {
       const urlString = String(url);
-      assert.ok(['/api/whs-compliance', '/api/whs-forms', '/api/whs-audits', '/api/admin/project-tracker'].includes(urlString), 'Unexpected synthetic request: ' + urlString);
+      assert.ok(['/api/whs-submissions', '/api/whs-audits', '/api/admin/project-tracker'].includes(urlString), 'Unexpected synthetic request: ' + urlString);
       return new Promise((resolve, reject) => requests.push({ url: urlString, init, respond(body, status = 200) { resolve(Response.json(body, { status })); }, fail() { reject(new Error('Synthetic transport failure')); } }));
     },
     FORM_SCHEMAS: { site_erp: { label: 'Site ERP' } }, whsFormDisplayTitle: (_, title) => title,
@@ -96,14 +96,18 @@ const hasClass = (ui, name) => ui.nodes(node => String(node.props.className || '
 const mutations = ui => ui.requests.filter(request => !['GET', undefined].includes(request.init.method));
 async function reply(request, body, status = 200) { assert.ok(request, 'Expected synthetic request'); request.respond(body, status); await settle(); }
 const savedForm = { id: 'synthetic-form', form_type: 'near_miss', title: 'Synthetic saved form', status: 'submitted', author: 'Synthetic worker', created_at: '2026-12-11T03:00:00Z' };
-function complianceFixture(idKey = 'id') {
-  const audit = { [idKey]: 'synthetic-audit', form_id: savedForm.id, outcome: 'pass', checks: [{ label: 'Saved check', status: 'pass' }], corrective_status: 'none' };
-  return { byForm: { 'Near Miss': 1 }, failedByCat: {}, reviewStatus: { submitted: 1 }, openActions: [], totals: { submitted: 1, awaiting: 0, failedChecks: 0, audited: 1 }, passed: 1, failed: 0, overall: 100, medianReviewHours: 1, partial: false, auditByForm: { [savedForm.id]: audit } };
+function submissionsFixture() {
+  const audit = { id: 'synthetic-audit', outcome: 'pass', corrective_status: 'none', audited_at: '2026-12-10T03:00:00Z' };
+  return {
+    forms: [{ ...savedForm, kind: 'form', recordKind: 'form', site: null, lifecycle: 'projection_required', lifecycleLabel: 'Reconcile saved audit', active: true, auditComplete: true, currentAudit: audit }],
+    firstAid: [],
+    summary: { savedForms: 1, activeForms: 1, awaitingReview: 0, correctiveOpen: 0, completed: 0, archived: 0, needsReconciliation: 1, savedFirstAid: 0, firstAidActions: 0 },
+    partial: false, partialSources: [], missingAuthors: false,
+  };
 }
-async function loadCompliance(ui, fixture, start = 0) {
-  assert.equal(ui.requests[start].url, '/api/whs-compliance');
-  assert.equal(ui.requests[start + 1].url, '/api/whs-forms');
-  await reply(ui.requests[start], fixture); await reply(ui.requests[start + 1], { forms: [savedForm] }); ui.render();
+async function loadRegister(ui, fixture, start = 0) {
+  assert.equal(ui.requests[start].url, '/api/whs-submissions');
+  await reply(ui.requests[start], fixture); ui.render();
 }
 const trackerProject = () => ({
   id: 'synthetic-project', name: 'Synthetic project', status: 'Active', health: 'On Track', healthReasons: [], clientName: 'Synthetic client', sources: [], teamCount: 0, taskCompletion: 0,
@@ -113,10 +117,10 @@ const trackerProject = () => ({
 async function main() {
   const complianceCode = await compile('components/WhsComplianceDashboard.js', 'WhsComplianceDashboard');
   const trackerCode = await compile('components/AdminProjectTracker.js', 'AdminProjectTracker');
-  for (const idKey of ['id', 'audit_id']) await check('PARENT-01 saved-audit ' + idKey + ' reconciliation is PATCH-only and warning keeps the recovery button', async () => {
-    const ui = harness(complianceCode), fixture = complianceFixture(idKey);
+  await check('PARENT-01 saved-audit reconciliation is PATCH-only and warning keeps the recovery button in the single register', async () => {
+    const ui = harness(complianceCode), fixture = submissionsFixture();
     try {
-      await loadCompliance(ui, fixture);
+      await loadRegister(ui, fixture);
       assert.equal(ui.button('Audited').props.disabled, true, 'Saved audit disables another decision');
       assert.equal(ui.button('Reconcile saved audit').props.disabled, false);
       const operation = ui.click('Reconcile saved audit');
@@ -127,21 +131,21 @@ async function main() {
       assert.equal(patch.init.headers.Authorization, 'Bearer synthetic-token');
       assert.deepEqual(JSON.parse(patch.init.body), { action: 'reconcile', audit_id: 'synthetic-audit' }, 'No form/outcome/checks or new-decision payload');
       const warning = 'Audit saved; form history synchronisation still needs reconciliation.';
-      await reply(patch, { audit: fixture.auditByForm[savedForm.id], warning });
-      ui.render(); assert.equal(hasClass(ui, 'wcd-metric-v'), false, 'Authoritative reload hides old totals');
-      await loadCompliance(ui, fixture, 3); await operation; ui.render();
+      await reply(patch, { audit: fixture.forms[0].currentAudit, warning });
+      ui.render();
+      assert.equal(hasClass(ui, 'wcd-register'), false, 'Authoritative reload suppresses stale register while waiting');
+      await loadRegister(ui, fixture, 2); await operation; ui.render();
       assert.ok(ui.nodes(node => node.props.role === 'alert' && ui.textOf(node).includes(warning)).length, 'Server warning is rendered inline');
-      assert.ok(hasClass(ui, 'wcd-metric-v'), 'Loaded metrics remain with a saved-action warning');
+      assert.ok(hasClass(ui, 'wcd-register'), 'Loaded register remains with a saved-action warning');
       assert.equal(ui.button('Reconcile saved audit').props.disabled, false, 'Warning must not replace the loaded register');
       assert.equal(ui.button('Audited').props.disabled, true);
       assert.equal(ui.events.filter(event => event.type === 'ecology:whs-records-changed').length, 1, 'Successful reconciliation refreshes the parent monitoring dashboard');
-      assert.equal(ui.nodes(node => node.type === 'button' && ui.textOf(node).trim() === 'Record audit').length, 0, 'No new-decision modal');
+      assert.equal(ui.nodes(node => node.type === 'button' && ui.textOf(node).includes('Record audit')).length, 0, 'No new-decision modal');
       assert.equal(mutations(ui).length, 1, 'Successful refresh never replays a decision/mutation');
-      // Retry reconciliation from the warning state, without recording an audit.
       const retry = ui.click('Reconcile saved audit');
       assert.deepEqual(JSON.parse(mutations(ui)[1].init.body), { action: 'reconcile', audit_id: 'synthetic-audit' });
-      await reply(mutations(ui)[1], { audit: fixture.auditByForm[savedForm.id] });
-      await loadCompliance(ui, fixture, 6); await retry; ui.render();
+      await reply(mutations(ui)[1], { audit: fixture.forms[0].currentAudit });
+      await loadRegister(ui, fixture, 4); await retry; ui.render();
       assert.equal(ui.nodes(node => node.props.role === 'alert').length, 0, 'Successful retry clears the warning');
       assert.equal(ui.button('Reconcile saved audit').props.disabled, false);
       assert.ok(mutations(ui).every(request => request.init.method === 'PATCH'), 'No POST/new audit decision during recovery');
@@ -150,29 +154,28 @@ async function main() {
   await check('PARENT-02 failed reconciliation retains loaded data, warning/error and retry control without a new decision', async () => {
     const ui = harness(complianceCode);
     try {
-      await loadCompliance(ui, complianceFixture());
+      await loadRegister(ui, submissionsFixture());
       const operation = ui.click('Reconcile saved audit');
       await reply(mutations(ui)[0], { error: 'Synthetic reconciliation conflict' }, 409); await operation; ui.render();
       assert.match(ui.textOf(ui.tree), /Synthetic reconciliation conflict/);
-      assert.ok(hasClass(ui, 'wcd-metric-v'));
+      assert.ok(hasClass(ui, 'wcd-register'));
       assert.equal(ui.button('Reconcile saved audit').props.disabled, false);
       assert.equal(ui.button('Audited').props.disabled, true);
-      assert.equal(ui.requests.length, 3, 'Rejected action causes no refresh or replay');
+      assert.equal(ui.requests.length, 2, 'Rejected action causes no refresh or replay');
     } finally { ui.unmount(); }
   });
-  await check('PARENT-03 genuine refresh failure is fail-closed and suppresses previously loaded totals/register', async () => {
+  await check('PARENT-03 genuine refresh failure is fail-closed and suppresses previously loaded register', async () => {
     const ui = harness(complianceCode);
     try {
-      const fixture = complianceFixture(); await loadCompliance(ui, fixture);
-      const operation = ui.click('Reconcile saved audit'); await reply(mutations(ui)[0], { audit: fixture.auditByForm[savedForm.id] });
-      await reply(ui.requests[3], { error: 'Synthetic read unavailable' }, 503); await reply(ui.requests[4], { forms: [savedForm] }); await operation; ui.render();
+      const fixture = submissionsFixture(); await loadRegister(ui, fixture);
+      const operation = ui.click('Reconcile saved audit'); await reply(mutations(ui)[0], { audit: fixture.forms[0].currentAudit });
+      await reply(ui.requests[2], { error: 'Synthetic read unavailable' }, 503); await operation; ui.render();
       assert.match(ui.textOf(ui.tree), /Synthetic read unavailable/);
-      assert.equal(hasClass(ui, 'wcd-metric-v'), false, 'Stale totals must remain suppressed');
       assert.equal(hasClass(ui, 'wcd-register'), false, 'Stale register must remain suppressed');
-      assert.equal(ui.button('Retry compliance dashboard').props.disabled, false);
+      assert.equal(ui.button('Retry register').props.disabled, false);
       assert.equal(mutations(ui).length, 1);
-      const retry = ui.click('Retry compliance dashboard'); await loadCompliance(ui, fixture, 5); await retry; ui.render();
-      assert.ok(hasClass(ui, 'wcd-metric-v')); assert.equal(ui.button('Reconcile saved audit').props.disabled, false);
+      const retry = ui.click('Retry register'); await loadRegister(ui, fixture, 3); await retry; ui.render();
+      assert.ok(hasClass(ui, 'wcd-register')); assert.equal(ui.button('Reconcile saved audit').props.disabled, false);
       assert.equal(mutations(ui).length, 1, 'Read retry does not replay saved audit');
     } finally { ui.unmount(); }
   });

@@ -134,6 +134,7 @@ export async function POST(request) {
     ]);
     if (formLookupError) return Response.json({ error: formLookupError.message }, { status: 400 });
     if (!form) return Response.json({ error: "Submitted WHS form not found." }, { status: 404 });
+    if (form.status === "archived") return Response.json({ error: "This form is archived and locked. It cannot receive a new audit." }, { status: 409 });
     if (auditLookupError) return Response.json({ error: auditLookupError.message }, { status: 400 });
     if (existingAudit) return Response.json({ error: "This submission has already been audited. Reconcile its saved audit if the source history is out of sync; do not record another decision.", audit_id: existingAudit.id, reconciliationAction: "reconcile" }, { status: 409 });
 

@@ -71,6 +71,7 @@ async function route(file) {
     .replace(/import \{ requireSession, serverError \} from "[^\"]+";/, "const requireSession = async () => globalThis.__generalSwmsTest.access(); const serverError = globalThis.__generalSwmsTest.safeError;")
     .replace(/import \{ PRIMARY_ADMIN_EMAILS, requirePortalResource \} from "[^\"]+";/, "const PRIMARY_ADMIN_EMAILS = []; const requirePortalResource = async (...args) => globalThis.__generalSwmsTest.gate(...args);")
     .replace(/import \{ requirePortalResource \} from "[^\"]+";/, "const requirePortalResource = async (...args) => globalThis.__generalSwmsTest.gate(...args);")
+    .replace(/import \{ recordAudit \} from "[^\"]+";/, "const recordAudit = async () => ({ recorded: true });")
     .replace(/import \{ normalisePreMobilisationDetails \} from "[^\"]+";/, "const normalisePreMobilisationDetails = () => { throw new Error('Unexpected checklist normalization'); };")
     .replace(/import \{ OFFICE_RISK_ITEM_IDS \} from "[^\"]+";/, "const OFFICE_RISK_ITEM_IDS = [];")
     .replace(/import \{ normaliseEcologicalFieldSwmsDetails \} from "[^\"]+";/, "const normaliseEcologicalFieldSwmsDetails = value => globalThis.__generalSwmsTest.model.normaliseEcologicalFieldSwmsDetails(value);");
@@ -210,8 +211,9 @@ finally { console.warn = priorWarn; notificationFails = false; }
 assert.equal((await item.PATCH(req({ action: "reviewed", details: { project: "Overwrite" } }, "", "PATCH"), { params: { formId: saved.id } })).status, 403);
 isAdmin = true;
 const originalSigned = structuredClone(rows.find(r => r.id === saved.id).details);
-assert.equal((await item.PATCH(req({ action: "reviewed", review_note: "Reviewed", details: { project: "Overwrite" } }, "", "PATCH"), { params: { formId: saved.id } })).status, 200);
+assert.equal((await item.PATCH(req({ action: "reviewed", review_note: "Reviewed", details: { project: "Overwrite" } }, "", "PATCH"), { params: { formId: saved.id } })).status, 409, "Manual status changes cannot complete a review without a saved audit");
+assert.equal(rows.find(r => r.id === saved.id).status, "submitted");
 assert.deepEqual(rows.find(r => r.id === saved.id).details, originalSigned, "Admin review cannot replace signed controlled details");
-assert.equal(mutations.at(-1).value.details, undefined);
+assert.equal(mutations.filter(q => q.kind === "update").length, 0, "A rejected admin review cannot write any source field");
 delete globalThis.__generalSwmsTest;
 console.log("General ecological SWMS workflow passed: real version/hash model, immutable controlled fields, populated crew/date/PNG gates and native raster decode, legacy compatibility, staff-owned/admin personal history, zero GET writes, authoritative metadata, concurrent retry/no renotify, server-owned account identity, unchanged WHS review notifications and safe errors.");

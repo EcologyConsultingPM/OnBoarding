@@ -3,12 +3,14 @@ import { readFile } from "node:fs/promises";
 
 const root = new URL("..", import.meta.url);
 const read = (path) => readFile(new URL(path, root), "utf8");
-
 const auditRoute = await read("app/api/whs-audits/route.js");
-const complianceRoute = await read("app/api/whs-compliance/route.js");
+const submissionsRoute = await read("app/api/whs-submissions/route.js");
+const manualRoute = await read("app/api/whs-forms/[formId]/route.js");
 const dashboard = await read("components/WhsComplianceDashboard.js");
+const monitor = await read("components/AdminWhsMonitor.js");
+const lifecycle = await read("lib/whsMonitoringStatus.mjs");
 const staffForms = await read("components/StaffForms.js");
-const styles = await read("app/globals.css");
+const requirements = await read("requirements.md");
 
 assert.match(auditRoute, /requirePortalResource\(access, "admin\.whs_monitoring"\)/, "WHS audits must remain within the authorised WHS monitoring domain.");
 assert.match(auditRoute, /if \(needsAction && !findings\)/, "Failed or corrective audits must require recorded reasoning.");
@@ -16,6 +18,7 @@ assert.match(auditRoute, /if \(needsAction && !correctiveAction\)/, "Failed or c
 assert.match(auditRoute, /if \(needsAction && !correctiveDue\)/, "Failed or corrective audits must require a corrective-action due date.");
 assert.match(auditRoute, /eq\("form_id", b\.form_id\).*order\("audited_at"/s, "The API must check for a current audit before recording another one.");
 assert.match(auditRoute, /This submission has already been audited/, "Duplicate audits must be rejected so figures remain current.");
+assert.match(auditRoute, /form\.status === "archived".*new audit/s, "Archived forms cannot receive a new audit.");
 assert.match(auditRoute, /review_note: note/, "The audit outcome must be written back to the staff form history.");
 assert.match(auditRoute, /status: needsAction \? "actioned" : "reviewed"/, "A corrective outcome must update the underlying form status.");
 assert.match(auditRoute, /Reasoning: \$\{findings\}/, "Corrective notification text must include the audit reasoning.");
@@ -23,20 +26,44 @@ assert.match(auditRoute, /Corrective action: \$\{correctiveAction\}/, "Correctiv
 assert.match(auditRoute, /event_type: closed \? "whs_corrective_action_closed" : "whs_audit_outcome"/, "The submitter must be notified both when an action is assigned and when it is closed.");
 assert.match(auditRoute, /action: "corrective_action_closed"/, "Closing an action must be preserved in the administrator audit log.");
 
-assert.match(complianceRoute, /const auditByForm = new Map\(\)/, "Compliance figures must be based on a current audit per form.");
-assert.match(complianceRoute, /const currentAudits = \[\.\.\.auditByForm\.values\(\)\]/, "Legacy duplicate audit rows must be deduplicated before metrics are calculated.");
-assert.match(complianceRoute, /const audited = currentAudits\.length/, "Audited totals must count unique audited submissions.");
-assert.match(complianceRoute, /const failedChecks = Object\.values\(failedByCat\)/, "Failed-check figures must count actual failed checks, not only failed outcomes.");
-assert.match(complianceRoute, /auditByForm: Object\.fromEntries/, "The dashboard must receive each form's current audit status.");
-
-assert.match(dashboard, /await load\(\);\n      if \(d\.warning\)/, "The dashboard must reload its figures after recording or closing an audit.");
-assert.match(dashboard, /const currentAudit = data\.auditByForm\?\.\[f\.id\]/, "The register must render the current audit state for each form.");
-assert.match(dashboard, /disabled=\{Boolean\(currentAudit\)\}/, "The audit control must prevent a duplicate audit from the register.");
+assert.match(submissionsRoute, /const auditByForm = new Map\(\)/, "Register lifecycle must use the current audit per form.");
+assert.match(submissionsRoute, /if \(!auditByForm\.has\(audit\.form_id\)\)/, "Audit history must be deduplicated before active/completed classification.");
+assert.match(submissionsRoute, /whsFormLifecycle\(form, currentAudit\)/, "Form status must be verified against saved audit evidence.");
+assert.match(submissionsRoute, /firstAidHasActions\(check\)/, "First Aid checks must use the canonical saved action detection.");
+assert.match(submissionsRoute, /admin\.whs_monitoring/, "The unified register must enforce the real admin WHS monitoring resource.");
+assert.match(submissionsRoute, /MAX_PAGES = 10/, "Source reads must be explicitly bounded.");
+assert.match(submissionsRoute, /count: "exact"/, "Source counts must not be hard-coded or inferred from unrelated records.");
+assert.doesNotMatch(submissionsRoute.match(/const FORM_COLUMNS = [^;]+;/)[0], /details|submission_key/, "Confidential details and idempotency keys must not enter the listing API.");
+assert.doesNotMatch(monitor, /\/api\/whs-monitor|Awaiting review &amp; approval|wm-summary|Status breakdown|By team member/, "The admin wrapper must not render duplicate monitoring/queues.");
+assert.equal((monitor.match(/<WhsComplianceDashboard\s*\/>/g) || []).length, 1, "Only the consolidated register is mounted by the admin wrapper.");
+assert.match(dashboard, /authFetch\("GET", "\/api\/whs-submissions"\)/, "The dashboard must read the unified saved register.");
+assert.match(dashboard, /viewFilter === "active" \? record\.active/, "Active view must exclude records whose saved audit is complete.");
+assert.match(dashboard, /record\.lifecycle === "awaiting_review"/, "Awaiting review must be an inline register filter.");
+assert.match(dashboard, /record\.lifecycle === "corrective_open" \|\| record\.lifecycle === "first_aid_action"/, "Open corrective actions must remain visible in the register.");
+assert.match(dashboard, /record\.lifecycle === "completed" \|\| record\.lifecycle === "archived"/, "Completed and archived records must remain in retained history.");
+assert.match(dashboard, /record\.currentAudit/, "The register must render saved audit evidence.");
+assert.match(dashboard, /disabled=\{Boolean\(currentAudit\)/, "The audit control must prevent a duplicate audit from the register.");
+assert.match(dashboard, /CompletedWhsPrintButton token=\{session\?\.access_token\} recordUrl=\{recordUrl\}/, "Every form and First Aid row must use the exact saved-record print reader.");
+assert.match(dashboard, /\/api\/whs-monitor\/record\?kind=\$\{record\.recordKind\}&id=/, "Print URLs must select the actual saved record, never summary data.");
 assert.match(dashboard, /Audit reasoning \{audit\.outcome !== "pass" \? "\(required\)" : ""\}/, "The audit modal must clearly require reasoning for corrective outcomes.");
 assert.match(dashboard, /The submitter will receive a staff notification containing this reasoning/, "The audit modal must disclose staff notification contents to the auditor.");
+assert.match(dashboard, /Record audit & complete review/, "Audit completion must be explicit.");
+assert.match(dashboard, /WHS_RECORDS_CHANGED/, "Cross-dashboard audit refresh events must remain wired.");
+assert.match(dashboard, /Close corrective action/, "Saved corrective actions must be closable from the single register.");
 
+assert.match(manualRoute, /\["reviewed", "actioned"\]\.includes\(body\.action\)/, "Legacy manual review/actioned shortcuts must be blocked.");
+assert.match(manualRoute, /WHS_AUDIT_REQUIRED/, "A review/archive must not be asserted without saved audit evidence.");
+assert.match(manualRoute, /eq\("form_id", id\)\.order\("audited_at"/, "Archive must verify the current saved audit.");
+assert.match(manualRoute, /latestAudit\.data\.corrective_status === "open"/, "Archive must reject outstanding corrective actions.");
+assert.match(manualRoute, /form\.status !== "reviewed"/, "Archive must require the reconciled closed-audit projection.");
+assert.match(manualRoute, /update\(\{ status: "archived" \}\).*eq\("status", form\.status\)/s, "Archive must use a status compare-and-set.");
+assert.match(manualRoute, /eq\("updated_at", form\.updated_at\)/, "Archive must reject concurrent source changes.");
+assert.match(manualRoute, /entityType: "whs_form"/, "Archive must preserve an administrator audit-log entry.");
+assert.match(lifecycle, /supportedAudit.*pass.*pass_with_actions.*fail/s, "Only supported saved-audit outcomes can count as review completion.");
+assert.match(lifecycle, /currentAudit\.corrective_status === 'open'/, "Open corrective actions cannot count as completed review.");
+assert.match(lifecycle, /form\?\.status !== 'reviewed'/, "An audit with a stale form projection must remain in the active register.");
+assert.match(lifecycle, /form\?\.status === 'archived'.*active: false/s, "Archived records must leave the active register while remaining retained.");
+assert.match(requirements, /one Submitted forms register/, "The coherent product requirements must define the single register.");
+assert.match(requirements, /Manual status changes must not complete/, "Product requirements must prohibit review shortcuts.");
 assert.match(staffForms, /actioned: \{ bg: "#fbecea", fg: "#a5342a", label: "Corrective action required" \}/, "Staff history must clearly identify forms with corrective work outstanding.");
-assert.match(styles, /\.wcd-audit-state\.open,\n\.wcd-audit-state\.fail/, "Open or failed audit states must have a distinct visual treatment.");
-assert.match(styles, /\.wcd-audit-notice/, "The staff-notification notice must have a readable professional style.");
-
-console.log("WHS audit accountability contract passed.");
+console.log("WHS audit accountability and consolidated-register contract passed.");

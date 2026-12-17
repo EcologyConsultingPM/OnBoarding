@@ -173,12 +173,15 @@ await check("FW-06", "mirrored incidents forbid independent decisions and projec
   const db = database();
   assert.equal((await load("app/api/whs-forms/route.js", accessFor(db)).POST(request("POST", { form_type: "injury_incident", title: "Synthetic incident", details: { incidentType: "Injury" } }))).status, 201);
   const form = db.tables.whs_forms[0], mirror = db.tables.service_requests[0];
+  form.id = mirror.details.whs_form_id = "00000000-0000-4000-8000-000000000099";
   const api = load("app/api/service-requests/[requestId]/route.js", accessFor(db, "admin", true));
   for (const action of ["approve", "decline", "close"]) assert.equal((await api.PATCH(request("PATCH", { action, loadedUpdatedAt: null }), args(mirror.id))).status, 409);
   const source = load("app/api/whs-forms/[formId]/route.js", accessFor(db, "admin", true));
-  assert.equal((await source.PATCH(request("PATCH", { action: "actioned", review_note: "Control required" }), { params: { formId: form.id } })).status, 200);
+  const manual = await source.PATCH(request("PATCH", { action: "actioned", review_note: "Control required" }), { params: { formId: form.id } });
+  assert.equal(manual.status, 409); assert.equal((await manual.json()).code, "WHS_AUDIT_REQUIRED");
+  assert.equal(form.status, "submitted");
   const list = await (await load("app/api/service-requests/route.js", accessFor(db, "admin", true)).GET(request())).json();
-  assert.equal(list.requests[0].whsReview.status, "actioned"); assert.equal(list.summary.pending, 0); assert.equal(mirror.status, "submitted");
+  assert.equal(list.requests[0].whsReview.status, "submitted"); assert.equal(list.summary.pending, 0); assert.equal(mirror.status, "submitted");
   const blocked = await (await load("app/api/service-requests/route.js", accessFor(db, "admin", true), { requirePortalResource: async (_, key) => key === "admin.whs_monitoring" ? Response.json({ error: "Denied" }, { status: 403 }) : null }).GET(request())).json();
   assert.equal(blocked.requests[0].whsReview.available, false); assert.equal(blocked.requests[0].whsReview.status, null);
 });

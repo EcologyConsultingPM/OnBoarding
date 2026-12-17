@@ -1,21 +1,16 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
-import { ShieldCheck, AlertTriangle, Clock, ClipboardCheck, FileText, X, CheckCircle2, AlertCircle, TrendingUp } from "lucide-react";
+import { Clock, ClipboardCheck, FileText, X, CheckCircle2, AlertCircle, RefreshCw } from "lucide-react";
 import { useAuth } from "../lib/AuthProvider";
-import { FORM_SCHEMAS, whsFormDisplayTitle } from "../lib/formSchemas";
-import { signalWhsRecordsChanged } from "../lib/whsMonitoringStatus.mjs";
+import { whsFormDisplayTitle } from "../lib/formSchemas";
+import { signalWhsRecordsChanged, WHS_RECORDS_CHANGED, WHS_FORM_LABELS } from "../lib/whsMonitoringStatus.mjs";
 import PreMobilisationBiologicalRecord from "./PreMobilisationBiologicalRecord";
 import GeneralEcologicalSwmsRecord from "./GeneralEcologicalSwmsRecord";
 import CompletedWhsPrintButton from "./CompletedWhsPrintButton";
 import styles from "./WhsAuditFixes.module.css";
 
-const TYPE_LABEL = {
-  daily_risk_assessment: "Daily Risk Assessment", office_risk_assessment: "Office Risk Assessment",
-  injury_incident: "Injury / Incident", near_miss: "Near Miss", site_erp: FORM_SCHEMAS.site_erp.label,
-  journey_plan: "Journey Plan", pre_mobilisation: "Pre-Mobilisation", toolbox_talk: "Toolbox Talk",
-  hazard_report: "Hazard Report", job_safety_analysis: "Job Safety Analysis", first_aid_kit: "First Aid Kit Check", ecological_field_swms: "Ecological Field Survey SWMS",
-};
+const TYPE_LABEL = { ...WHS_FORM_LABELS, first_aid_check: "First Aid Kit Checks — signed records" };
 
 // Default compliance checks offered when auditing a submission.
 const DEFAULT_CHECKS = [
@@ -25,22 +20,6 @@ const DEFAULT_CHECKS = [
   "Correct classification (incident/near miss)",
   "Corrective actions identified where needed",
 ];
-
-function Gauge({ pct }) {
-  const r = 54, c = 2 * Math.PI * r;
-  const val = pct == null ? 0 : pct;
-  const dash = (val / 100) * c;
-  const colour = val >= 90 ? "#2c6a34" : val >= 70 ? "#c9962a" : "#a5342a";
-  return (
-    <svg viewBox="0 0 140 140" className="wcd-gauge">
-      <circle cx="70" cy="70" r={r} fill="none" stroke="rgba(18,33,26,.1)" strokeWidth="14" />
-      <circle cx="70" cy="70" r={r} fill="none" stroke={colour} strokeWidth="14" strokeLinecap="round"
-        strokeDasharray={`${dash} ${c}`} transform="rotate(-90 70 70)" />
-      <text x="70" y="66" textAnchor="middle" className="wcd-gauge-num">{pct == null ? "—" : pct + "%"}</text>
-      <text x="70" y="86" textAnchor="middle" className="wcd-gauge-lbl">compliant</text>
-    </svg>
-  );
-}
 
 /* ---------------------------------------------------------------
    Submitted-form viewer for the audit modal. `details` is an
@@ -160,248 +139,240 @@ function SubmittedFormViewer({ details }) {
 export default function WhsComplianceDashboard() {
   const { session } = useAuth();
   const [data, setData] = useState(null);
-  const [forms, setForms] = useState([]);
+  const [records, setRecords] = useState([]);
   const [error, setError] = useState("");
-  const [auditing, setAuditing] = useState(null); // form being audited
+  const [auditing, setAuditing] = useState(null);
   const [audit, setAudit] = useState({ outcome: "pass", checks: [], findings: "", corrective_action: "", corrective_due: "" });
   const [savingAudit, setSavingAudit] = useState(false);
-  const [closingActionId, setClosingActionId] = useState("");
+  const [busyRecordId, setBusyRecordId] = useState("");
+  const [preparingAuditId, setPreparingAuditId] = useState("");
   const [loading, setLoading] = useState(false);
+  const [viewFilter, setViewFilter] = useState("active");
+  const [typeFilter, setTypeFilter] = useState("all");
   const loadingRef = useRef(false);
+  const requestSequence = useRef(0);
 
   const authFetch = useCallback((method, url, body) => fetch(url, {
-    method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
-    body: body ? JSON.stringify(body) : undefined,
+    method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token}` },
+    cache: "no-store", body: body ? JSON.stringify(body) : undefined,
   }), [session?.access_token]);
 
-  const load = useCallback(async () => {
-    if (!session?.access_token || loadingRef.current) return;
+  const load = useCallback(async (reset = false) => {
+    if (!session?.access_token) return;
+    if (reset === true) {
+      requestSequence.current += 1;
+      loadingRef.current = false;
+      setData(null);
+      setRecords([]);
+    }
+    if (loadingRef.current) return;
+    const sequence = ++requestSequence.current;
     loadingRef.current = true;
     setLoading(true);
     setError("");
-    setData(null);
-    setForms([]);
     try {
-      const [cRes, fRes] = await Promise.all([
-        authFetch("GET", "/api/whs-compliance"),
-        authFetch("GET", "/api/whs-forms"),
-      ]);
-      const cData = await cRes.json(); const fData = await fRes.json();
-      if (!cRes.ok) throw new Error(cData.error || "Could not load WHS compliance records.");
-      if (!fRes.ok) throw new Error(fData.error || "Could not load submitted forms.");
-      setData(cData); setForms(fData.forms || []);
-    } catch (e) { setError(e.message || "Could not load WHS compliance records."); }
-    finally { loadingRef.current = false; setLoading(false); }
+      const response = await authFetch("GET", "/api/whs-submissions");
+      const payload = await response.json();
+      if (sequence !== requestSequence.current) return;
+      if (!response.ok) throw new Error(payload.error || "Could not load the submitted forms register.");
+      setData(payload);
+      setRecords([...(payload.forms || []), ...(payload.firstAid || [])]);
+    } catch (failure) {
+      if (sequence === requestSequence.current) {
+        setData(null);
+        setRecords([]);
+        setAuditing(null);
+        setError(failure.message || "Could not load the submitted forms register.");
+      }
+    } finally {
+      if (sequence === requestSequence.current) { loadingRef.current = false; setLoading(false); }
+    }
   }, [authFetch, session?.access_token]);
 
-  useEffect(() => { if (session?.access_token) load(); }, [session, load]);
+  useEffect(() => {
+    if (session?.access_token) load(true);
+    return () => { requestSequence.current += 1; loadingRef.current = false; };
+  }, [session?.access_token, session?.user?.id, load]);
+  useEffect(() => {
+    if (!session?.access_token || !window?.addEventListener || typeof document === "undefined" || !document.addEventListener) return;
+    const refresh = () => load();
+    const refreshVisible = () => { if (document.visibilityState === "visible") load(); };
+    window.addEventListener(WHS_RECORDS_CHANGED, refresh);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      window.removeEventListener(WHS_RECORDS_CHANGED, refresh);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
+  }, [load, session?.access_token]);
 
-  const openAudit = (f) => {
-    setAuditing(f);
-    setAudit({ outcome: "pass", checks: DEFAULT_CHECKS.map((label) => ({ label, status: "pass" })), findings: "", corrective_action: "", corrective_due: "" });
+  const refreshAfterChange = useCallback(async () => {
+    setAuditing(null);
+    await load(true);
+    signalWhsRecordsChanged();
+  }, [load]);
+
+  const openAudit = async (record) => {
+    if (preparingAuditId || record.kind !== "form" || record.currentAudit) return;
+    setPreparingAuditId(record.id);
+    setError("");
+    try {
+      const response = await authFetch("GET", `/api/whs-monitor/record?kind=form&id=${encodeURIComponent(record.id)}`);
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "The saved form could not be loaded for review.");
+      if (!body.record?.details || body.record.id !== record.id || body.record.form_type !== record.form_type
+        || body.record.details.id !== record.id || body.record.details.status === "archived") {
+        throw new Error("The saved form changed or is unavailable. Refresh the register before reviewing it.");
+      }
+      setAuditing({ ...record, details: body.record.details });
+      setAudit({ outcome: "pass", checks: DEFAULT_CHECKS.map((label) => ({ label, status: "pass" })), findings: "", corrective_action: "", corrective_due: "" });
+    } catch (failure) { setError(failure.message); }
+    finally { setPreparingAuditId(""); }
   };
-  const setCheck = (i, status) => setAudit((a) => ({ ...a, checks: a.checks.map((c, j) => j === i ? { ...c, status } : c) }));
+  const setCheck = (i, status) => setAudit((current) => ({ ...current, checks: current.checks.map((check, j) => j === i ? { ...check, status } : check) }));
 
   const submitAudit = async () => {
     if (savingAudit || !auditing) return;
     setSavingAudit(true);
     try {
-      const res = await authFetch("POST", "/api/whs-audits", { form_id: auditing.id, ...audit });
-      const d = await res.json(); if (!res.ok) throw new Error(d.error);
-      setAuditing(null);
-      await load();
-      if (d.warning) setError(d.warning);
-      signalWhsRecordsChanged();
-    } catch (e) { setError(e.message); } finally { setSavingAudit(false); }
-  };
-
-  const closeAction = async (audit_id) => {
-    if (closingActionId) return;
-    setClosingActionId(audit_id);
-    try {
-      const res = await authFetch("PATCH", "/api/whs-audits", { audit_id, corrective_status: "closed" });
-      const d = await res.json();
-      if (!res.ok) throw new Error(d.error);
-      await load();
-      if (d.warning) setError(d.warning);
-      signalWhsRecordsChanged();
-    } catch (e) { setError(e.message); } finally { setClosingActionId(""); }
-  };
-
-  const reconcileAudit = async (audit_id) => {
-    if (closingActionId) return;
-    setClosingActionId(audit_id);
-    try {
-      const res = await authFetch("PATCH", "/api/whs-audits", { audit_id, action: "reconcile" });
-      const result = await res.json();
-      if (!res.ok) throw new Error(result.error || "Could not reconcile the saved audit.");
-      await load();
+      const response = await authFetch("POST", "/api/whs-audits", { form_id: auditing.id, ...audit });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      await refreshAfterChange();
       if (result.warning) setError(result.warning);
-      signalWhsRecordsChanged();
-    } catch (e) { setError(e.message); } finally { setClosingActionId(""); }
+    } catch (failure) { setError(failure.message); }
+    finally { setSavingAudit(false); }
   };
 
-  if (error && !data) return <div className={styles.root}><p className="wcd-error" role="alert"><AlertCircle size={15} /> {error}</p><button type="button" className={styles.retry} disabled={loading} onClick={load}>Retry compliance dashboard</button></div>;
-  if (!data) return <p className="wcd-loading">Loading compliance dashboard…</p>;
+  const closeAction = async (auditId) => {
+    if (busyRecordId) return;
+    setBusyRecordId(auditId);
+    try {
+      const response = await authFetch("PATCH", "/api/whs-audits", { audit_id: auditId, corrective_status: "closed" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      await refreshAfterChange();
+      if (result.warning) setError(result.warning);
+    } catch (failure) { setError(failure.message); }
+    finally { setBusyRecordId(""); }
+  };
 
-  const maxForm = Math.max(1, ...Object.values(data.byForm));
+  const reconcileAudit = async (auditId) => {
+    if (busyRecordId) return;
+    setBusyRecordId(auditId);
+    try {
+      const response = await authFetch("PATCH", "/api/whs-audits", { audit_id: auditId, action: "reconcile" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not reconcile the saved audit.");
+      await refreshAfterChange();
+      if (result.warning) setError(result.warning);
+    } catch (failure) { setError(failure.message); }
+    finally { setBusyRecordId(""); }
+  };
+
+  if (error && !data) return <div className={`wcd ${styles.root}`}><p className="wcd-error" role="alert"><AlertCircle size={15} /> {error}</p><button type="button" className={styles.retry} disabled={loading} onClick={() => load()}><RefreshCw size={14} /> Retry register</button></div>;
+  if (!data) return <div className={styles.root}><p className="wcd-loading" role="status">Loading Submitted forms register…</p></div>;
+
+  const summary = data.summary;
+  const visible = records.filter((record) => {
+    const matchesType = typeFilter === "all" || record.form_type === typeFilter;
+    const matchesView = viewFilter === "active" ? record.active
+      : viewFilter === "awaiting" ? record.lifecycle === "awaiting_review"
+      : viewFilter === "corrective" ? record.lifecycle === "corrective_open" || record.lifecycle === "first_aid_action"
+      : record.lifecycle === "completed" || record.lifecycle === "archived";
+    return matchesType && matchesView;
+  }).sort((a, b) => new Date(b.created_at || b.form_date || 0).getTime() - new Date(a.created_at || a.form_date || 0).getTime());
+  const counts = [
+    { id: "active", label: "Active records", count: summary.activeForms + data.firstAid.length },
+    { id: "awaiting", label: "Awaiting review", count: summary.awaitingReview },
+    { id: "corrective", label: "Corrective actions", count: summary.correctiveOpen + summary.firstAidActions },
+    { id: "completed", label: "Completed / archived", count: summary.completed + summary.archived },
+  ];
+  const today = new Date().toLocaleDateString("en-CA");
 
   return (
     <div className={`wcd ${styles.root}`}>
       <style>{WCD_DETAIL_CSS}</style>
-      {error ? <p className="wcd-error" role="alert"><AlertCircle size={15} /> {error}</p> : null}
-      {data.partial ? <p className={styles.notice} role="status">Partial dataset: {data.partialSources.join(", ")}. Compliance figures and actions cover loaded records only; older records may be omitted.</p> : null}
-      {/* Top metric row */}
-      <div className="wcd-top">
-        <div className="wcd-gauge-card">
-          <Gauge pct={data.overall} />
-          <div className="wcd-gauge-side">
-            <div className="wcd-gauge-title">Overall compliance</div>
-            <div className="wcd-gauge-sub">{data.passed} passed · {data.failed} failed of {data.totals.audited} audited</div>
-          </div>
-        </div>
-        <div className="wcd-metrics">
-          <div className="wcd-metric"><div className="wcd-metric-v">{data.totals.submitted}</div><div className="wcd-metric-l">Submitted</div></div>
-          <div className="wcd-metric"><div className="wcd-metric-v" style={{ color: data.totals.awaiting ? "#a5772b" : "#2c6a34" }}>{data.totals.awaiting}</div><div className="wcd-metric-l">Awaiting review</div></div>
-          <div className="wcd-metric"><div className="wcd-metric-v" style={{ color: data.totals.failedChecks ? "#a5342a" : "#2c6a34" }}>{data.totals.failedChecks}</div><div className="wcd-metric-l">Failed checks</div></div>
-          <div className="wcd-metric"><div className="wcd-metric-v">{data.medianReviewHours == null ? "—" : data.medianReviewHours + "h"}</div><div className="wcd-metric-l">Median review time</div></div>
-        </div>
-      </div>
+      <section className="wcd-panel">
+        <header className={styles.registerHero}>
+          <span className={styles.registerEyebrow}><FileText size={15} /> Safety &amp; governance · Admin</span>
+          <h2><FileText size={17} /> Submitted forms register</h2>
+          <p>All saved WHS forms and First Aid checks are in this register. Awaiting review &amp; approval is reviewed here; a completed audit locks the form, closes its corrective actions and removes it from the active view. Archived records are retained in history.</p>
+        </header>
+        <p className={styles.registerNotice}>Print / Save PDF opens the selected saved record only, without recording an audit. Choose Save as PDF in the print dialog. Treat printed and saved copies as confidential; use A4 landscape for the controlled SWMS page</p>
+        {error ? <p className="wcd-error" role="alert"><AlertCircle size={15} /> {error}</p> : null}
+        {data.partial ? <p className={styles.notice} role="status">Partial dataset: {data.partialSources.join(", ")}. Active counts cover loaded records only; older records may be omitted.</p> : null}
+        {data.missingAuthors ? <p className={styles.notice} role="status">Some historical author names could not be loaded. The saved forms remain available; refresh before contacting the submitter.</p> : null}
 
-      {/* Breakdowns */}
-      <div className="wcd-cols">
-        <div className="wcd-panel">
-          <h3>Submissions by form</h3>
-          {Object.keys(data.byForm).length ? Object.entries(data.byForm).sort((a, b) => b[1] - a[1]).map(([k, v]) => (
-            <div key={k} className="wcd-bar-row">
-              <span className="wcd-bar-lbl">{k === "Site ERP" ? FORM_SCHEMAS.site_erp.label : k}</span>
-              <span className="wcd-bar-track"><span className="wcd-bar-fill" style={{ width: `${(v / maxForm) * 100}%` }} /></span>
-              <span className="wcd-bar-num">{v}</span>
-            </div>
-          )) : <p className="wcd-empty">No submissions yet.</p>}
+        <div className={styles.registerCounts} aria-label="Register summary">
+          {counts.map((item) => <button key={item.id} type="button" className={`${styles.registerCount} ${viewFilter === item.id ? styles.registerCountActive : ""}`}
+            aria-pressed={viewFilter === item.id} onClick={() => setViewFilter(item.id)}><strong>{item.count}</strong><span>{item.label}</span></button>)}
         </div>
-        <div className="wcd-panel">
-          <h3>Review status</h3>
-          {Object.entries(data.reviewStatus).map(([k, v]) => (
-            <div key={k} className="wcd-status-row"><span className={`wcd-dot ${k}`} /><span className="wcd-status-lbl">{k}</span><span className="wcd-status-num">{v}</span></div>
-          ))}
-        </div>
-      </div>
+        <p className={styles.registerCountNote}>{summary.savedForms} saved WHS forms · {summary.savedFirstAid} First Aid checks. {summary.correctiveOpen} form corrective action{summary.correctiveOpen === 1 ? "" : "s"} and {summary.firstAidActions} First Aid check{summary.firstAidActions === 1 ? "" : "s"} flagged for action. A clear First Aid check is recorded, not an admin approval.</p>
+        {summary.needsReconciliation ? <p className={styles.registerWarning} role="status">{summary.needsReconciliation} record{summary.needsReconciliation === 1 ? "" : "s"} need audit reconciliation. These remain in the active view; no manual review shortcut is accepted.</p> : null}
 
-      {/* Where checks are failing */}
-      {Object.keys(data.failedByCat).length > 0 && (
-        <div className="wcd-panel">
-          <h3><AlertTriangle size={15} /> Where checks are failing</h3>
-          {Object.entries(data.failedByCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => (
-            <div key={k} className="wcd-fail-row"><span>{k}</span><span className="wcd-fail-num">{v}</span></div>
-          ))}
+        <div className={styles.registerToolbar}>
+          <label className={styles.registerField}><span>View</span><select aria-label="Register view" value={viewFilter} onChange={(event) => setViewFilter(event.target.value)}>
+            <option value="active">Active records</option><option value="awaiting">Awaiting review &amp; approval</option><option value="corrective">Corrective actions</option><option value="completed">Completed &amp; archived</option>
+          </select></label>
+          <label className={styles.registerField}><span>Form type</span><select aria-label="Filter by form type" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
+            <option value="all">All forms</option>{Object.entries(TYPE_LABEL).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select></label>
+          <span className={styles.registerShown} aria-live="polite">{visible.length} of {records.length} loaded records shown</span>
+          <button type="button" className={styles.registerRefresh} disabled={loading} onClick={() => load()}><RefreshCw size={14} /> {loading ? "Refreshing…" : "Refresh register"}</button>
         </div>
-      )}
 
-      {/* Open corrective actions */}
-      {data.openActions.length > 0 && (
-        <div className="wcd-panel">
-          <h3><Clock size={15} /> Open corrective actions</h3>
-          {data.openActions.map((a) => (
-            <div key={a.audit_id} className="wcd-action-row">
-              <div>
-                <div className="wcd-action-title">{whsFormDisplayTitle(forms.find((f) => f.id === a.form_id)?.form_type, a.form_title)}</div>
-                <div className="wcd-action-desc">{a.corrective_action}{a.due ? ` · due ${new Date(a.due).toLocaleDateString("en-AU")}` : ""}</div>
-                {a.findings ? <div className="wcd-action-reason"><strong>Audit reasoning:</strong> {a.findings}</div> : null}
-              </div>
-              <button className="wcd-close-btn" disabled={closingActionId === a.audit_id} onClick={() => closeAction(a.audit_id)}>{closingActionId === a.audit_id ? "Closing…" : "Close"}</button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Submitted forms register */}
-      <div className="wcd-panel">
-        <h3><FileText size={15} /> Submitted forms register</h3>
-        <p className="wcd-empty">Print / Save PDF opens the selected saved record only, without recording an audit. Choose Save as PDF in the print dialog. Treat printed and saved copies as confidential; use A4 landscape for the controlled SWMS.</p>
-        {forms.length ? (
-          <div className="wcd-register">
-            {forms.map((f) => {
-              const currentAudit = data.auditByForm?.[f.id];
-              const auditLabel = currentAudit?.corrective_status === "open"
-                ? "Corrective action open"
-                : currentAudit?.outcome === "fail"
-                  ? "Failed audit"
-                  : currentAudit?.outcome === "pass_with_actions"
-                    ? "Action closed"
-                    : currentAudit ? "Audited" : "";
-              return (
-                <div key={f.id} className="wcd-reg-row">
-                  <div className="wcd-reg-main">
-                    <div className="wcd-reg-title">{whsFormDisplayTitle(f.form_type, f.title)}{f.notifiable_flag ? <span className="wcd-notif">Notifiable?</span> : null}</div>
-                    <div className="wcd-reg-meta">{TYPE_LABEL[f.form_type] || f.form_type} · {f.author || "Unknown"}{f.site ? ` · ${f.site}` : ""} · {new Date(f.created_at).toLocaleDateString("en-AU")}</div>
-                  </div>
-                  <span className={`wcd-reg-status ${f.status}`}>{f.status}</span>
-                  {currentAudit ? <span className={`wcd-audit-state ${currentAudit.corrective_status === "open" ? "open" : currentAudit.outcome}`}>{auditLabel}</span> : null}
-                  <CompletedWhsPrintButton record={f} />
-                  <button className="wcd-audit-btn" disabled={Boolean(currentAudit)} title={currentAudit ? "This submission already has a recorded audit." : "Audit this submission"} onClick={() => openAudit(f)}><ClipboardCheck size={13} /> {currentAudit ? "Audited" : "Audit"}</button>
-                  {currentAudit ? <button type="button" className="wcd-audit-btn" disabled={Boolean(closingActionId)} title="Synchronise form history from this saved audit without another decision or notification." onClick={() => reconcileAudit(currentAudit.id || currentAudit.audit_id)}>{closingActionId === (currentAudit.id || currentAudit.audit_id) ? "Reconciling…" : "Reconcile saved audit"}</button> : null}
+        <div className="wcd-register" aria-busy={loading}>
+          {visible.length ? visible.map((record) => {
+            const currentAudit = record.currentAudit;
+            const hasActions = record.lifecycle === "corrective_open" || record.lifecycle === "first_aid_action";
+            const needsReconcile = record.lifecycle === "projection_required";
+            const overdue = hasActions && currentAudit?.corrective_due && String(currentAudit.corrective_due).slice(0, 10) < today;
+            const recordUrl = `/api/whs-monitor/record?kind=${record.recordKind}&id=${encodeURIComponent(record.id)}`;
+            const statusClass = hasActions ? "open" : ["completed", "first_aid_recorded"].includes(record.lifecycle) ? "reviewed" : "submitted";
+            return (
+              <article key={`${record.kind}:${record.id}`} className={`wcd-reg-row ${styles.registerRow} ${hasActions ? styles.registerRowAction : ""}`}>
+                <div className="wcd-reg-main">
+                  <div className="wcd-reg-title">{record.kind === "form" ? whsFormDisplayTitle(record.form_type, record.title) : record.title}{record.notifiable_flag ? <span className="wcd-notif">Notifiable?</span> : null}</div>
+                  <div className="wcd-reg-meta">{TYPE_LABEL[record.form_type] || record.form_type} · {record.author}{record.site ? ` · ${record.site}` : ""} · {record.form_date ? String(record.form_date) : new Date(record.created_at).toLocaleDateString("en-AU")}</div>
+                  {currentAudit ? <div className="wcd-reg-meta"><strong>Audit recorded:</strong> {currentAudit.outcome === "fail" ? "Failed" : currentAudit.outcome === "pass_with_actions" ? "Passed with corrective actions" : "Passed"} · {currentAudit.audited_at ? new Date(currentAudit.audited_at).toLocaleDateString("en-AU") : "Date not recorded"}</div> : null}
+                  {currentAudit?.corrective_action ? <div className={styles.registerActionNote}><strong>Corrective action:</strong> {currentAudit.corrective_action}{currentAudit.corrective_status === "open" && currentAudit.corrective_due ? <span> · Due {String(currentAudit.corrective_due).slice(0, 10).split("-").reverse().join("/")}{overdue ? " · OVERDUE" : ""}</span> : null}</div> : null}
+                  {record.kind === "first_aid" ? <div className="wcd-reg-meta">Saved check only. A clear check does not imply review or approval.{record.next_check_due ? ` Next check due ${record.next_check_due}.` : ""}</div> : null}
+                  {record.lifecycle === "audit_required" && !currentAudit ? <div className={styles.registerWarning}>The form status is not backed by a saved audit. Reconcile the form status; do not mark it reviewed manually.</div> : null}
+                  {record.lifecycle === "audit_required" && currentAudit ? <div className={styles.registerWarning}>The saved audit has an unsupported outcome. Retain the audit history and investigate before treating this record as complete.</div> : null}
+                  {needsReconcile ? <div className={styles.registerWarning}>The saved audit is recorded, but the form history needs reconciliation. Do not record another audit decision.</div> : null}
                 </div>
-              );
-            })}
-          </div>
-        ) : <p className="wcd-empty">Register empty — no forms submitted yet.</p>}
-      </div>
+                <div className={styles.registerActions}>
+                  <span className={`wcd-reg-status ${statusClass}`} title={record.kind === "form" ? "Form status and lifecycle are verified against saved audit evidence." : "First Aid checks are recorded; no admin review is implied."}>{record.lifecycleLabel}</span>
+                  <CompletedWhsPrintButton token={session?.access_token} recordUrl={recordUrl} />
+                  {record.kind === "form" ? <>
+                    <button type="button" className="wcd-audit-btn" disabled={Boolean(currentAudit) || Boolean(preparingAuditId)} title={currentAudit ? "A saved audit already exists. Complete or reconcile it in history; do not record another decision." : "Open the exact saved form for an audit"} onClick={() => openAudit(record)}><ClipboardCheck size={13} /> {preparingAuditId === record.id ? "Opening…" : currentAudit ? "Audited" : "Review / Audit"}</button>
+                    {needsReconcile ? <button type="button" className="wcd-audit-btn" disabled={Boolean(busyRecordId)} title="Synchronise form history from the saved audit without another decision or notification." onClick={() => reconcileAudit(currentAudit.id)}>{busyRecordId === currentAudit.id ? "Reconciling…" : "Reconcile saved audit"}</button> : null}
+                    {currentAudit?.corrective_status === "open" ? <button type="button" className="wcd-close-btn" disabled={Boolean(busyRecordId)} title="Close only the recorded corrective action. The saved audit decision is retained." onClick={() => closeAction(currentAudit.id)}><Clock size={12} /> {busyRecordId === currentAudit.id ? "Closing…" : "Close corrective action"}</button> : null}
+                  </> : null}
+                </div>
+              </article>
+            );
+          }) : <p className="wcd-empty" role="status">{viewFilter === "active" ? "No active records in this view. Awaiting review & approval records will appear here. Completed and archived records are retained under Completed & archived." : "No saved records match these filters."}</p>}
+        </div>
+      </section>
 
-      {/* Audit modal */}
-      {auditing && (
-        <div className="wcd-modal-bg" onClick={() => setAuditing(null)}>
-          <div className="wcd-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="wcd-modal-head">
-              <div><div className="wcd-modal-eyebrow">Compliance audit</div><h2>{whsFormDisplayTitle(auditing.form_type, auditing.title)}</h2></div>
-              <button onClick={() => setAuditing(null)}><X size={18} /></button>
-            </div>
-
+      {auditing ? (
+        <div className="wcd-modal-bg" onClick={() => { if (!savingAudit) setAuditing(null); }}>
+          <div className="wcd-modal" role="dialog" aria-modal="true" aria-labelledby="whs-audit-title" onClick={(event) => event.stopPropagation()}>
+            <div className="wcd-modal-head"><div><div className="wcd-modal-eyebrow">Compliance audit</div><h2 id="whs-audit-title">{whsFormDisplayTitle(auditing.form_type, auditing.title)}</h2></div><button type="button" aria-label="Close audit without saving" disabled={savingAudit} onClick={() => setAuditing(null)}><X size={18} /></button></div>
             <SubmittedFormViewer details={auditing.details} />
             {auditing.form_type === "pre_mobilisation" ? <PreMobilisationBiologicalRecord details={auditing.details} /> : null}
             {auditing.form_type === "ecological_field_swms" ? <GeneralEcologicalSwmsRecord details={auditing.details} /> : null}
-
-            <label className="wcd-f"><span>Audit outcome</span>
-              <select value={audit.outcome} onChange={(e) => setAudit({ ...audit, outcome: e.target.value })}>
-                <option value="pass">Pass</option>
-                <option value="pass_with_actions">Pass with corrective actions</option>
-                <option value="fail">Fail</option>
-              </select>
-            </label>
-
-            <div className="wcd-checks">
-              <span className="wcd-checks-lbl">Compliance checks</span>
-              {audit.checks.map((c, i) => (
-                <div key={i} className="wcd-check-row">
-                  <span>{c.label}</span>
-                  <div className="wcd-check-btns">
-                    {["pass", "fail", "na"].map((s) => (
-                      <button key={s} className={`wcd-check-btn ${c.status === s ? "sel " + s : ""}`} onClick={() => setCheck(i, s)}>{s === "na" ? "N/A" : s}</button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <label className="wcd-f">
-              <span>Audit reasoning {audit.outcome !== "pass" ? "(required)" : ""}</span>
-              <textarea rows={2} value={audit.findings} onChange={(e) => setAudit({ ...audit, findings: e.target.value })} placeholder={audit.outcome !== "pass" ? "Explain why the submission failed or why the corrective action is required." : "Optional notes supporting the passed audit."} />
-            </label>
-            {audit.outcome !== "pass" && (
-              <>
-                <p className="wcd-audit-notice">The submitter will receive a staff notification containing this reasoning, the required corrective action and its due date.</p>
-                <label className="wcd-f"><span>Corrective action (required)</span><textarea rows={2} value={audit.corrective_action} onChange={(e) => setAudit({ ...audit, corrective_action: e.target.value })} placeholder="State the practical correction the submitter must complete." /></label>
-                <label className="wcd-f"><span>Corrective action due (required)</span><input type="date" value={audit.corrective_due} onChange={(e) => setAudit({ ...audit, corrective_due: e.target.value })} /></label>
-              </>
-            )}
-
-            <div className="wcd-modal-actions">
-              <button className="wcd-record" disabled={savingAudit} onClick={submitAudit}><CheckCircle2 size={15} /> {savingAudit ? "Recording audit…" : "Record audit"}</button>
-              <button className="wcd-cancel" disabled={savingAudit} onClick={() => setAuditing(null)}>Cancel</button>
-            </div>
+            <label className="wcd-f"><span>Audit outcome</span><select disabled={savingAudit} value={audit.outcome} onChange={(event) => setAudit({ ...audit, outcome: event.target.value })}><option value="pass">Pass</option><option value="pass_with_actions">Pass with corrective actions</option><option value="fail">Fail</option></select></label>
+            <div className="wcd-checks"><span className="wcd-checks-lbl">Compliance checks</span>{audit.checks.map((check, i) => <div key={check.label} className="wcd-check-row"><span>{check.label}</span><div className="wcd-check-btns">{["pass", "fail", "na"].map((status) => <button type="button" key={status} disabled={savingAudit} aria-pressed={check.status === status} className={`wcd-check-btn ${check.status === status ? "sel " + status : ""}`} onClick={() => setCheck(i, status)}>{status === "na" ? "N/A" : status}</button>)}</div></div>)}</div>
+            <label className="wcd-f"><span>Audit reasoning {audit.outcome !== "pass" ? "(required)" : ""}</span><textarea disabled={savingAudit} rows={2} value={audit.findings} onChange={(event) => setAudit({ ...audit, findings: event.target.value })} placeholder={audit.outcome !== "pass" ? "Explain why the submission failed or why the corrective action is required." : "Optional notes supporting the passed audit."} /></label>
+            {audit.outcome !== "pass" ? <><p className="wcd-audit-notice">The submitter will receive a staff notification containing this reasoning, the required corrective action and its due date.</p><label className="wcd-f"><span>Corrective action (required)</span><textarea disabled={savingAudit} rows={2} value={audit.corrective_action} onChange={(event) => setAudit({ ...audit, corrective_action: event.target.value })} placeholder="State the practical correction the submitter must complete." /></label><label className="wcd-f"><span>Corrective action due (required)</span><input disabled={savingAudit} type="date" value={audit.corrective_due} onChange={(event) => setAudit({ ...audit, corrective_due: event.target.value })} /></label></> : null}
+            <div className="wcd-modal-actions"><button type="button" className="wcd-record" disabled={savingAudit} onClick={submitAudit}><CheckCircle2 size={15} /> {savingAudit ? "Recording audit…" : "Record audit & complete review"}</button><button type="button" className="wcd-cancel" disabled={savingAudit} onClick={() => setAuditing(null)}>Cancel</button></div>
           </div>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -432,5 +403,7 @@ const WCD_DETAIL_CSS = `
 .wcd-detail-tbl-wrap { overflow-x: auto; }
 .wcd-detail-tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; }
 .wcd-detail-tbl th { text-align: left; font-family: 'IBM Plex Mono', monospace; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; color: #5c6b52; padding: 5px 7px; border-bottom: 1px solid #e3e6d8; white-space: nowrap; }
+.wcd-reg-row { flex-wrap: wrap; }
+.wcd-reg-main { min-width: min(100%, 240px); }
 .wcd-detail-tbl td { padding: 5px 7px; border-bottom: 1px solid #f0ece2; color: #3a4740; }
 `;

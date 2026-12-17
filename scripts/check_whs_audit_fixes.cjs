@@ -151,76 +151,182 @@ async function incidentRoutes() {
   pass('WHG-001: approved protection, idempotent review, status CAS races, owner/admin boundaries and failed reads');
 }
 
+async function manualArchiveRoutes() {
+  const route = load('app/api/whs-forms/[formId]/route.js');
+  const id = '00000000-0000-4000-8000-000000000001';
+  let form, audit, missing = false, readError = false, updateError = false, race = false;
+  let updates = [], logs = [], writes = 0;
+  const accessError = null;
+  const from = table => {
+    const filters = [];
+    let values = null;
+    const q = {
+      select: () => q,
+      eq(key, value) { filters.push([key, value]); return q; },
+      is(key, value) { filters.push([key, value]); return q; },
+      order: () => q, limit: () => q,
+      update(value) { values = structuredClone(value); writes += 1; updates.push(value); return q; },
+      insert(value) { logs.push(structuredClone(value)); return Promise.resolve({ error: null }); },
+      async maybeSingle() {
+        if (table === 'whs_forms' && values) {
+          if (race) form.status = 'archived';
+          if (updateError) return { data: null, error: { message: 'PRIVATE_DATABASE_ERROR' } };
+          if (!filters.every(([key, value]) => form && form[key] === value)) return { data: null, error: null };
+          Object.assign(form, values); return { data: { ...form }, error: null };
+        }
+        if (table === 'whs_forms') return { data: missing ? null : { ...form }, error: readError ? { message: 'PRIVATE_DATABASE_ERROR' } : null };
+        if (table === 'whs_audits') return { data: audit ? { ...audit } : null, error: readError ? { message: 'PRIVATE_DATABASE_ERROR' } : null };
+        throw new Error('Unexpected read: ' + table);
+      },
+    };
+    return q;
+  };
+  const reset = (status = 'submitted') => {
+    form = { id, form_type: 'near_miss', title: 'Synthetic saved form', status, updated_at: '2026-12-10', reviewed_at: '2026-12-09', reviewed_by: 'original-admin', review_note: 'Original saved audit note', details: { private: 'PRIVATE_FORM_DETAILS' } };
+    audit = { id: 'audit-fixture', form_id: id, outcome: 'pass', corrective_status: 'closed', findings: 'Original audit reasoning' };
+    missing = false; readError = false; updateError = false; race = false; denied = null;
+    updates = []; logs = []; writes = 0;
+    access = { error: accessError, user: { id: 'worker' }, isAdmin: true, admin: { from } };
+  };
+  const patch = (body, recordId = id) => route.PATCH(request('PATCH', body), { params: { formId: recordId } });
+  for (const action of ['reviewed', 'actioned']) {
+    reset(); const response = await patch({ action, review_note: 'Manual review shortcut' });
+    assert.equal(response.status, 409); assert.equal((await response.json()).code, 'WHS_AUDIT_REQUIRED');
+    assert.equal(writes, 0); assert.equal(logs.length, 0);
+  }
+  reset(); assert.equal((await patch({ action: 'unknown' })).status, 400);
+  assert.equal((await patch({ action: 'archived' }, 'not-a-uuid')).status, 400);
+  assert.equal((await route.PATCH(new Request('https://synthetic.invalid/api/whs-forms', { method: 'PATCH', body: '{invalid' }), { params: { formId: id } })).status, 400);
+  reset(); missing = true; assert.equal((await patch({ action: 'archived' })).status, 404);
+  reset(); audit = null; const unaudited = await patch({ action: 'archived' });
+  assert.equal(unaudited.status, 409); assert.equal((await unaudited.json()).code, 'WHS_AUDIT_REQUIRED'); assert.equal(writes, 0);
+  reset('reviewed'); audit.corrective_status = 'open'; assert.equal((await patch({ action: 'archived' })).status, 409); assert.equal(writes, 0);
+  reset('actioned'); assert.equal((await patch({ action: 'archived' })).status, 409); assert.equal(writes, 0);
+  reset(); readError = true; const readFailure = await patch({ action: 'archived' });
+  assert.equal(readFailure.status, 503); assert.ok(!(await readFailure.text()).includes('PRIVATE_DATABASE_ERROR')); assert.equal(writes, 0);
+  reset('reviewed'); updateError = true; assert.equal((await patch({ action: 'archived' })).status, 409); assert.equal(writes, 1); assert.equal(logs.length, 0);
+  reset('reviewed'); race = true; assert.equal((await patch({ action: 'archived' })).status, 409); assert.equal(form.status, 'archived'); assert.equal(logs.length, 0);
+  reset('archived'); assert.equal((await patch({ action: 'archived' })).status, 409); assert.equal(writes, 0);
+  reset('reviewed'); const originalAudit = structuredClone(audit), note = form.review_note, reviewedAt = form.reviewed_at, reviewer = form.reviewed_by;
+  const response = await patch({ action: 'archived', review_note: 'REPLACE AUDIT NOTE' });
+  assert.equal(response.status, 200); const result = await response.json();
+  assert.equal(result.form.status, 'archived'); assert.equal(result.form.locked, true);
+  assert.deepEqual(updates, [{ status: 'archived' }], 'Archive cannot rewrite review fields, form details or submission keys');
+  assert.equal(form.review_note, note); assert.equal(form.reviewed_at, reviewedAt); assert.equal(form.reviewed_by, reviewer); assert.deepEqual(audit, originalAudit);
+  assert.equal(logs.length, 1); assert.equal(logs[0].action, 'archived'); assert.equal(logs[0].entity_type, 'whs_form'); assert.equal(logs[0].entity_id, id);
+  assert.equal(logs[0].after_data.saved_audit_id, 'audit-fixture'); assert.equal(result.auditTrail.recorded, true);
+  assert.ok(!fs.readFileSync(path.join(root, 'app/api/whs-forms/[formId]/route.js'), 'utf8').includes('details,status'), 'The archive response projection excludes confidential saved details');
+  reset('archived');
+  const auditResponse = await load('app/api/whs-audits/route.js').POST(request('POST', { form_id: id, outcome: 'pass', checks: [] }));
+  assert.equal(auditResponse.status, 409, 'An archived form cannot be re-audited or reopened through the canonical audit API');
+  assert.equal(writes, 0); assert.equal(logs.length, 0); assert.deepEqual(audit, originalAudit);
+  reset('reviewed'); access.isAdmin = false; assert.equal((await patch({ action: 'archived' })).status, 403); assert.equal(writes, 0);
+  reset('reviewed'); denied = reply({ error: 'Denied' }, 403); assert.equal((await patch({ action: 'archived' })).status, 403); assert.equal(writes, 0); denied = null;
+  access = { error: reply({ error: 'Sign in' }, 401) }; assert.equal((await patch({ action: 'archived' })).status, 401); assert.equal(writes, 0);
+  pass('WHG-005: review/actioned shortcuts rejected, archive requires supported saved audit plus closed actions, CAS races, retained evidence and permissions');
+}
+
 async function rollups() {
-  const { countWhsStatusGroups, firstAidHasActions, normaliseWhsForm, signalWhsRecordsChanged, WHS_RECORDS_CHANGED } = await import('../lib/whsMonitoringStatus.mjs');
+  const { countWhsStatusGroups, firstAidHasActions, normaliseWhsForm, signalWhsRecordsChanged, whsFormLifecycle, WHS_RECORDS_CHANGED } = await import('../lib/whsMonitoringStatus.mjs');
   assert.deepEqual(countWhsStatusGroups(['draft', 'submitted', 'ready_for_review', 'approved', 'reviewed', 'actioned', 'archived'].map(status => ({ status }))), { draft: 1, in_review: 2, reviewed: 4 });
   assert.equal(firstAidHasActions({ restock_register: [{ item: 'fixture' }] }), true);
   assert.equal(firstAidHasActions({ selected_kits: [{ outcome: 'Failed — kit removed from service' }] }), true);
+  assert.equal(firstAidHasActions({ inventory_revision: 2, selected_kits: [{ outcome: 'Pass', items_need_replacing: true }] }), true);
+  assert.equal(firstAidHasActions({ inventory_revision: 1, selected_kits: [{ outcome: 'Pass', items_need_replacing: true }] }), false);
   assert.equal(firstAidHasActions({ selected_kits: [{ outcome: 'Pass' }], restock_register: [] }), false);
+  assert.equal(whsFormLifecycle({ status: 'submitted' }).key, 'awaiting_review');
+  assert.equal(whsFormLifecycle({ status: 'submitted' }, { outcome: 'pass', corrective_status: 'none' }).key, 'projection_required');
+  assert.equal(whsFormLifecycle({ status: 'reviewed' }).active, true);
+  assert.equal(whsFormLifecycle({ status: 'actioned' }).key, 'audit_required');
+  assert.equal(whsFormLifecycle({ status: 'reviewed' }, { outcome: 'pass', corrective_status: 'none' }).key, 'completed');
+  assert.equal(whsFormLifecycle({ status: 'reviewed' }, { outcome: 'pass', corrective_status: 'none' }).active, false);
+  assert.equal(whsFormLifecycle({ status: 'actioned' }, { outcome: 'fail', corrective_status: 'open' }).active, true);
+  assert.equal(whsFormLifecycle({ status: 'archived' }, { outcome: 'pass', corrective_status: 'closed' }).active, false);
+  assert.equal(whsFormLifecycle({ status: 'archived' }).auditComplete, false);
+  assert.equal(whsFormLifecycle({ status: 'reviewed' }, { outcome: 'unknown', corrective_status: 'closed' }).auditComplete, false);
   assert.equal(normaliseWhsForm({ id: 'form-fixture', form_type: 'pre_mobilisation', status: 'submitted' }, 'Synthetic worker').recordKind, 'form');
   let emitted = 0;
   signalWhsRecordsChanged({ dispatchEvent: event => { assert.equal(event.type, WHS_RECORDS_CHANGED); emitted += 1; }, Event });
   assert.equal(emitted, 1); signalWhsRecordsChanged(null);
-  const monitor = load('app/api/whs-monitor/route.js');
-  const compliance = load('app/api/whs-compliance/route.js');
-  let failures = new Set(), fixture = {}, userFailure = false, partialUsers = false;
+  const submissions = load('app/api/whs-submissions/route.js');
+  const { WHS_FORM_TYPES } = await import('../lib/whsMonitoringStatus.mjs');
+  let failures = new Set(), fixture = {}, userFailure = false;
   const queried = [];
   const query = table => {
     const record = { table };
     const q = {
       select(columns, options) { record.columns = columns; record.options = options; return q; },
-      order() { return q; }, limit(limit) { record.limit = limit; return q; },
+      order() { return q; }, range(start, end) { record.start = start; record.end = end; return q; },
       then(resolve, reject) {
         queried.push(record);
-        const data = fixture[table]?.data || [];
-        const count = fixture[table]?.count ?? data.length;
+        const data = fixture[table]?.data || [], count = fixture[table]?.count ?? data.length;
         return Promise.resolve({ data: failures.has(table) ? null : data, count, error: failures.has(table) ? { message: 'PRIVATE_DATABASE_ERROR' } : null }).then(resolve, reject);
       },
     };
     return q;
   };
   const reset = () => {
-    failures = new Set(); fixture = {}; userFailure = false; queried.length = 0; partialUsers = false; denied = null;
-    access = { user: { id: 'worker' }, isAdmin: true, admin: { from: query, auth: { admin: { listUsers: async () => ({ data: { users: [], total: partialUsers ? 2 : 0 }, error: userFailure ? { message: 'PRIVATE_DIRECTORY_ERROR' } : null }) } } } };
+    failures = new Set(); fixture = {}; userFailure = false; queried.length = 0; denied = null;
+    access = { user: { id: 'worker' }, isAdmin: true, admin: { from: query, auth: { admin: { listUsers: async () => ({ data: { users: [] }, error: userFailure ? { message: 'PRIVATE_DIRECTORY_ERROR' } : null }) } } } };
   };
-  for (const [api, sourceNames, key] of [[monitor, ['whs_drafts', 'toolbox_talk_records', 'incident_reports', 'whs_forms', 'first_aid_kit_checks'], 'summary'], [compliance, ['whs_forms', 'whs_audits'], 'totals']]) {
-    for (const source of sourceNames) {
-      reset(); failures.add(source);
-      let response = await api.GET(request('GET')); assert.equal(response.status, 503, source);
-      let data = await response.json(); assert.equal(data[key], undefined); assert.equal(data.unavailableSources.length, 1); assert.ok(!JSON.stringify(data).includes('PRIVATE_DATABASE_ERROR'));
-      failures.clear(); response = await api.GET(request('GET')); assert.equal(response.status, 200, 'Successful retry'); data = await response.json(); assert.equal(data.partial, false);
-      assert.ok(Object.values(data[key]).every(value => value === 0), 'Genuinely empty datasets return valid zero totals');
-    }
-    for (const source of sourceNames) {
-      reset(); fixture[source] = { data: [], count: 1001 };
-      const data = await (await api.GET(request('GET'))).json(); assert.equal(data.partial, true); assert.equal(data.partialSources.length, 1, source);
-      assert.ok(queried.every(q => Number.isInteger(q.limit) && q.limit > 0 && q.options.count === 'exact'), 'All sources explicitly bounded with count metadata');
-    }
+  for (const source of ['whs_forms', 'whs_audits', 'first_aid_kit_checks']) {
+    reset(); failures.add(source);
+    let response = await submissions.GET(request('GET')); assert.equal(response.status, 503, source);
+    let data = await response.json(); assert.equal(data.summary, undefined); assert.ok(!JSON.stringify(data).includes('PRIVATE_DATABASE_ERROR'));
+    failures.clear(); response = await submissions.GET(request('GET')); assert.equal(response.status, 200, 'Successful retry');
+    data = await response.json(); assert.equal(data.partial, false); assert.equal(data.summary.savedForms, 0);
+    assert.equal(data.summary.activeForms, 0); assert.equal(data.summary.awaitingReview, 0); assert.equal(data.summary.completed, 0);
+    reset(); fixture[source] = { data: [], count: 1001 };
+    const partial = await (await submissions.GET(request('GET'))).json(); assert.equal(partial.partial, true); assert.equal(partial.partialSources.length, 1);
+    assert.ok(queried.every(q => q.start === 0 && q.end === 999 && q.options.count === 'exact'), 'All register sources explicitly bounded with exact count metadata');
   }
-  reset(); userFailure = true; let response = await monitor.GET(request('GET')); assert.equal(response.status, 503); assert.equal((await response.json()).summary, undefined);
-  reset(); partialUsers = true; assert.ok((await (await monitor.GET(request('GET'))).json()).partialSources.includes('Team directory'));
-  reset(); fixture.incident_reports = { data: [{ id: 'incident-1', status: 'ready_for_review', incident_types: ['Near miss'], created_by: 'worker' }], count: 3 };
-  const monitorData = await (await monitor.GET(request('GET'))).json(); assert.equal(monitorData.summary.totalIncidents, 1); assert.equal(monitorData.awaiting.length, 1); assert.equal(monitorData.partial, true, 'Detect lower server row caps');
-  reset(); fixture.whs_forms = { data: [{ id: 'form-1', status: 'submitted', form_type: 'near_miss' }] }; fixture.whs_audits = { data: [{ id: 'old', form_id: 'form-1', outcome: 'fail', audited_at: '2026-12-01' }, { id: 'new', form_id: 'form-1', outcome: 'pass', audited_at: '2026-12-09', checks: [] }] };
-  const complianceData = await (await compliance.GET(request('GET'))).json(); assert.equal(complianceData.totals.audited, 1); assert.equal(complianceData.failed, 0); assert.equal(complianceData.passed, 1);
-  reset(); fixture.whs_forms = { data: ['submitted', 'reviewed', 'actioned', 'archived'].map((status, index) => ({ id: `form-${index}`, title: `Synthetic form ${index}`, form_type: 'pre_mobilisation', status, created_by: 'worker', updated_at: '2026-12-10' })) };
+  reset(); userFailure = true;
+  response = await submissions.GET(request('GET')); assert.equal(response.status, 200);
+  assert.equal((await response.json()).missingAuthors, true); assert.ok(!JSON.stringify(await submissions.GET(request('GET'))).includes('PRIVATE_DIRECTORY_ERROR'));
+  const formFixture = (id, status, extra = {}) => ({ id, form_type: 'near_miss', title: 'Synthetic form ' + id, status, created_by: 'worker', created_at: '2026-12-10', updated_at: '2026-12-10', details: 'PRIVATE_FORM_DETAILS', submission_key: 'PRIVATE_KEY', ...extra });
+  reset(); fixture.whs_forms = { data: [formFixture('form-1', 'reviewed')] };
+  fixture.whs_audits = { data: [{ id: 'new', form_id: 'form-1', outcome: 'pass', corrective_status: 'closed', audited_at: '2026-12-09' }, { id: 'old', form_id: 'form-1', outcome: 'fail', corrective_status: 'open', audited_at: '2026-12-01' }] };
+  const dedup = await (await submissions.GET(request('GET'))).json();
+  assert.equal(dedup.forms[0].currentAudit.id, 'new'); assert.equal(dedup.forms[0].lifecycle, 'completed');
+  assert.equal(dedup.summary.completed, 1); assert.equal(dedup.summary.correctiveOpen, 0);
+  assert.ok(!JSON.stringify(dedup).includes('PRIVATE_FORM_DETAILS')); assert.ok(!JSON.stringify(dedup).includes('PRIVATE_KEY'));
+  reset();
+  fixture.whs_forms = { data: [formFixture('form-awaiting', 'submitted'), formFixture('form-complete', 'reviewed'), formFixture('form-action', 'actioned'), formFixture('form-archived', 'archived')] };
+  fixture.whs_audits = { data: [{ id: 'complete-audit', form_id: 'form-complete', outcome: 'pass', corrective_status: 'closed', audited_at: '2026-12-09' }, { id: 'action-audit', form_id: 'form-action', outcome: 'fail', corrective_status: 'open', corrective_action: 'Record control', corrective_due: '2026-12-20', audited_at: '2026-12-10' }, { id: 'archive-audit', form_id: 'form-archived', outcome: 'pass', corrective_status: 'closed', audited_at: '2026-12-08' }] };
   fixture.first_aid_kit_checks = { data: [
     { id: 'first-aid-clear', checked_by: 'worker', selected_kits: [], restock_register: [] },
     { id: 'first-aid-actions', checked_by: 'worker', selected_kits: [], restock_register: [{ item: 'Synthetic restock' }] },
+    { id: 'first-aid-revision-two', checked_by: 'worker', inventory_revision: 2, selected_kits: [{ outcome: 'Pass', items_need_replacing: true }], restock_register: [] },
   ] };
-  const submittedData = await (await monitor.GET(request('GET'))).json();
-  assert.equal(submittedData.summary.totalForms, 4); assert.equal(submittedData.summary.totalFirstAid, 2);
-  assert.equal(submittedData.summary.totalReviewedForms, 3); assert.equal(submittedData.summary.awaitingReview, 2);
-  assert.deepEqual(submittedData.byStatus.forms, { draft: 0, in_review: 1, reviewed: 3 });
-  assert.deepEqual(submittedData.byStatus.firstAid, { draft: 1, in_review: 1, reviewed: 0 });
-  assert.equal(submittedData.awaiting.find(row => row.id === 'form-0').recordKind, 'form');
-  assert.equal(submittedData.awaiting.find(row => row.id === 'first-aid-actions').recordKind, 'first_aid');
-  assert.ok(!submittedData.awaiting.some(row => row.id === 'first-aid-clear'), 'Clear First Aid checks are recorded but not falsely awaiting review');
-  assert.equal(submittedData.people[0].forms, 4); assert.equal(submittedData.people[0].inReview, 2); assert.equal(submittedData.people[0].reviewed, 3);
-  assert.equal(submittedData.people[0].approved, undefined, 'A clear First Aid check is not counted as a reviewed form');
-  reset(); access.isAdmin = false; assert.equal((await monitor.GET(request('GET'))).status, 403); assert.equal((await compliance.GET(request('GET'))).status, 403); assert.equal(queried.length, 0);
-  reset(); denied = reply({ error: 'Denied' }, 403); assert.equal((await monitor.GET(request('GET'))).status, 403); assert.equal((await compliance.GET(request('GET'))).status, 403); assert.equal(queried.length, 0); denied = null;
-  pass('WHG-006: every rollup source and directory failure, empty results, retry, caps and current-audit deduplication');
+  const data = await (await submissions.GET(request('GET'))).json();
+  assert.equal(data.summary.savedForms, 4); assert.equal(data.summary.savedFirstAid, 3); assert.equal(data.summary.activeForms, 2);
+  assert.equal(data.summary.awaitingReview, 1); assert.equal(data.summary.correctiveOpen, 1); assert.equal(data.summary.completed, 1); assert.equal(data.summary.archived, 1); assert.equal(data.summary.firstAidActions, 2);
+  assert.equal(data.forms.find(row => row.id === 'form-awaiting').recordKind, 'form');
+  assert.equal(data.forms.find(row => row.id === 'form-archived').active, false);
+  assert.equal(data.forms.find(row => row.id === 'form-complete').auditComplete, true);
+  assert.ok(!data.forms.some(row => ['form-complete', 'form-archived'].includes(row.id) && row.active), 'Audited reviewed and archived forms leave the active register');
+  assert.equal(data.firstAid.find(row => row.id === 'first-aid-clear').lifecycle, 'first_aid_recorded');
+  assert.equal(data.firstAid.find(row => row.id === 'first-aid-clear').auditComplete, false);
+  assert.equal(data.firstAid.find(row => row.id === 'first-aid-revision-two').lifecycle, 'first_aid_action');
+  assert.ok(!data.firstAid.some(row => row.lifecycle === 'awaiting_review'), 'A clear First Aid check is recorded, not falsely awaiting audit');
+  reset();
+  fixture.whs_forms = { data: ['submitted', 'reviewed', 'actioned', 'archived'].map((status, index) => formFixture('status-' + index, status)) };
+  const noAudits = await (await submissions.GET(request('GET'))).json();
+  assert.equal(noAudits.summary.completed, 0, 'Form status alone cannot count as a completed audit');
+  assert.equal(noAudits.summary.needsReconciliation, 2); assert.equal(noAudits.summary.archived, 1);
+  assert.equal(noAudits.forms.find(row => row.id === 'status-0').lifecycle, 'awaiting_review');
+  assert.equal(noAudits.forms.find(row => row.id === 'status-1').lifecycle, 'audit_required');
+  reset(); fixture.whs_forms = { data: [formFixture('projection', 'submitted')] };
+  fixture.whs_audits = { data: [{ id: 'projection-audit', form_id: 'projection', outcome: 'pass', corrective_status: 'closed', audited_at: '2026-12-10' }] };
+  const projection = await (await submissions.GET(request('GET'))).json(); assert.equal(projection.forms[0].lifecycle, 'projection_required'); assert.equal(projection.forms[0].active, true);
+  reset(); fixture.whs_forms = { data: [formFixture('unsupported', 'reviewed')] };
+  fixture.whs_audits = { data: [{ id: 'unsupported-audit', form_id: 'unsupported', outcome: 'unknown', corrective_status: 'closed', audited_at: '2026-12-10' }] };
+  const unsupported = await (await submissions.GET(request('GET'))).json(); assert.equal(unsupported.forms[0].auditComplete, false); assert.equal(unsupported.forms[0].active, true);
+  reset(); access.isAdmin = false; assert.equal((await submissions.GET(request('GET'))).status, 403); assert.equal(queried.length, 0);
+  reset(); denied = reply({ error: 'Denied' }, 403); assert.equal((await submissions.GET(request('GET'))).status, 403); assert.equal(queried.length, 0); denied = null;
+  reset(); access = { error: reply({ error: 'Sign in' }, 401) }; assert.equal((await submissions.GET(request('GET'))).status, 401); assert.equal(queried.length, 0);
+  assert.ok(WHS_FORM_TYPES.includes('first_aid_kit'));
+  pass('WHG-006: unified source counts, audit-evidence lifecycle, confidential metadata, current-audit deduplication, failures and permissions');
 }
 
 async function incidentUI() {
@@ -321,57 +427,107 @@ async function submittedRecordReader() {
 }
 
 async function dashboardUI() {
-  const monitor = hooks(load('components/AdminWhsMonitor.js').default);
-  const empty = { summary: { totalDrafts: 0, totalTalks: 0, totalIncidents: 0, totalFirstAid: 0, awaitingReview: 0 }, byStatus: { drafts: {}, talks: {}, incidents: {} }, awaiting: [], people: [], firstAid: [], partial: false, partialSources: [] };
-  monitor.set(0, empty); monitor.set(1, 'Synthetic monitoring failure'); monitor.render();
-  let html = monitor.html(); assert.ok(html.includes('role="alert"') && html.includes('Retry WHS dashboard')); assert.ok(!html.includes('All submitted WHS records have been actioned'));
-  global.fetch = async () => reply(empty); await button(monitor, 'Retry WHS dashboard').props.onClick();
-  html = monitor.html(); assert.ok(!html.includes('Synthetic monitoring failure') && html.includes('No records are currently awaiting review'));
-  monitor.set(0, { ...empty, partial: true, partialSources: ['First aid checks'] }); html = monitor.html(); assert.ok(html.includes('Partial dataset') && html.includes('The dataset is partial'));
-  global.fetch = async () => reply({ error: 'Reload failed' }, 503); await button(monitor, 'Refresh WHS dashboard').props.onClick();
-  html = monitor.html(); assert.ok(html.includes('Reload failed') && !html.includes('wm-summary'), 'Failed refresh suppresses stale totals');
-  monitor.set(1, '');
-  monitor.set(0, {
-    ...empty,
-    summary: { ...empty.summary, totalForms: 4, totalFirstAid: 2, totalReviewedForms: 3, awaitingReview: 2 },
-    byStatus: { forms: { draft: 0, in_review: 1, reviewed: 3 }, firstAid: { draft: 1, in_review: 1, reviewed: 0 }, drafts: { draft: 0, ready_for_review: 0, approved: 0 }, talks: {}, incidents: {} },
-    awaiting: [{ id: 'form-fixture', kind: 'Daily Risk Assessment', title: 'Synthetic submission', author: 'Synthetic worker', recordKind: 'form', updated_at: '2026-12-10' }],
-    firstAid: [{ id: 'first-aid-fixture', check_date: '2026-12-10', checked_by_name: 'Synthetic worker' }],
-    people: [{ email: 'Synthetic worker', drafts: 0, talks: 0, incidents: 0, forms: 4, firstAid: 2, inReview: 2, reviewed: 3 }],
-  });
-  html = monitor.html();
-  assert.ok(html.includes('Submitted forms') && html.includes('Reviewed / closed forms'));
-  assert.ok(html.includes('1 in review') && html.includes('3 reviewed / closed') && html.includes('1 recorded / no action') && html.includes('1 action required'));
-  assert.ok(html.includes('Submitted forms</th>') && html.includes('In review</th>') && html.includes('Reviewed / closed</th>'));
-  assert.ok(html.includes('data-record-url="/api/whs-monitor/record?kind=form&amp;id=form-fixture"'), 'Queue uses the exact saved-form print reader');
-  assert.ok(html.includes('data-record-url="/api/whs-monitor/record?kind=first_aid&amp;id=first-aid-fixture"'));
-  const compliance = hooks(load('components/WhsComplianceDashboard.js').default);
-  const emptyCompliance = { byForm: {}, failedByCat: {}, reviewStatus: {}, openActions: [], totals: { submitted: 0, awaiting: 0, failedChecks: 0, audited: 0 }, passed: 0, failed: 0, overall: null, medianReviewHours: null, partial: false };
-  compliance.set(2, 'Synthetic compliance failure'); compliance.render();
-  global.fetch = async url => reply(url.endsWith('/whs-compliance') ? emptyCompliance : { forms: [] }); await button(compliance, 'Retry compliance dashboard').props.onClick();
-  html = compliance.html(); assert.ok(!html.includes('Synthetic compliance failure') && html.includes('No submissions yet'));
-  compliance.set(0, { ...emptyCompliance, partial: true, partialSources: ['WHS audits'] }); html = compliance.html(); assert.ok(html.includes('Partial dataset'));
-  // A failed load clears data before setting its error; loaded data plus an
-  // error instead represents a saved-action warning with the register retained.
-  compliance.set(0, null); compliance.set(2, 'Read unavailable'); compliance.render(); global.fetch = async () => reply({ error: 'Read unavailable' }, 503); await button(compliance, 'Retry compliance dashboard').props.onClick();
-  html = compliance.html(); assert.ok(html.includes('Read unavailable') && !html.includes('wcd-metric-v'));
-  pass('WHG-006: dashboard retry recovery, stale total suppression, truthful empty queues and partial-result warnings');
+  const component = load('components/WhsComplianceDashboard.js').default;
+  const { WHS_FORM_TYPES } = await import('../lib/whsMonitoringStatus.mjs');
+  const summary = { savedForms: 0, activeForms: 0, awaitingReview: 0, correctiveOpen: 0, completed: 0, archived: 0, needsReconciliation: 0, savedFirstAid: 0, firstAidActions: 0 };
+  const empty = { forms: [], firstAid: [], summary, partial: false, partialSources: [], missingAuthors: false };
+  const form = (id, extra = {}) => ({ id, kind: 'form', recordKind: 'form', form_type: 'near_miss', title: 'Synthetic form ' + id, status: 'submitted', lifecycle: 'awaiting_review', lifecycleLabel: 'Awaiting review & approval', active: true, auditComplete: false, currentAudit: null, author: 'Synthetic worker', created_at: '2026-12-10', form_date: '2026-12-10', notifiable_flag: false, ...extra });
+  // useState slots: data, records, error and the view filter at index 9.
+  const h = hooks(component);
+  h.set(0, null); h.set(1, []); h.set(2, 'Synthetic register failure'); h.render();
+  let html = h.html(); assert.ok(html.includes('role="alert"') && html.includes('Retry register'));
+  global.fetch = async () => reply(empty); await button(h, 'Retry register').props.onClick(); h.render();
+  html = h.html(); assert.ok(!html.includes('Synthetic register failure') && html.includes('No active records in this view'));
+  h.set(0, { ...empty, partial: true, partialSources: ['WHS audits'] });   h.set(0, empty); h.render();
+  global.fetch = async () => reply({ error: 'Reload failed' }, 503); await button(h, 'Refresh register').props.onClick(); h.render();
+  html = h.html(); assert.ok(html.includes('Reload failed') && !html.includes('class="wcd-register"'), 'Failed refresh suppresses stale saved records');
+  h.set(0, empty); h.set(2, ''); h.set(1, []);
+  const forms = WHS_FORM_TYPES.map((form_type, index) => form('form-' + index, { form_type, title: 'Synthetic form ' + index }));
+  const completed = form('completed-form', { form_type: 'near_miss', title: 'Completed saved form', status: 'reviewed', lifecycle: 'completed', lifecycleLabel: 'Audit complete / locked', active: false, auditComplete: true, currentAudit: { id: 'completed-audit', outcome: 'pass', corrective_status: 'closed' } });
+  const archived = form('archived-form', { form_type: 'hazard_report', title: 'Archived saved form', status: 'archived', lifecycle: 'archived', lifecycleLabel: 'Archived / locked', active: false, auditComplete: true, currentAudit: { id: 'archive-audit', outcome: 'pass', corrective_status: 'closed' } });
+  const firstAid = { id: 'first-aid-form', kind: 'first_aid', recordKind: 'first_aid', form_type: 'first_aid_check', title: 'First Aid Kit Check', status: 'recorded', lifecycle: 'first_aid_recorded', lifecycleLabel: 'Recorded — no action flagged', active: true, auditComplete: false, currentAudit: null, author: 'Synthetic worker', created_at: '2026-12-10', form_date: '2026-12-10' };
+  const records = [...forms, completed, archived, firstAid];
+  const populated = { ...empty, forms: records.filter(row => row.kind === 'form'), firstAid: [firstAid],
+    summary: { ...summary, savedForms: 14, savedFirstAid: 1, activeForms: 12, awaitingReview: 12, completed: 1, archived: 1 } };
+  h.set(0, populated); h.set(1, records); h.set(2, ''); h.render();
+  html = h.html();
+  assert.equal((html.match(/Submitted forms register/g) || []).length, 1, 'Only one Submitted forms register is rendered');
+  assert.ok(html.includes('Print / Save PDF opens the selected saved record only') && html.includes('A4 landscape for the controlled SWMS page'));
+  assert.ok(!html.includes('wm-queue') && !html.includes('Status breakdown') && !html.includes('By team member'));
+  assert.ok(html.includes('Synthetic form 0') && !html.includes('Completed saved form') && !html.includes('Archived saved form'), 'Active view excludes audited-completed and archived records');
+  for (const row of [...forms, firstAid]) {
+    const print = find(h, node => typeof node.type === 'function' && node.props.recordUrl === `/api/whs-monitor/record?kind=${row.recordKind}&id=${row.id}`);
+    assert.equal(print.props.record, undefined, 'Print reads the exact saved record rather than current summary metadata');
+    assert.equal(print.props.token, 'synthetic-token');
+  }
+  h.set(9, 'completed'); h.render();
+  for (const row of [completed, archived]) find(h, node => typeof node.type === 'function' && node.props.recordUrl === `/api/whs-monitor/record?kind=form&id=${row.id}`);
+  h.set(9, 'active'); h.render();
+  h.set(9, 'completed'); html = h.html();
+  assert.ok(html.includes('Completed saved form') && html.includes('Archived saved form') && !html.includes('Synthetic form 0'));
+  h.set(9, 'active');
+  const openAction = form('action-form', { title: 'Open action saved form', status: 'actioned', lifecycle: 'corrective_open', lifecycleLabel: 'Corrective action open', auditComplete: true, currentAudit: { id: 'action-audit', outcome: 'fail', corrective_status: 'open', corrective_action: 'Record the missing control', corrective_due: '2026-01-01' } });
+  const actionFirstAid = { ...firstAid, id: 'first-aid-action', title: 'First Aid action check', lifecycle: 'first_aid_action', lifecycleLabel: 'Action required — restock / replace' };
+  h.set(0, { ...empty, summary: { ...summary, savedForms: 2, activeForms: 2, awaitingReview: 1, correctiveOpen: 1, savedFirstAid: 1, firstAidActions: 1 } });
+  h.set(1, [form('awaiting-form'), openAction, actionFirstAid]); h.render();
+  html = h.html(); assert.ok(html.includes('Open action saved form') && html.includes('Record the missing control') && html.includes('OVERDUE') && html.includes('First Aid action check'));
+  assert.ok(html.includes('Close corrective action'), 'Only the recorded audit action can be closed');
+  find(h, node => typeof node.type === 'function' && node.props.recordUrl === '/api/whs-monitor/record?kind=first_aid&id=first-aid-action');
+  h.set(9, 'corrective'); html = h.html(); assert.ok(!html.includes('Synthetic form awaiting-form'));
+  h.set(9, 'active');
+  const reviewedNoAudit = form('reviewed-no-audit', { title: 'Status without saved audit', status: 'reviewed', lifecycle: 'audit_required', lifecycleLabel: 'Audit required — reconcile status', active: true, auditComplete: false });
+  h.set(1, [reviewedNoAudit]); h.render(); html = h.html();
+  assert.ok(html.includes('Status without saved audit') && html.includes('The form status is not backed by a saved audit'));
+  assert.ok(html.includes('Review / Audit'));
 
-  let events = 0;
   const previousWindow = global.window;
+  let events = 0;
   global.window = { dispatchEvent: event => { assert.equal(event.type, 'ecology:whs-records-changed'); events += 1; }, Event };
   try {
-    const updated = hooks(load('components/WhsComplianceDashboard.js').default);
-    updated.set(0, emptyCompliance); updated.set(3, { id: 'audit-fixture', form_type: 'near_miss', title: 'Synthetic form', details: {} });
-    updated.render();
-    global.fetch = async url => url.endsWith('/whs-compliance') ? reply(emptyCompliance) : reply({ forms: [] });
-    await button(updated, 'Record audit').props.onClick();
-    assert.equal(events, 1, 'A saved audit refreshes the parent monitoring dashboard');
-    assert.equal(updated.html().includes('Synthetic compliance failure'), false);
+    const updated = hooks(component);
+    const awaiting = form('review-form');
+    const completeFixture = { ...empty, forms: [completed], summary: { ...summary, savedForms: 1, completed: 1 } };
+    updated.set(0, { ...empty, forms: [awaiting], summary: { ...summary, savedForms: 1, activeForms: 1, awaitingReview: 1 } });
+    updated.set(1, [awaiting]); updated.render();
+    const fetchCalls = [];
+    global.fetch = async (url, options) => {
+      fetchCalls.push([url, options]);
+      if (String(url) === '/api/whs-monitor/record?kind=form&id=review-form') return reply({ record: { id: 'review-form', form_type: 'near_miss', title: awaiting.title, details: { id: 'review-form', status: 'submitted', private: 'SYNTHETIC_SUBMITTED_DETAILS' } } });
+      if (String(url) === '/api/whs-submissions') return reply(completeFixture);
+      if (String(url) === '/api/whs-audits' && options.method === 'POST') return reply({ audit: { id: 'saved-audit' } }, 201);
+      throw new Error('Unexpected fetch ' + url);
+    };
+    await button(updated, 'Review / Audit').props.onClick(); updated.render();
+    assert.ok(find(updated, node => node.props.role === 'dialog'));
+    assert.ok(!updated.html().includes('SYNTHETIC_SUBMITTED_DETAILS'), 'Confidential details stay collapsed until requested');
+    find(updated, node => typeof node.type === 'function' && node.props.details?.private === 'SYNTHETIC_SUBMITTED_DETAILS');
+    assert.ok(updated.html().includes('View submitted form'), 'The exact saved details are available through the collapsed viewer');
+    const saving = button(updated, 'Record audit & complete review').props.onClick;
+    const first = saving(); updated.render(); const duplicate = button(updated, 'Recording audit…').props.onClick(); updated.render(); assert.equal(button(updated, 'Recording audit…').props.disabled, true);
+    await Promise.all([first, duplicate]); updated.render();
+    const audits = fetchCalls.filter(([url, options]) => url === '/api/whs-audits' && options.method === 'POST');
+    assert.equal(audits.length, 1, 'Duplicate audit clicks never replay the decision');
+    assert.equal(events, 1, 'A completed saved audit broadcasts one cross-dashboard refresh event');
+    assert.ok(!updated.html().includes('role="dialog"'), 'Saved audit closes the modal');
+    assert.ok(!updated.html().includes('Completed saved form'), 'Real saved-audit refresh removes the completed record from Active');
+    const secondUpdated = hooks(component);
+    const openRow = form('close-form', { title: 'Saved corrective action', status: 'actioned', lifecycle: 'corrective_open', lifecycleLabel: 'Corrective action open', currentAudit: { id: 'close-audit', outcome: 'fail', corrective_status: 'open', corrective_action: 'Correct the control' } });
+    secondUpdated.set(0, { ...empty, summary: { ...summary, savedForms: 1, activeForms: 1, correctiveOpen: 1 } });
+    secondUpdated.set(1, [openRow]); secondUpdated.render();
+    global.fetch = async (url, options) => {
+      if (url === '/api/whs-audits' && options.method === 'PATCH') {
+        assert.deepEqual(JSON.parse(options.body), { audit_id: 'close-audit', corrective_status: 'closed' }); return reply({ audit: { corrective_status: 'closed' } });
+      }
+      if (url === '/api/whs-submissions') return reply(empty);
+      throw new Error('Unexpected fetch ' + url);
+    };
+    await button(secondUpdated, 'Close corrective action').props.onClick(); secondUpdated.render();
+    assert.ok(secondUpdated.html().includes('No active records in this view'));
+    assert.equal(events, 2, 'Closing the saved action also refreshes the dashboard');
   } finally {
     if (previousWindow === undefined) delete global.window; else global.window = previousWindow;
   }
-  pass('WHG-010: saved audit completion broadcasts one cross-dashboard refresh event');
+  pass('WHG-006/010: single register, all exact-print types, audit-backed active/completed filters, open action retention, duplicate-save locks and refresh signals');
 }
 
 async function supportUI() {
@@ -389,7 +545,7 @@ async function supportUI() {
 (async () => {
   try {
     global.fetch = () => { throw new Error('No network adapter exists in this test'); };
-    await incidentRoutes(); await rollups(); await incidentUI(); await governanceUI(); await submittedRecordReader(); await dashboardUI(); await supportUI();
+    await incidentRoutes(); await manualArchiveRoutes(); await rollups(); await incidentUI(); await governanceUI(); await submittedRecordReader(); await dashboardUI(); await supportUI();
     console.log('WHS audit fixes: all targeted synthetic route, handler and static-render regressions passed.');
   } finally {
     global.fetch = originalFetch;
