@@ -401,3 +401,362 @@
     width: 100%;
   }
 }
+
+/* Admin monitoring remains on the portal's dark eucalyptus workspace.
+   These scoped overrides intentionally follow the legacy light .wcd rules.
+   Saved records, signatures and the separate print/PDF document stay untouched. */
+.darkTheme {
+  color-scheme: dark;
+  background-color: #07160d;
+}
+
+.root:global(.wcd) {
+  padding: 20px;
+  border: 1px solid rgba(231, 201, 121, 0.28);
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 96% 3%, rgba(231, 201, 121, 0.14), transparent 29%),
+    linear-gradient(140deg, #07160d, #0c2517 54%, #102d1f);
+  box-shadow: 0 26px 58px -38px rgba(2, 14, 8, 0.95);
+  color: #e2eddd;
+}
+
+.root:global(.wcd) :global(.wcd-panel) {
+  background: linear-gradient(150deg, #14301f, #0a1e13);
+  border: 1px solid rgba(162, 201, 142, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 14px 30px -27px #020b05;
+}
+
+.root .registerHero,
+.root .registerHero h2,
+.root .registerHero p,
+.root .registerEyebrow {
+  color: #edf5e7;
+}
+
+.root .registerEyebrow {
+  color: #e7c979;
+}
+
+.root .registerHero p,
+.root .registerCountNote,
+.root .registerField,
+.root .registerShown {
+  color: #c1d3ba;
+}
+
+.root .registerNotice,
+.root .notice {
+  color: #edf5e7;
+  border-color: rgba(162, 201, 142, 0.4);
+  border-left-color: #e7c979;
+  background: rgba(102, 176, 118, 0.1);
+}
+
+.root .registerCount {
+  background: linear-gradient(145deg, #173a25, #0c2517);
+  border-color: rgba(162, 201, 142, 0.28);
+  color: #e2eddd;
+}
+
+.root .registerCount strong {
+  color: #f3d98e;
+}
+
+.root .registerCount:hover {
+  border-color: #e7c979;
+  background: #20452c;
+}
+
+.root .registerCountActive {
+  border-color: #e7c979;
+  background: #244a2f;
+  box-shadow: inset 0 -3px 0 #e7c979;
+}
+
+.root .registerToolbar {
+  border-color: rgba(162, 201, 142, 0.22);
+}
+
+.root .registerField select {
+  color: #f7f8ef;
+  background: #071c11;
+  border-color: #789675;
+  color-scheme: dark;
+}
+
+.root .registerField option {
+  color: #f7f8ef;
+  background: #0b2516;
+}
+
+.root .registerRefresh {
+  color: #edf5e7;
+  background: #173e25;
+  border-color: #86a781;
+}
+
+.root .registerRefresh:hover:not(:disabled),
+.root :global(.wcd-audit-btn):hover:not(:disabled) {
+  background: #27583a;
+  border-color: #e7c979;
+}
+
+.root .registerRow {
+  background: linear-gradient(145deg, #14301f, #0b2517);
+  border-color: rgba(162, 201, 142, 0.25);
+}
+
+.root .registerRow:hover {
+  border-color: rgba(231, 201, 121, 0.52);
+}
+
+.root .registerRowAction {
+  border-left-color: #e7c979;
+}
+
+.root .registerActionNote,
+.root .registerWarning {
+  color: #f0dbaa;
+  background: rgba(231, 201, 121, 0.1);
+  border-left-color: #e7c979;
+}
+
+.root :global(.wcd-reg-title) {
+  color: #f7f8ef;
+}
+
+.root :global(.wcd-reg-meta) {
+  color: #c1d3ba;
+}
+
+.root :global(.wcd-notif) {
+  color: #ffd1c7;
+  background: #532c25;
+}
+
+.root :global(.wcd-reg-status.submitted) {
+  color: #f5dda1;
+  background: #493817;
+}
+
+.root :global(.wcd-reg-status.reviewed) {
+  color: #b9def5;
+  background: #16394e;
+}
+
+.root :global(.wcd-reg-status.open) {
+  color: #f5dda1;
+  background: #493817;
+}
+
+.root :global(.wcd-reg-status.archived) {
+  color: #d7e3d0;
+  background: #293b2c;
+}
+
+.root :global(.wcd-audit-btn) {
+  color: #f7f8ef;
+  background: #245232;
+  border: 1px solid #568c5c;
+}
+
+.root :global(.wcd-audit-btn):disabled {
+  color: #d3e1cd;
+  background: #334838;
+  border-color: #71866e;
+  opacity: 0.8;
+  cursor: not-allowed;
+}
+
+.root :global(.wcd-close-btn) {
+  color: #f3d98e;
+  background: #283c25;
+  border-color: #a78c51;
+}
+
+.root :global(.wcd-close-btn):hover:not(:disabled) {
+  background: #3e4c2a;
+  border-color: #e7c979;
+}
+
+.root :global(.wcd-empty),
+.root :global(.wcd-loading) {
+  color: #c1d3ba;
+}
+
+.root :global(.wcd-error),
+.root :global(.completed-whs-print [role="alert"]) {
+  color: #ffb4a8;
+}
+
+.root :global(.wcd-modal-bg) {
+  background: rgba(2, 14, 8, 0.82);
+  backdrop-filter: blur(3px);
+}
+
+.root :global(.wcd-modal) {
+  color: #e2eddd;
+  background: linear-gradient(145deg, #13301f, #081e12);
+  border: 1px solid rgba(231, 201, 121, 0.42);
+  box-shadow: 0 28px 72px -22px #020b05;
+}
+
+.root :global(.wcd-modal-head h2) {
+  color: #f7f8ef;
+}
+
+.root :global(.wcd-modal-eyebrow) {
+  color: #e7c979;
+}
+
+.root :global(.wcd-modal-head button) {
+  color: #e7c979;
+}
+
+.root :global(.wcd-f span),
+.root :global(.wcd-checks-lbl) {
+  color: #d5e2cf;
+}
+
+.root :global(.wcd-f input),
+.root :global(.wcd-f select),
+.root :global(.wcd-f textarea) {
+  color: #f7f8ef;
+  background: #071c11;
+  border-color: #789675;
+  color-scheme: dark;
+}
+
+.root :global(.wcd-f ::placeholder) {
+  color: #b9cdb1;
+  opacity: 1;
+}
+
+.root :global(.wcd-check-row) {
+  border-color: rgba(162, 201, 142, 0.2);
+}
+
+.root :global(.wcd-check-row > span) {
+  color: #e2eddd;
+}
+
+.root :global(.wcd-check-btn) {
+  color: #d1dfcb;
+  background: #173120;
+  border-color: #607f61;
+}
+
+.root :global(.wcd-check-btn.sel.pass) {
+  color: #c4e9bd;
+  background: #21492b;
+  border-color: #8ac38b;
+}
+
+.root :global(.wcd-check-btn.sel.fail) {
+  color: #ffc5bb;
+  background: #522b25;
+  border-color: #cb867a;
+}
+
+.root :global(.wcd-check-btn.sel.na) {
+  color: #d7e3d0;
+  background: #344934;
+  border-color: #8da389;
+}
+
+.root :global(.wcd-cancel) {
+  color: #e2eddd;
+  background: #173120;
+  border-color: #789675;
+}
+
+.root :global(.wcd-audit-notice) {
+  color: #f0dbaa;
+  background: rgba(231, 201, 121, 0.1);
+  border-color: #a78c51;
+}
+
+/* The audit reader is a preview inside the dark workspace, not a printed form. */
+.root :global(.wcd-detail-toggle) {
+  color: #c9e5bc;
+  background: #173e25;
+  border-color: #789675;
+}
+
+.root :global(.wcd-detail-toggle:hover) {
+  background: #27583a;
+  border-color: #e7c979;
+}
+
+.root :global(.wcd-detail-grid) {
+  background: #071c11;
+  border-color: rgba(162, 201, 142, 0.3);
+}
+
+.root :global(.wcd-detail-row),
+.root :global(.wcd-detail-tbl td) {
+  border-color: rgba(162, 201, 142, 0.18);
+}
+
+.root :global(.wcd-detail-label),
+.root :global(.wcd-detail-tbl th) {
+  color: #bcd3b5;
+}
+
+.root :global(.wcd-detail-value),
+.root :global(.wcd-detail-check-text),
+.root :global(.wcd-detail-tbl td) {
+  color: #edf5e7;
+}
+
+.root :global(.wcd-detail-empty),
+.root :global(.wcd-detail-check-comment) {
+  color: #bcd3b5;
+}
+
+.root :global(.wcd-detail-check-badge) {
+  color: #d7e3d0;
+  background: #344934;
+}
+
+.root :global(.wcd-detail-check-badge.yes) {
+  color: #c4e9bd;
+  background: #21492b;
+}
+
+.root :global(.wcd-detail-check-badge.no) {
+  color: #ffc5bb;
+  background: #522b25;
+}
+
+.root :global(.wcd-detail-check-badge.na) {
+  color: #d7e3d0;
+  background: #344934;
+}
+
+.root :global(.wcd-detail-sig),
+.root :global(.wcd-detail-sig-sm) {
+  border-color: #789675;
+  background: #fff;
+}
+
+.root :global(.whs-bio-record) {
+  color: #edf5e7;
+  background: #071c11;
+  border-color: rgba(162, 201, 142, 0.3);
+}
+
+.root :global(.whs-bio-record table),
+.root :global(.whs-bio-record thead th) {
+  color: #edf5e7;
+}
+
+.root :global(.whs-bio-record th),
+.root :global(.whs-bio-record td) {
+  border-color: rgba(162, 201, 142, 0.25);
+}
+
+.root :global(.whs-bio-record thead th) {
+  background: #173e25;
+}

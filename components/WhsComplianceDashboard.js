@@ -271,8 +271,8 @@ export default function WhsComplianceDashboard() {
     finally { setBusyRecordId(""); }
   };
 
-  if (error && !data) return <div className={`wcd ${styles.root}`}><p className="wcd-error" role="alert"><AlertCircle size={15} /> {error}</p><button type="button" className={styles.retry} disabled={loading} onClick={() => load()}><RefreshCw size={14} /> Retry register</button></div>;
-  if (!data) return <div className={styles.root}><p className="wcd-loading" role="status">Loading Submitted forms register…</p></div>;
+  if (error && !data) return <div className={`wcd ${styles.root} ${styles.darkTheme}`}><p className="wcd-error" role="alert"><AlertCircle size={15} /> {error}</p><button type="button" className={styles.retry} disabled={loading} onClick={() => load()}><RefreshCw size={14} /> Retry register</button></div>;
+  if (!data) return <div className={`wcd ${styles.root} ${styles.darkTheme}`}><p className="wcd-loading" role="status">Loading Submitted forms register…</p></div>;
 
   const summary = data.summary;
   const visible = records.filter((record) => {
@@ -292,7 +292,7 @@ export default function WhsComplianceDashboard() {
   const today = new Date().toLocaleDateString("en-CA");
 
   return (
-    <div className={`wcd ${styles.root}`}>
+    <div className={`wcd ${styles.root} ${styles.darkTheme}`}>
       <style>{WCD_DETAIL_CSS}</style>
       <section className="wcd-panel">
         <header className={styles.registerHero}>
@@ -330,7 +330,7 @@ export default function WhsComplianceDashboard() {
             const needsReconcile = record.lifecycle === "projection_required";
             const overdue = hasActions && currentAudit?.corrective_due && String(currentAudit.corrective_due).slice(0, 10) < today;
             const recordUrl = `/api/whs-monitor/record?kind=${record.recordKind}&id=${encodeURIComponent(record.id)}`;
-            const statusClass = hasActions ? "open" : ["completed", "first_aid_recorded"].includes(record.lifecycle) ? "reviewed" : "submitted";
+            const statusClass = hasActions ? "open" : record.lifecycle === "archived" ? "archived" : ["completed", "first_aid_recorded"].includes(record.lifecycle) ? "reviewed" : "submitted";
             return (
               <article key={`${record.kind}:${record.id}`} className={`wcd-reg-row ${styles.registerRow} ${hasActions ? styles.registerRowAction : ""}`}>
                 <div className="wcd-reg-main">

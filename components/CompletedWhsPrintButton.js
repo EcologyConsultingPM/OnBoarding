@@ -42,6 +42,6 @@ export default function CompletedWhsPrintButton({ record, recordUrl, token, labe
   };
   return <span className="completed-whs-print" style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
     <button type="button" className="wcd-audit-btn" disabled={busy} onClick={print}><Printer size={13} /> {busy ? "Preparing…" : label}</button>
-    {error ? <span role="alert" style={{ color: "#9c3029", fontSize: 12, maxWidth: 280 }}>{error}</span> : null}
+    {error ? <span role="alert" style={{ color: "#ffb4a8", fontSize: 12, maxWidth: 280 }}>{error}</span> : null}
   </span>;
 }
