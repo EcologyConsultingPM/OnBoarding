@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { createRequire, Module } from "node:module";
 import { fileURLToPath } from "node:url";
+import { formatTrackerDate, sortTrackerEntriesNewestFirst } from "../lib/projectTrackerDates.mjs";
+import { openTrackerImportSection } from "../lib/projectTrackerImportFocus.mjs";
 
 // Run with: node scripts/check_project_tracker_timesheet_table.mjs
 // Requires Chromium (or set CHROME_BIN). No new project dependencies are needed.
@@ -20,9 +22,10 @@ const source = await readFile(trackerFile, "utf8");
 const css = (await readFile(join(root, "app/globals.css"), "utf8")).replace(/^@import[^\n]*\n/gm, "");
 const longNote = "Field notes with line breaks & <literal text>.\n" + "VeryLongUnbrokenWord".repeat(35) + "\nFinal line is retained in full.";
 const entries = [
-  { id: "entry-long", staff_name: "Alex Example", work_date: "2026-11-30", activity_category: "Fieldwork", activity_information: longNote, hours: 7.5, status: "completed", custom_data: { km: 42 } },
-  { id: "entry-short", staff_name: "Casey Short", work_date: "2026-11-29", activity_category: "Administration", activity_information: "Short note", hours: 1, status: "active", custom_data: {} },
+  { id: "entry-long", staff_name: "Alex Example", work_date: "2026-11-30", created_at: "2026-12-01T01:00:00Z", activity_category: "Fieldwork", activity_information: longNote, hours: 7.5, status: "completed", custom_data: { km: 42 } },
   { id: "entry-empty", staff_name: "Jordan Empty", work_date: "2026-11-28", activity_category: "Review", activity_information: null, hours: 2, status: "need_info", custom_data: {} },
+  { id: "entry-future", staff_name: "Robin Future", work_date: "2026-12-30", created_at: "2026-12-18T01:00:00Z", activity_category: "Planning", activity_information: "Future planning", hours: 1, status: "active", custom_data: {} },
+  { id: "entry-short", staff_name: "Casey Short", work_date: "2026-11-29", activity_category: "Administration", activity_information: "Short note", hours: 1, status: "active", custom_data: {} },
 ];
 const project = { id: "project-1", name: "Test project", clientName: "Test client", health: "On Track", taskCompletion: 20, financials: {}, sources: [], entrySummary: { all: entries } };
 
@@ -38,6 +41,7 @@ const fakeReact = {
     const value = overrides.has(index) ? overrides.get(index) : typeof initial === "function" ? initial() : initial;
     return [value, (next) => updates.set(index, typeof next === "function" ? next(value) : next)];
   },
+  useRef: (initial) => ({ current: initial }),
   useMemo: (fn) => fn(),
   useCallback: (fn) => fn,
   useEffect: () => {},
@@ -48,8 +52,10 @@ moduleUnderTest.paths = Module._nodeModulePaths(dirname(trackerFile));
 const originalRequire = moduleUnderTest.require.bind(moduleUnderTest);
 moduleUnderTest.require = (name) => {
   if (name === "react") return fakeReact;
-  if (name === "../lib/AuthProvider") return { useAuth: () => ({ session: { access_token: "test" }, isAdmin: true }) };
-  if (["./ProjectTrackerExport", "./AdminTimesheetImporter", "./ProjectRoleCostOverview"].includes(name)) return { __esModule: true, default: () => null };
+  if (name === "../lib/projectTrackerDates.mjs") return { formatTrackerDate, sortTrackerEntriesNewestFirst };
+  if (name === "../lib/projectTrackerImportFocus.mjs") return { openTrackerImportSection };
+  if (name === "../lib/AuthProvider") return { useAuth: () => ({ session: { access_token: "test", user: { id: "00000000-0000-4000-8000-000000000001" } }, isAdmin: true }) };
+  if (["./ProjectTrackerExport", "./AdminTimesheetImporter", "./ProjectRoleCostOverview", "./ProjectQADashboard"].includes(name)) return { __esModule: true, default: () => null };
   if (name === "../lib/projectBudgetPeriods") return { budgetPeriodLabel: () => "", monthBudgetPeriod: () => ({}), serviceMonthForSource: () => "" };
   if (name === "../lib/projectSourceSignals") return { PROJECT_SOURCES_CHANGED: "project-sources-changed" };
   return originalRequire(name);
@@ -66,14 +72,24 @@ function findElements(node, predicate, results = []) {
   findElements(node.props.children, predicate, results);
   return results;
 }
-const editButton = findElements(tree, (element) => element.type === "button" && element.props["aria-label"] === "Edit Alex Example's 2026-11-30 timesheet entry")[0];
+const dateCells = findElements(tree, (element) => element.type === "td" && /^\d{2}\/\d{2}\/\d{4}$/.test([element.props.children].flat().join("")));
+assert.deepEqual(dateCells.map((element) => [element.props.children].flat().join("")), sortTrackerEntriesNewestFirst(entries).map((entry) => formatTrackerDate(entry.work_date)), "All tracker entry dates are DD/MM/YYYY in newest-first order, including future records");
+const openButton = findElements(tree, (element) => element.type === "button" && element.props["aria-expanded"] === false && element.props["aria-controls"] === "project-timesheet-import")[0];
+assert.ok(openButton, "The importer opening control has accessible expanded and target semantics");
+openButton.props.onClick();
+assert.equal(updates.get(17), true, "Clicking Import weekly timesheets actually opens its workflow");
+const focusCalls = [];
+openTrackerImportSection({ focus: (options) => focusCalls.push(["focus", options]), scrollIntoView: (options) => focusCalls.push(["scroll", options]) });
+assert.deepEqual(focusCalls, [["focus", { preventScroll: true }], ["scroll", { block: "start", behavior: "smooth" }]], "Opening focuses and scrolls to the inline importer");
+assert.doesNotThrow(() => openTrackerImportSection(null));
+const editButton = findElements(tree, (element) => element.type === "button" && element.props["aria-label"] === "Edit Alex Example's 30/11/2026 timesheet entry")[0];
 assert.ok(editButton, "The real row has an accessible edit button");
 editButton.props.onClick();
 const editedEntry = [...updates.values()].find((update) => update?.id === "entry-long");
 assert.equal(editedEntry?.activityInformation, longNote, "Opening the editor must retain the complete, unmodified description");
 assert.equal(entries[0].activity_information, longNote, "Rendering and editing must not mutate the stored note");
 assert.equal(findElements(tree, (element) => element.type === "button" && element.props["aria-label"]?.startsWith("Delete ")).length, entries.length, "Every row retains its delete action");
-assert.equal(findElements(tree, (element) => element.type === "details").length, 2, "Empty descriptions show a placeholder rather than an empty disclosure");
+assert.equal(findElements(tree, (element) => element.type === "details").length, 3, "Empty descriptions show a placeholder rather than an empty disclosure");
 // A partial import must refresh totals without showing the full loading screen,
 // which would unmount the importer and discard all remaining review rows.
 overrides.set(17, true);
@@ -81,12 +97,22 @@ stateIndex = 0;
 const importTree = moduleUnderTest.exports.default({});
 const importer = findElements(importTree, (element) => typeof element.props?.onImported === "function")[0];
 assert(importer, "The importer is mounted within the timesheet tab");
+const importSection = findElements(importTree, (element) => element.props?.className?.split(" ").includes("apt-recent-entries"))[0];
+function importHandlers(node, results = []) {
+  if (Array.isArray(node)) { node.forEach((child) => importHandlers(child, results)); return results; }
+  if (!node?.props) return results;
+  if (typeof node.props.onImported === "function") results.push(node);
+  importHandlers(node.props.children, results);
+  return results;
+}
+assert.equal(importHandlers(importSection).length, 1, "The visible importer sits inside the Timesheets card rather than above the project hero");
+assert.equal(importer.props.id, undefined, "The importer target ID is assigned by its parent wrapper");
 const originalFetch = globalThis.fetch;
 updates.clear();
 try {
   globalThis.fetch = async () => Response.json({ projects: [project], financialReady: true });
   await importer.props.onImported({ importedCount: 1 });
-  assert(!updates.has(5), "Refreshing after a partial completion must not toggle the parent loading screen");
+  assert.notEqual(updates.get(5), true, "Refreshing after a partial completion must not toggle the parent loading screen");
   assert.equal(updates.get(2)[0].id, project.id, "The tracker data is refreshed");
   globalThis.fetch = async () => Response.json({ error: "Refresh failed" }, { status: 500 });
   await assert.rejects(() => importer.props.onImported({ importedCount: 1 }), /Refresh failed/, "Refresh failures must be reported after a saved batch");
@@ -102,6 +128,12 @@ const emptyMarkup = renderToStaticMarkup(emptyTree);
 assert.match(emptyMarkup, /No active projects are available/);
 assert.doesNotMatch(emptyMarkup, /Mini project overview|Project Tracker views/);
 assert.doesNotMatch(markup, /Mini project overview|Project Tracker views/);
+overrides.set(17, true);
+stateIndex = 0;
+const emptyOpenMarkup = renderToStaticMarkup(moduleUnderTest.exports.default({}));
+assert.match(emptyOpenMarkup, /id="project-timesheet-import"/, "An open importer review remains mounted through an empty-project refresh");
+assert.equal((emptyOpenMarkup.match(/id="project-timesheet-import"/g) || []).length, 1, "Only one inline importer target is rendered");
+overrides.set(17, false);
 
 const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body>${markup}</body></html>`;
 const server = createServer((req, res) => {
@@ -156,7 +188,7 @@ try {
       const table = wrap.querySelector('table');
       wrap.scrollLeft = 0;
       const rows = [...table.tBodies[0].rows];
-      const long = rows[0].querySelector('details');
+      const long = rows.find(row => row.cells[1].textContent.trim() === '30/11/2026').querySelector('details');
       long.open = false;
       const preview = long.querySelector('.apt-entry-description__preview');
       const rect = el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
@@ -167,9 +199,11 @@ try {
       });
       return { wrapWidth: wrap.clientWidth, wrap: rect(wrap), scrollWidth: wrap.scrollWidth, tableWidth: table.getBoundingClientRect().width, cols: table.querySelectorAll('col').length,
         previewHeight: preview.clientHeight, previewScrollHeight: preview.scrollHeight, clamp: getComputedStyle(preview).webkitLineClamp,
-        previewText: preview.textContent, empty: rows[2].cells[5].textContent.trim(), layouts };
+        previewText: preview.textContent, empty: rows.find(row => row.cells[5].textContent.trim() === '—').cells[5].textContent.trim(),
+        dates: rows.map(row => row.cells[1].textContent.trim()), layouts };
     })()`);
     assert.equal(result.cols, 10, `All ten columns are defined at ${width}px`);
+    assert.deepEqual(result.dates, ["30/12/2026", "30/11/2026", "29/11/2026", "28/11/2026"], `Rendered dates remain newest-first DD/MM/YYYY at ${width}px`);
     assert.equal(result.previewText, longNote, "Collapsed preview retains the full source text");
     assert.equal(result.empty, "—", "An empty note has an unobtrusive placeholder");
     assert.equal(result.clamp, "2", "Description preview uses a two-line clamp");
@@ -191,18 +225,18 @@ try {
     await send("Input.dispatchKeyEvent", { type: "keyDown", key, code, text, unmodifiedText: text, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
     await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
   };
-  await evaluate("document.querySelector('.apt-timesheet-table tbody input[type=checkbox]').focus()");
+  await evaluate("(() => { window.longTrackerRow = () => [...document.querySelectorAll('.apt-timesheet-table tbody tr')].find(row => row.cells[1].textContent.trim() === '30/11/2026'); window.longTrackerRow().querySelector('input[type=checkbox]').focus(); })()");
   await press("Tab", "Tab", 9);
   assert.equal(await evaluate("document.activeElement.tagName"), "SUMMARY", "Tab reaches the disclosure from its row checkbox");
   const documentNode = await send("DOM.getDocument");
-  const summaryNode = await send("DOM.querySelector", { nodeId: documentNode.root.nodeId, selector: ".apt-entry-description summary" });
+  const summaryNode = await send("DOM.querySelector", { nodeId: documentNode.root.nodeId, selector: ".apt-timesheet-table tbody tr:nth-child(2) .apt-entry-description summary" });
   const disclosureState = async () => {
     const { nodes } = await send("Accessibility.getPartialAXTree", { nodeId: summaryNode.nodeId, fetchRelatives: false });
     return nodes[0].properties.find((property) => property.name === "expanded")?.value.value;
   };
   assert.equal(await disclosureState(), false, "Assistive technology receives the collapsed state");
   await press("Enter", "Enter", 13);
-  const expanded = await evaluate(`(() => { const d = document.querySelector('.apt-entry-description'); const full = d.querySelector('.apt-entry-description__full'); return { open: d.open, full: full.textContent, fullVisible: getComputedStyle(full).display !== 'none', preview: getComputedStyle(d.querySelector('.apt-entry-description__preview')).display, label: getComputedStyle(d.querySelector('.apt-entry-description__less')).display }; })()`);
+  const expanded = await evaluate(`(() => { const d = window.longTrackerRow().querySelector('.apt-entry-description'); const full = d.querySelector('.apt-entry-description__full'); return { open: d.open, full: full.textContent, fullVisible: getComputedStyle(full).display !== 'none', preview: getComputedStyle(d.querySelector('.apt-entry-description__preview')).display, label: getComputedStyle(d.querySelector('.apt-entry-description__less')).display }; })()`);
   assert.equal(expanded.open, true, "Enter expands a description");
   assert.equal(await disclosureState(), true, "Assistive technology receives the expanded state");
   assert.equal(expanded.full, longNote, "The expanded note preserves every character and newline");
@@ -210,16 +244,16 @@ try {
   assert.equal(expanded.preview, "none");
   assert.notEqual(expanded.label, "none");
   await press(" ", "Space", 32);
-  assert.equal(await evaluate("document.querySelector('.apt-entry-description').open"), false, "Space collapses the description again");
+  assert.equal(await evaluate("window.longTrackerRow().querySelector('.apt-entry-description').open"), false, "Space collapses the description again");
   await press("Tab", "Tab", 9);
   assert.match(await evaluate("document.activeElement.getAttribute('aria-label')"), /^Edit Alex Example/, "Tab reaches the row's edit action");
   await press("Tab", "Tab", 9);
   assert.match(await evaluate("document.activeElement.getAttribute('aria-label')"), /^Delete Alex Example/, "Tab reaches the row's delete action");
   const visibleAction = await evaluate(`(() => { const wrap = document.querySelector('.apt-timesheet-table-wrap').getBoundingClientRect(); const action = document.activeElement.getBoundingClientRect(); return { wrapLeft: wrap.left, wrapRight: wrap.right, actionLeft: action.left, actionRight: action.right }; })()`);
   assert.ok(visibleAction.actionLeft >= visibleAction.wrapLeft - 1 && visibleAction.actionRight <= visibleAction.wrapRight + 1, `Keyboard focus scrolls the action into the mobile table viewport: ${JSON.stringify(visibleAction)}`);
-  await evaluate("document.querySelector('.apt-entry-description summary').click()");
-  assert.equal(await evaluate("document.querySelector('.apt-entry-description').open"), true, "Click expands the description");
-  assert.equal(await evaluate("document.querySelectorAll('.apt-entry-description')[1].open"), false, "Expanding one note does not expand other rows");
+  await evaluate("window.longTrackerRow().querySelector('.apt-entry-description summary').click()");
+  assert.equal(await evaluate("window.longTrackerRow().querySelector('.apt-entry-description').open"), true, "Click expands the description");
+  assert.equal(await evaluate("document.querySelectorAll('.apt-entry-description')[0].open"), false, "Expanding one note does not expand other rows");
   console.log("Project tracker timesheet table passed: responsive action layout, retained descriptions, click and keyboard disclosure, and full-note editing.");
 } finally {
   if (socket) socket.close();

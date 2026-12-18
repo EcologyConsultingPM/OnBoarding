@@ -9,6 +9,7 @@ import * as XLSX from 'xlsx';
 import * as imports from '../lib/projectTimesheetImport.js';
 import * as periods from '../lib/projectBudgetPeriods.js';
 import * as reconciliation from '../lib/projectTimesheetReconciliation.js';
+import { formatTrackerDate } from '../lib/projectTrackerDates.mjs';
 
 const source = await readFile(new URL('../app/api/admin/project-tracker-timesheet-import/route.js', import.meta.url),'utf8');
 const stripped = source.replace(/^import[\s\S]*?;\s*$/gm,'').replace(/export /g,'');
@@ -84,10 +85,10 @@ assert.match(ui,/<Reconciliation summary=\{summary\} groups=\{preview\.reconcili
 const displayCode=ui.slice(ui.indexOf('const numberFormatter'),ui.indexOf('function isExactDuplicate'))+ui.slice(ui.indexOf('function formatNumber'),ui.indexOf('function sourceValue'))+ui.slice(ui.indexOf('function Reconciliation'),ui.indexOf('function Metric'))+'\nglobalThis.Reconciliation=Reconciliation;';
 const swc=createRequire(import.meta.url)('next/dist/build/swc');
 const compiled=await swc.transform(displayCode,{jsc:{parser:{syntax:'ecmascript',jsx:true},transform:{react:{runtime:'classic'}}},module:{type:'commonjs'}});
-const renderContext=vm.createContext({React,Intl,Number});vm.runInContext(compiled.code,renderContext);
+const renderContext=vm.createContext({React,Intl,Number,formatTrackerDate});vm.runInContext(compiled.code,renderContext);
 const renderPreview=await context.api.buildPreview(admin,mapped);
 const markup=renderToStaticMarkup(React.createElement(renderContext.Reconciliation,{summary:renderPreview.summary,groups:renderPreview.reconciliation}));
-assert(markup.includes('Gerard Dwyer')&&markup.includes('Wastewater Pond Upgrade ACT')&&markup.includes('2026-11-02')&&markup.includes('2026-10-26'));
+assert(markup.includes('Gerard Dwyer')&&markup.includes('Wastewater Pond Upgrade ACT')&&markup.includes('02/11/2026')&&markup.includes('26/10/2026'));
 assert(!markup.includes('No weekly reconciliation groups are available yet'),'Real top-level API reconciliation must populate the rendered table.');
 const normalAccess=access;
 const request=(body)=>new Request('https://test/import',{method:'POST',headers:{'Content-Type':'application/json'},body:typeof body==='string'?body:JSON.stringify(body)});

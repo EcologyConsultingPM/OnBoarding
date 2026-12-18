@@ -25,6 +25,8 @@ import ProjectQADashboard from "./ProjectQADashboard";
 import { budgetPeriodLabel, monthBudgetPeriod, serviceMonthForSource } from "../lib/projectBudgetPeriods";
 import { PROJECT_SOURCES_CHANGED, signalProjectSourceChange } from "../lib/projectSourceSignals";
 import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories";
+import { formatTrackerDate, sortTrackerEntriesNewestFirst } from "../lib/projectTrackerDates.mjs";
+import { openTrackerImportSection } from "../lib/projectTrackerImportFocus.mjs";
 
 // Keep these presentation rules aligned with the report and exports; the
 // tracker remains usable independently of the optional export-button component.
@@ -138,6 +140,7 @@ export default function AdminProjectTracker({
   const [expandedProjectId, setExpandedProjectId] = useState("");
   const [missedEntryOpen, setMissedEntryOpen] = useState(false);
   const [timesheetImportOpen, setTimesheetImportOpen] = useState(false);
+  const importSectionRef = useRef(null);
   const [missedEntryStaff, setMissedEntryStaff] = useState([]);
   const [missedEntryLoading, setMissedEntryLoading] = useState(false);
   const [missedEntrySaving, setMissedEntrySaving] = useState(false);
@@ -574,6 +577,11 @@ export default function AdminProjectTracker({
     }
   };
 
+  useEffect(() => {
+    if (!timesheetImportOpen || detailView !== "timesheets") return;
+    openTrackerImportSection(importSectionRef.current);
+  }, [timesheetImportOpen, detailView, selectedId]);
+
   if (!session?.access_token || !actorKey) return <section className="admin-project-tracker">Sign in to load the Project Tracker.</section>;
   if (loading || (dataActor && dataActor !== actorKey))
     return (
@@ -594,7 +602,6 @@ export default function AdminProjectTracker({
       ) : null}
       {activityFeedback?.actor === actorKey ? <p className="apt-notice" role="status">{activityFeedback.text}</p> : null}
       {refreshing ? <p className="apt-notice" role="status">Refreshing project totals. Unsaved review inputs are retained.</p> : null}
-      {timesheetImportOpen ? <AdminTimesheetImporter session={session} onClose={() => setTimesheetImportOpen(false)} onImported={async () => { setSelectedEntryIds(new Set()); await load({ silent: true }); }} /> : null}
       {!financialReady ? (
         <div className="apt-notice">
           <FolderCog size={17} />
@@ -1160,6 +1167,7 @@ export default function AdminProjectTracker({
                       (!entryDateFrom || (e.work_date && e.work_date >= entryDateFrom)) &&
                       (!entryDateTo || (e.work_date && e.work_date <= entryDateTo))
                     );
+                    const displayedEntries = sortTrackerEntriesNewestFirst(filteredEntries);
                     return (
                       <section className="apt-card apt-recent-entries">
                         <span className="apt-kicker">Timesheet position</span>
@@ -1172,7 +1180,7 @@ export default function AdminProjectTracker({
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
                           <h3 style={{ margin: 0 }}>Timesheet entries</h3>
                           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                            <button type="button" className="apt-import-toggle" aria-expanded={timesheetImportOpen} onClick={() => { setMissedEntryOpen(false); setTimesheetImportOpen((current) => !current); }}>
+                            <button type="button" className="apt-import-toggle" aria-expanded={timesheetImportOpen} aria-controls="project-timesheet-import" onClick={() => { setMissedEntryOpen(false); setTimesheetImportOpen((current) => !current); }}>
                               <FileSpreadsheet size={14} /> {timesheetImportOpen ? "Close importer" : "Import weekly timesheets"}
                             </button>
                             <button
@@ -1184,6 +1192,7 @@ export default function AdminProjectTracker({
                             </button>
                           </div>
                         </div>
+                        {timesheetImportOpen ? <div id="project-timesheet-import" ref={importSectionRef} tabIndex={-1} className="apt-import-mount" aria-label="Weekly timesheet import workspace"><AdminTimesheetImporter session={session} onClose={() => setTimesheetImportOpen(false)} onImported={async () => { setSelectedEntryIds(new Set()); await load({ silent: true }); }} /></div> : null}
                         {missedEntryOpen ? (
                           <div style={{ margin: "10px 0 16px", padding: 14, border: "1px solid rgba(231,201,121,0.3)", borderRadius: 10, background: "rgba(4,24,14,0.4)" }}>
                             <p style={{ margin: "0 0 10px", fontSize: 11.5, color: "#a9c0a4" }}>
@@ -1349,10 +1358,10 @@ export default function AdminProjectTracker({
                                 </tr>
                               </thead>
                               <tbody>
-                                {filteredEntries.map((entry) => (
+                                {displayedEntries.map((entry) => (
                                   <tr key={entry.id} style={{ borderBottom: "1px solid #2a3a2a" }}>
-                                    <td className="apt-entry-select-col"><input type="checkbox" aria-label={`Select ${entry.staff_name}'s ${entry.work_date} timesheet entry`} checked={selectedEntryIds.has(entry.id)} onChange={() => setSelectedEntryIds((current) => { const next = new Set(current); if (next.has(entry.id)) next.delete(entry.id); else next.add(entry.id); return next; })} disabled={Boolean(entryMutationBusy)} /></td>
-                                    <td style={{ padding: "6px 8px" }}>{entry.work_date}</td>
+                                    <td className="apt-entry-select-col"><input type="checkbox" aria-label={`Select ${entry.staff_name}'s ${formatTrackerDate(entry.work_date)} timesheet entry`} checked={selectedEntryIds.has(entry.id)} onChange={() => setSelectedEntryIds((current) => { const next = new Set(current); if (next.has(entry.id)) next.delete(entry.id); else next.add(entry.id); return next; })} disabled={Boolean(entryMutationBusy)} /></td>
+                                    <td style={{ padding: "6px 8px" }}>{formatTrackerDate(entry.work_date)}</td>
                                     <td style={{ padding: "6px 8px" }}>
                                       {entry.staff_name}
                                       {entry.entered_by_admin_id ? <span title="Logged by an admin on this staff member's behalf" style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 700, color: "#e7c979", border: "1px solid rgba(231,201,121,0.4)", borderRadius: 4, padding: "1px 5px" }}>ADMIN</span> : null}
@@ -1378,8 +1387,8 @@ export default function AdminProjectTracker({
                                     </td>
                                     <td style={{ padding: "6px 8px" }}>
                                       <div className="apt-entry-actions">
-                                        <button type="button" onClick={() => editEntry(entry)} disabled={Boolean(entryMutationBusy)} title="Edit tracker entry" aria-label={`Edit ${entry.staff_name}'s ${entry.work_date} timesheet entry`}><Pencil size={13} /> Edit</button>
-                                        <button type="button" className="danger" onClick={() => deleteEntry(entry)} disabled={Boolean(entryMutationBusy)} title="Delete tracker entry" aria-label={`Delete ${entry.staff_name}'s ${entry.work_date} timesheet entry`}><Trash2 size={13} /> Delete</button>
+                                        <button type="button" onClick={() => editEntry(entry)} disabled={Boolean(entryMutationBusy)} title="Edit tracker entry" aria-label={`Edit ${entry.staff_name}'s ${formatTrackerDate(entry.work_date)} timesheet entry`}><Pencil size={13} /> Edit</button>
+                                        <button type="button" className="danger" onClick={() => deleteEntry(entry)} disabled={Boolean(entryMutationBusy)} title="Delete tracker entry" aria-label={`Delete ${entry.staff_name}'s ${formatTrackerDate(entry.work_date)} timesheet entry`}><Trash2 size={13} /> Delete</button>
                                       </div>
                                     </td>
                                   </tr>
@@ -1505,6 +1514,7 @@ export default function AdminProjectTracker({
           ) : null}
         </>
       )}
+      {!selected && timesheetImportOpen ? <div id="project-timesheet-import" ref={importSectionRef} tabIndex={-1} className="apt-import-mount" aria-label="Weekly timesheet import workspace"><AdminTimesheetImporter session={session} onClose={() => setTimesheetImportOpen(false)} onImported={async () => { setSelectedEntryIds(new Set()); await load({ silent: true }); }} /></div> : null}
     </section>
   );
 }

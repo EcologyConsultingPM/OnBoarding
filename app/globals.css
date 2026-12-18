@@ -19214,6 +19214,9 @@ main {
 .apt-activity-override-button { display: inline-flex; align-items: center; gap: 4px; border: 1px solid rgba(231, 201, 121, .52); border-radius: 6px; padding: 5px 7px; color: #e7c979; background: rgba(8, 35, 18, .58); font: inherit; font-size: 10.5px; font-weight: 750; cursor: pointer; }
 .apt-activity-override-button:hover { color: #143522; background: #e7c979; }
 .apt-activity-override-button:disabled { cursor: wait; opacity: .55; }
+.apt-import-mount { margin: 12px 0 18px; scroll-margin-top: 20px; border-radius: 12px; }
+.apt-import-mount:focus { outline: none; }
+.apt-import-mount:focus-visible { outline: 2px solid #e7c979; outline-offset: 3px; }
 @media (max-width: 840px) {
   .apt-layout.apt-layout--timesheets { grid-template-columns: minmax(0, 1fr); }
 }

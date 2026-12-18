@@ -123,6 +123,11 @@ assert.match(trackerRoute, /notable_issues, custom_data, created_at/, "The admin
 assert.match(trackerComponent, /<AdminTimesheetImporter session=\{session\}/, "The importer must be accessible from Project Tracker timesheets.");
 assert.match(trackerComponent, /Kilometres recorded/, "The timesheet summary should surface kilometres.");
 assert.match(trackerComponent, /entry\.custom_data\?\.km/, "The timesheet table should display imported kilometres.");
+assert.match(trackerComponent, /aria-controls="project-timesheet-import"/, "The opening button targets the inline import workspace");
+assert.match(trackerComponent, /apt-import-mount[\s\S]*?AdminTimesheetImporter/, "The importer must mount in the visible workspace, not above the project hero");
+assert.doesNotMatch(trackerComponent, /refreshing \? <p[^\n]*<\/p> : null\}\n\s*\{timesheetImportOpen/, "The importer must not be mounted above project content");
+assert.match(trackerComponent, /sortTrackerEntriesNewestFirst\(filteredEntries\)/, "All filtered tracker entries use the stable newest-first sorter");
+assert.match(trackerComponent, /type="date" value=\{missedEntryForm\.workDate\}/, "Native missed-entry calendar controls retain their ISO value contract");
 assert.match(trackerComponent, /PROJECT_SOURCES_CHANGED/, "Project Tracker should refresh when Project Operations updates budgets.");
 assert.match(adminEntriesRoute, /refreshProjectTrackerAllocation/, "Admin corrections and deletes must use the same full-history allocation recalculation.");
 

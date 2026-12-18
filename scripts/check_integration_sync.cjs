@@ -66,6 +66,8 @@ function harness(code, props = {}, env = environment(), extra = {}) {
     ProjectTrackerExport: 'ProjectTrackerExport', AdminTimesheetImporter: 'AdminTimesheetImporter', ProjectRoleCostOverview: 'ProjectRoleCostOverview', ProjectQADashboard: 'ProjectQADashboard',
     budgetPeriodLabel: () => '', monthBudgetPeriod: () => ({}), serviceMonthForSource: () => '', STANDARD_WORK_CATEGORIES: [], ...extra,
   });
+  vm.runInContext(read('lib/projectTrackerDates.mjs').replace(/^export /gm, ''), context);
+  vm.runInContext(read('lib/projectTrackerImportFocus.mjs').replace(/^export /gm, ''), context);
   // Execute the real signal and subscription helper, not a mocked emitter.
   vm.runInContext(read('lib/projectSourceSignals.js').replace(/^export /gm, ''), context);
   const iconFiles = ['AdminProjectTracker', 'RemoteTasks', 'StaffPortalEvents', 'StaffPortalTaskCalendar', 'AdminOnboardingAssignments', 'AdminTimesheetImporter'];

@@ -10,6 +10,7 @@ import * as imports from "../lib/projectTimesheetImport.js";
 import * as periods from "../lib/projectBudgetPeriods.js";
 import * as reconciliation from "../lib/projectTimesheetReconciliation.js";
 import { STANDARD_WORK_CATEGORIES } from "../lib/projectWorkCategories.js";
+import { formatTrackerDate } from "../lib/projectTrackerDates.mjs";
 
 // All database/auth/rate/RPC behavior below is an in-memory fixture: no live calls.
 const root = new URL("..", import.meta.url);
@@ -299,6 +300,7 @@ reset();
 const review=await context.api.buildPreview(admin,[row({sourceRow:2,budgetAssignment:'unassigned'}),row({sourceRow:3,workDate:'2026-11-06',budgetAssignment:'unassigned'}),row({sourceRow:4,workDate:'2026-11-07',budgetAssignment:'unassigned'}),row({sourceRow:5,workDate:'2026-11-08',budgetAssignment:'unassigned',activityCategory:'Old custom task',sourceTask:'Old custom task'})]);
 const slots=[{value:uploaded},{value:imports.inferTimesheetColumnMap(headings)},{value:review.rows},{value:review},{value:true},{value:new Set()},{value:[]},{value:'review'},{value:0},{value:''},{value:''},{value:'all'},{value:'date'},{value:null}];
 const interaction=vm.createContext({React:{createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:Symbol('Fragment')},...imports,Intl,Number,Date,Set,Map,console,AlertTriangle:icon,ArrowDownUp:icon,CheckCircle2:icon,FileSpreadsheet:icon,Loader2:icon,Upload:icon,X:icon,
+  formatTrackerDate,
   useMemo:fn=>fn(),useRef:initial=>{const i=cursor++; if(!slots[i]) slots[i]={current:initial}; return slots[i];},useState:initial=>{const i=cursor++; if(!slots[i]) slots[i]={value:typeof initial==='function'?initial():initial}; return [slots[i].value,next=>{slots[i].value=typeof next==='function'?next(slots[i].value):next;}];},
   fetch:async(_url,options)=>{const body=JSON.parse(options.body);calls.push(body); if(body.action==='preview') return Response.json(await context.api.buildPreview(admin,body.rows)); const response=await context.api.handleImport(access,body); if(response.ok){for(const entry of rpcCalls.at(-1).args.p_entries)currentEntries.push({...entry,id:id(100+currentEntries.length),updated_at:'2026-11-10T00:00:00Z'});}return response;}
 });
@@ -326,13 +328,16 @@ assert.equal(slots[3].value.rows[0].activityCategory,'Desktop Research / Assessm
 assert.deepEqual(categoryValues(2),STANDARD_WORK_CATEGORIES,'Switching project cannot append template or allocation choices');
 let checkFile=nodes('button').find(n=>n.props.children.some(x=>typeof x==='string'&&x.includes('Check file')));assert(checkFile);checkFile.props.onClick();await settle();render();
 assert.equal(slots[3].value.rows[0].activityCategory,'Desktop Research / Assessment','Manual override survives a repeated preview');
+const visibleDates=()=>nodes('input').filter(n=>n.props.type==='date').map(n=>n.props.defaultValue);
+assert.deepEqual(visibleDates(),['2026-11-08','2026-11-07','2026-11-06','2026-11-05'],'Review dates sort newest first while native inputs retain ISO values');
 let hours=nodes('input').find(n=>n.props['aria-label']==='Hours for source row 2');hours.props.onBlur({target:{value:'2.5'}});await settle();render();assert.equal(slots[3].value.rows[0].hours,2.5);
 let rowButton=nodes('button').find(n=>n.props.children.includes('Review completed') && n.props.onClick && !n.props.disabled);assert(rowButton);rowButton.props.onClick();await settle();render();
-let imported=calls.filter(x=>x.action==='import');assert.equal(imported.length,1);assert.equal(imported[0].selectedOnly,true);assert.deepEqual(imported[0].rows.map(x=>x.sourceRow),[2]);assert.equal(refreshCount,1);assert.deepEqual(slots[3].value.rows.map(x=>x.sourceRow),[3,4,5]);
-assert.equal(imported[0].rows[0].activityCategory,'Desktop Research / Assessment','Completion uses the reviewed category');
-for(const idNum of [3,4]){let check=nodes('input').find(n=>n.props['aria-label']===`Select source row ${idNum}`);assert(check && !check.props.disabled);check.props.onChange();render();}
+let imported=calls.filter(x=>x.action==='import');assert.equal(imported.length,1);assert.equal(imported[0].selectedOnly,true);assert.deepEqual(imported[0].rows.map(x=>x.sourceRow),[4]);assert.equal(refreshCount,1);assert.deepEqual(slots[3].value.rows.map(x=>x.sourceRow),[2,3,5]);
+assert.equal(imported[0].rows[0].activityCategory,'Fieldwork & Travel','Completion uses the reviewed canonical category');
+for(const idNum of [3,2]){let check=nodes('input').find(n=>n.props['aria-label']===`Select source row ${idNum}`);assert(check && !check.props.disabled);check.props.onChange();render();}
 let bulk=nodes('button').find(n=>String(n.props.children.join('')).includes('Review completed (2 selected)'));assert(bulk && !bulk.props.disabled);bulk.props.onClick();await settle();render();
-imported=calls.filter(x=>x.action==='import');assert.deepEqual(imported[1].rows.map(x=>x.sourceRow),[3,4]);assert.equal(refreshCount,2);assert.deepEqual(slots[3].value.rows.map(x=>x.sourceRow),[5]);assert.equal(slots[6].value.length,3);
+imported=calls.filter(x=>x.action==='import');assert.deepEqual(imported[1].rows.map(x=>x.sourceRow),[2,3]);assert.equal(refreshCount,2);assert.deepEqual(slots[3].value.rows.map(x=>x.sourceRow),[5]);assert.equal(slots[6].value.length,3);
+assert.equal(imported[1].rows.find(x=>x.sourceRow===2).activityCategory,'Desktop Research / Assessment','Bulk completion retains the manual category override');
 category=nodes('select').find(n=>n.props['aria-label']==='Activity category for source row 5');category.props.onChange({target:{value:'Other'}});await settle();render();
 assert.deepEqual(categoryValues(5),STANDARD_WORK_CATEGORIES);assert.equal(slots[3].value.rows[0].sourceTask,'Old custom task');assert.equal(slots[3].value.rows[0].activityCategory,'Other');
 rowButton=nodes('button').find(n=>n.props.children.includes('Review completed')&&n.props.onClick&&!n.props.disabled);assert(rowButton);rowButton.props.onClick();await settle();render();
